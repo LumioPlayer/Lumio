@@ -1,0 +1,19 @@
+plugins {
+    id("lumio.android.library")
+    id("lumio.android.hilt")
+}
+
+android {
+    namespace = "org.lumio.core.platform"
+}
+
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:coroutine"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+}

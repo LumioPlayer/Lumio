@@ -1,0 +1,91 @@
+package org.lumio.data.datastore.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class ThemeConfig {
+    SYSTEM,
+    LIGHT,
+    DARK,
+    BLACK,
+}
+
+@Serializable
+enum class DecoderPriority {
+    AUTO,
+    FORCE_HARDWARE,
+    FORCE_SOFTWARE,
+}
+
+@Serializable
+data class PlaybackPreferences(
+    val defaultSpeed: Float = 1.0f,
+    val resumeMinPercent: Float = 5.0f,
+    val resumeMaxPercent: Float = 95.0f,
+    val defaultSleepTimerMinutes: Int = 30,
+)
+
+@Serializable
+data class VideoPreferences(
+    val defaultAspectRatio: String = "Fit",
+    val defaultRotationMode: String = "Sensor",
+    val hdrHandlingEnabled: Boolean = true,
+)
+
+@Serializable
+data class AudioPreferences(
+    val volumeBoostLimit: Int = 200,
+    val defaultAudioDelayMs: Long = 0L,
+    val normalizationEnabled: Boolean = false,
+    val equalizerEnabled: Boolean = false,
+)
+
+@Serializable
+data class SubtitlePreferences(
+    val fontSizeSp: Int = 18,
+    val fontColorHex: String = "#FFFFFF",
+    val backgroundColorHex: String = "#00000000",
+    val outlineEnabled: Boolean = true,
+    val defaultEncoding: String = "UTF-8",
+    val autoSelectLanguage: String = "eng",
+)
+
+@Serializable
+data class GesturePreferences(
+    val brightnessGestureEnabled: Boolean = true,
+    val volumeGestureEnabled: Boolean = true,
+    val seekGestureEnabled: Boolean = true,
+    val doubleTapSeekSeconds: Int = 10,
+    val longPressSpeedHoldEnabled: Boolean = true,
+)
+
+@Serializable
+data class AppearancePreferences(
+    val theme: ThemeConfig = ThemeConfig.DARK,
+    val dynamicColor: Boolean = false,
+)
+
+@Serializable
+data class PrivacyPreferences(
+    val crashReportingOptIn: Boolean = false,
+    val watchHistoryEnabled: Boolean = true,
+)
+
+@Serializable
+data class AdvancedPreferences(
+    val decoderPriority: DecoderPriority = DecoderPriority.AUTO,
+    val debugOverlayEnabled: Boolean = false,
+    val droppedFrameLogging: Boolean = false,
+)
+
+@Serializable
+data class UserPreferences(
+    val playback: PlaybackPreferences = PlaybackPreferences(),
+    val video: VideoPreferences = VideoPreferences(),
+    val audio: AudioPreferences = AudioPreferences(),
+    val subtitles: SubtitlePreferences = SubtitlePreferences(),
+    val gestures: GesturePreferences = GesturePreferences(),
+    val appearance: AppearancePreferences = AppearancePreferences(),
+    val privacy: PrivacyPreferences = PrivacyPreferences(),
+    val advanced: AdvancedPreferences = AdvancedPreferences(),
+)

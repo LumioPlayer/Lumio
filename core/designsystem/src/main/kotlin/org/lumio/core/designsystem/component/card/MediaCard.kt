@@ -1,0 +1,141 @@
+package org.lumio.core.designsystem.component.card
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
+import org.lumio.core.platform.util.TimeFormatter
+
+enum class CardFormat(val ratio: Float, val defaultWidth: Dp) {
+    LANDSCAPE(16f / 9f, 220.dp),
+    POSTER(2f / 3f, 150.dp),
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MediaCard(
+    mediaItem: MediaItem,
+    onClick: (MediaItem) -> Unit,
+    onLongClick: ((MediaItem) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    position: PlaybackPosition? = null,
+    format: CardFormat = CardFormat.LANDSCAPE,
+    thumbnailUrl: Any? = null,
+) {
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+
+    Column(
+        modifier = modifier
+            .width(format.defaultWidth)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            ),
+    ) {
+        // Thumbnail Container
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(format.ratio)
+                .clip(RoundedCornerShape(12.dp))
+                .background(LumioTheme.colors.surfaceContainerHighest),
+        ) {
+            AsyncImage(
+                model = thumbnailUrl ?: mediaItem.id,
+                contentDescription = mediaItem.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // Duration Badge (Bottom-Right)
+            if (mediaItem.durationMs > 0) {
+                Text(
+                    text = TimeFormatter.formatDuration(mediaItem.durationMs),
+                    style = LumioTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .background(
+                            color = Color.Black.copy(alpha = 0.75f),
+                            shape = RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+
+            // In-Progress Bar (Bottom edge)
+            if (progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .align(Alignment.BottomCenter),
+                    color = LumioTheme.colors.primary,
+                    trackColor = Color.Black.copy(alpha = 0.5f),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+
+        // Title
+        Text(
+            text = mediaItem.title,
+            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = LumioTheme.colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        // Metadata Subtitle
+        val subtitleText = buildString {
+            mediaItem.formattedResolution?.let { append(it) }
+            if (mediaItem.isHdr) {
+                if (isNotEmpty()) append(" • ")
+                append(mediaItem.hdrFormat ?: "HDR")
+            }
+            if (mediaItem.folderName.isNotBlank()) {
+                if (isNotEmpty()) append(" • ")
+                append(mediaItem.folderName)
+            }
+        }
+
+        if (subtitleText.isNotBlank()) {
+            Text(
+                text = subtitleText,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

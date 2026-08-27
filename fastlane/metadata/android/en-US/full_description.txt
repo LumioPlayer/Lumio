@@ -1,0 +1,9 @@
+Lumio is a state-of-the-art, open-source Android video player engineered for cinephiles, power users, and privacy purists.
+
+FEATURES:
+• Hardware Acceleration: Adaptive MediaCodec pipeline with hardware & software decoder preference.
+• Pure Compose UI: Fluid gestures for brightness, volume, seek scrubbing, and 2x speed hold.
+• Advanced Subtitles: Full subtitle styling for SRT, VTT, and ASS/SSA styling.
+• Multi-Audio Tracks: Seamless track switching with audio delay synchronization.
+• Privacy by Design: 100% offline, zero analytics, zero telemetry, local-only database.
+• Material You: Dark, OLED True Black, and dynamic wallpaper palette support.

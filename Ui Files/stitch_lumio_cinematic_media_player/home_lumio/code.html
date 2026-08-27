@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Lumio Home</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary": "#502500",
+                        "secondary-container": "#474746",
+                        "on-error": "#690005",
+                        "inverse-on-surface": "#2d3038",
+                        "secondary-fixed": "#e5e2e1",
+                        "on-tertiary-fixed": "#301400",
+                        "primary-fixed-dim": "#acc7ff",
+                        "tertiary": "#ffb784",
+                        "error-container": "#93000a",
+                        "tertiary-fixed-dim": "#ffb784",
+                        "on-tertiary-fixed-variant": "#713700",
+                        "on-background": "#e0e2ec",
+                        "surface-dim": "#10131a",
+                        "surface-container-highest": "#32353c",
+                        "on-secondary": "#313030",
+                        "on-tertiary-container": "#451f00",
+                        "error": "#ffb4ab",
+                        "surface-container-low": "#181c23",
+                        "secondary": "#c8c6c5",
+                        "on-primary-fixed": "#001a40",
+                        "on-primary-fixed-variant": "#004591",
+                        "background": "#10131a",
+                        "surface-variant": "#32353c",
+                        "on-secondary-container": "#b7b5b4",
+                        "primary-container": "#468fff",
+                        "on-primary-container": "#00285a",
+                        "on-surface": "#e0e2ec",
+                        "surface-container-high": "#272a31",
+                        "primary-fixed": "#d7e2ff",
+                        "primary": "#acc7ff",
+                        "on-secondary-fixed": "#1c1b1b",
+                        "on-error-container": "#ffdad6",
+                        "on-surface-variant": "#c1c6d6",
+                        "inverse-primary": "#005cbd",
+                        "tertiary-container": "#df7306",
+                        "surface-bright": "#363941",
+                        "on-primary": "#002f67",
+                        "tertiary-fixed": "#ffdcc6",
+                        "outline": "#8b919f",
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "on-secondary-fixed-variant": "#474746",
+                        "surface-tint": "#acc7ff",
+                        "outline-variant": "#414754",
+                        "surface": "#10131a",
+                        "surface-container": "#1d2027",
+                        "surface-container-lowest": "#0b0e15",
+                        "inverse-surface": "#e0e2ec",
+                        "lumio-blue": "#3D8BFF"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "touch-target-min": "48px",
+                        "gutter": "12px",
+                        "rail-padding-bottom": "32px",
+                        "margin-tablet": "24px",
+                        "margin-mobile": "16px",
+                        "safe": "env(safe-area-inset-bottom)"
+                    },
+                    "fontFamily": {
+                        "body-lg": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "title-lg": ["Inter"],
+                        "body-md": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "headline-lg": ["Inter"],
+                        "label-sm": ["Inter"]
+                    },
+                    "fontSize": {
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "display-lg": ["44px", { "lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "title-lg": ["20px", { "lineHeight": "28px", "fontWeight": "500" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body { font-family: 'Inter', sans-serif; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .glass-panel { background: rgba(26, 26, 26, 0.6); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    </style>
+</head>
+<body class="bg-background text-on-background min-h-screen flex flex-col pb-24 md:pb-0">
+<!-- TopAppBar -->
+<header class="flex justify-between items-center px-margin-mobile w-full h-16 bg-background dark:bg-background top-0 z-50 sticky md:px-margin-tablet">
+<div class="flex items-center gap-2 text-primary dark:text-primary">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">movie_filter</span>
+<span class="text-title-lg font-title-lg font-bold text-primary tracking-tight">Lumio</span>
+</div>
+<div class="flex items-center gap-4 text-on-surface-variant">
+<button aria-label="Search" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-variant transition-colors">
+<span class="material-symbols-outlined">search</span>
+</button>
+<button aria-label="Scan" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-variant transition-colors md:hidden">
+<span class="material-symbols-outlined">qr_code_scanner</span>
+</button>
+<button aria-label="More options" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-variant transition-colors">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</div>
+</header>
+<main class="flex-1 overflow-y-auto">
+<!-- Hero Area (Continue Watching) -->
+<section class="px-margin-mobile md:px-margin-tablet mb-rail-padding-bottom pt-4">
+<div class="relative w-full h-[60vh] min-h-[400px] rounded-2xl overflow-hidden group">
+<!-- Background Image -->
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105" data-alt="A dramatic, high-contrast cinematic scene resembling a fantasy epic. Dark, moody atmosphere with a single glowing ring resting on a stone surface, illuminated by a warm, fiery light against deep shadows. The color palette features intense blacks, subtle earthy tones, and a striking amber glow. The composition is wide and immersive, suitable for a dark-mode premium media interface backdrop." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBC_plnRxIUAyUdx5VoH3AcezVxm5G1s0p5SzoHwHPdxpDgQHiHIX9fkatWJ1jcVUyVKI3laagDkuM15tT3DFJjACYofKNc45H4RLN0pyfxEFPBOHo2_FKJzvKwN3WmugHCDN_atUT5ZZTbnrVxjPIHxKiJHEHJRJAY0qw4SlPANcRSqW7xixfXan8AtPwP-cisjv0F4Cegj6O3h2SCmNh6PieNEAvkRY5AeeotPQQYdBJev3Gj9UD5')"></div>
+<!-- Gradient Overlays -->
+<div class="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent"></div>
+<div class="absolute inset-0 bg-gradient-to-r from-background/80 via-transparent to-transparent"></div>
+<!-- Content -->
+<div class="absolute bottom-0 left-0 p-6 md:p-10 w-full md:w-2/3 flex flex-col gap-4">
+<div>
+<h2 class="text-label-sm font-label-sm text-primary uppercase tracking-wider mb-2">Continue Watching</h2>
+<h1 class="text-display-lg font-display-lg text-on-background mb-1">The Lord of the Rings</h1>
+<p class="text-body-lg font-body-lg text-on-surface-variant">1h 42m remaining</p>
+</div>
+<!-- Metadata Chips -->
+<div class="flex flex-wrap gap-2 mb-4">
+<span class="px-2 py-1 rounded bg-[#1A1A1A] text-on-surface-variant text-label-sm font-label-sm border border-outline-variant/30">4K</span>
+<span class="px-2 py-1 rounded bg-[#1A1A1A] text-on-surface-variant text-label-sm font-label-sm border border-outline-variant/30">HEVC</span>
+<span class="px-2 py-1 rounded bg-[#1A1A1A] text-on-surface-variant text-label-sm font-label-sm border border-outline-variant/30">HDR10</span>
+</div>
+<!-- Actions & Progress -->
+<div class="flex items-center gap-6 w-full max-w-md">
+<button class="flex items-center justify-center gap-2 bg-primary text-on-primary px-6 h-touch-target-min rounded-full text-title-lg font-title-lg hover:bg-primary/90 transition-colors shrink-0">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+                            Resume
+                        </button>
+<div class="flex-1">
+<div class="h-1 bg-surface-variant rounded-full overflow-hidden w-full">
+<div class="h-full bg-[#3D8BFF] rounded-full" style="width: 65%;"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Content Rail: Movies -->
+<section class="pl-margin-mobile md:pl-margin-tablet mb-rail-padding-bottom">
+<h3 class="text-title-lg font-title-lg text-on-background mb-4 pr-margin-mobile md:pr-margin-tablet">Movies</h3>
+<div class="flex gap-gutter overflow-x-auto no-scrollbar pb-4 pr-margin-mobile md:pr-margin-tablet">
+<!-- Movie Card 1 -->
+<div class="relative w-[140px] md:w-[180px] shrink-0 group cursor-pointer">
+<div class="aspect-[2/3] rounded-lg overflow-hidden bg-surface-container-high relative">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" data-alt="A stylized movie poster for a sci-fi thriller. Dark, moody aesthetic with neon blue and cyan accents over deep blacks. A silhouette of a futuristic city skyline. Minimalist, premium cover art style fitting a dark media application." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDWGBadkE2Njg5JqMMI3Dz3piY-uaJnxhy5voyToSy8uSbILBXsHPEpNhGOtfjDVEisCTXYu52gibxF6lsbv7DBxpeTZLhgx8IQoD0TL-jXJ47_FbbOcqblhOWq_EDorCHpLHkMzNRecuULIU2bQyYp86UiHBn9D0YTJB0ZSFIW8My4Sq2V7Q5s3_JJKLH3xbOWTdv0C-F8Y7qP3KxUxikHF9ObzZl76z5OKIFLy-Xujx2HzWiNEnxV"/>
+<div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+<span class="material-symbols-outlined text-white text-4xl" style="font-variation-settings: 'FILL' 1;">play_circle</span>
+</div>
+</div>
+<div class="mt-2">
+<h4 class="text-body-md font-body-md text-on-background truncate">Blade Runner 2049</h4>
+<p class="text-label-sm font-label-sm text-on-surface-variant truncate">2017 • Sci-Fi</p>
+</div>
+</div>
+<!-- Movie Card 2 -->
+<div class="relative w-[140px] md:w-[180px] shrink-0 group cursor-pointer">
+<div class="aspect-[2/3] rounded-lg overflow-hidden bg-surface-container-high relative">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" data-alt="A stylized movie poster for an intense drama. Deep shadows, desaturated colors with a single striking element in red. A close-up profile of a character looking thoughtfully into the distance. Minimalist, premium cover art style fitting a dark media application." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCW5uap-0GZG4r8QTrEekNVJf_wKr_5nQr3y0Yk2jI_9TmJhqfZ7EFC5HnUK4LRrzWe6Ec1SHBm1xNPyUqVYcVSyb7hgaini7CL_WLF3dalmAnhFq23SbPbkOxanu7gp6FNFN73lqYcKjU_2ll0stEfc8AWKO9XbWpV2VUXRgbCvP0EYFNf-nRqbAJsKE6eZBLBJa_MMZp4ayVTyrSn-dLpf1Az0NxM7FPZH0-mTkQOk3Qr3So2fqk3"/>
+<div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+<span class="material-symbols-outlined text-white text-4xl" style="font-variation-settings: 'FILL' 1;">play_circle</span>
+</div>
+</div>
+<div class="mt-2">
+<h4 class="text-body-md font-body-md text-on-background truncate">Oppenheimer</h4>
+<p class="text-label-sm font-label-sm text-on-surface-variant truncate">2023 • Drama</p>
+</div>
+</div>
+<!-- Movie Card 3 -->
+<div class="relative w-[140px] md:w-[180px] shrink-0 group cursor-pointer">
+<div class="aspect-[2/3] rounded-lg overflow-hidden bg-surface-container-high relative">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" data-alt="A stylized movie poster for an action film. Gritty textures, high contrast lighting, dark gray and metallic tones. An abstract representation of speed or motion blur. Minimalist, premium cover art style fitting a dark media application." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD8U_NBwwv4W0tkXPuBj6BMlQkVURylmCCfUHyDHzy--lrG9i_9AG08TYPDHciA2gkq1vxw2kpUlSR7Aynw02tME15Y2Pk_UqgUxJZGQXq7WePWfJAHH1u-JknDDGbjqtEb2CC_pFi0UMHwZqCIxylqSCLhJ6E6ENwQp4qhRPmuhqzpbOEvfev3BcUN60RO1LhzFZV6P0W-h31OdLJvfv60l_xzH5FYq7z9TknYfbjO92XY72W6OMvg"/>
+<div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+<span class="material-symbols-outlined text-white text-4xl" style="font-variation-settings: 'FILL' 1;">play_circle</span>
+</div>
+</div>
+<div class="mt-2">
+<h4 class="text-body-md font-body-md text-on-background truncate">Mad Max: Fury Road</h4>
+<p class="text-label-sm font-label-sm text-on-surface-variant truncate">2015 • Action</p>
+</div>
+</div>
+<!-- Movie Card 4 -->
+<div class="relative w-[140px] md:w-[180px] shrink-0 group cursor-pointer">
+<div class="aspect-[2/3] rounded-lg overflow-hidden bg-surface-container-high relative flex items-center justify-center border border-outline-variant/20">
+<span class="material-symbols-outlined text-outline-variant text-4xl">movie</span>
+</div>
+<div class="mt-2">
+<h4 class="text-body-md font-body-md text-on-background truncate">Dune: Part Two</h4>
+<p class="text-label-sm font-label-sm text-on-surface-variant truncate">2024 • Sci-Fi</p>
+</div>
+</div>
+</div>
+</section>
+<!-- Content Rail: Folders -->
+<section class="pl-margin-mobile md:pl-margin-tablet mb-rail-padding-bottom">
+<h3 class="text-title-lg font-title-lg text-on-background mb-4 pr-margin-mobile md:pr-margin-tablet">Folders</h3>
+<div class="flex gap-gutter overflow-x-auto no-scrollbar pb-4 pr-margin-mobile md:pr-margin-tablet">
+<!-- Folder 1 -->
+<div class="w-[240px] md:w-[280px] shrink-0 group cursor-pointer">
+<div class="aspect-video rounded-xl overflow-hidden bg-[#1A1A1A] border border-outline-variant/10 relative p-4 flex flex-col justify-end transition-colors hover:bg-surface-container-high">
+<div class="absolute top-4 right-4 bg-background/80 backdrop-blur-sm rounded-full px-2 py-1 text-label-sm font-label-sm text-on-background">142 items</div>
+<span class="material-symbols-outlined text-primary mb-2 text-3xl" style="font-variation-settings: 'FILL' 1;">folder</span>
+<h4 class="text-title-lg font-title-lg text-on-background truncate">Downloads</h4>
+<p class="text-body-md font-body-md text-on-surface-variant truncate">Local Storage</p>
+</div>
+</div>
+<!-- Folder 2 -->
+<div class="w-[240px] md:w-[280px] shrink-0 group cursor-pointer">
+<div class="aspect-video rounded-xl overflow-hidden bg-[#1A1A1A] border border-outline-variant/10 relative p-4 flex flex-col justify-end transition-colors hover:bg-surface-container-high">
+<div class="absolute top-4 right-4 bg-background/80 backdrop-blur-sm rounded-full px-2 py-1 text-label-sm font-label-sm text-on-background">38 items</div>
+<span class="material-symbols-outlined text-primary mb-2 text-3xl" style="font-variation-settings: 'FILL' 1;">tv</span>
+<h4 class="text-title-lg font-title-lg text-on-background truncate">TV Shows</h4>
+<p class="text-body-md font-body-md text-on-surface-variant truncate">External Drive</p>
+</div>
+</div>
+<!-- Folder 3 -->
+<div class="w-[240px] md:w-[280px] shrink-0 group cursor-pointer">
+<div class="aspect-video rounded-xl overflow-hidden bg-[#1A1A1A] border border-outline-variant/10 relative p-4 flex flex-col justify-end transition-colors hover:bg-surface-container-high">
+<div class="absolute top-4 right-4 bg-background/80 backdrop-blur-sm rounded-full px-2 py-1 text-label-sm font-label-sm text-on-background">12 items</div>
+<span class="material-symbols-outlined text-primary mb-2 text-3xl" style="font-variation-settings: 'FILL' 1;">camera_roll</span>
+<h4 class="text-title-lg font-title-lg text-on-background truncate">Family Videos</h4>
+<p class="text-body-md font-body-md text-on-surface-variant truncate">Network Share</p>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- BottomNavBar -->
+<nav class="md:hidden fixed bottom-0 w-full z-50 flex justify-around items-center px-4 py-3 pb-safe bg-surface dark:bg-surface/90 backdrop-blur-xl rounded-t-xl border-t border-outline-variant/10 shadow-lg">
+<!-- Home (Active) -->
+<a class="flex flex-col items-center justify-center bg-secondary-container text-on-secondary-container rounded-full px-5 py-1 scale-90 transition-all duration-150" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">home</span>
+<span class="text-label-sm font-label-sm mt-1">Home</span>
+</a>
+<!-- Library (Inactive) -->
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface" href="#">
+<span class="material-symbols-outlined">video_library</span>
+<span class="text-label-sm font-label-sm mt-1">Library</span>
+</a>
+<!-- Playlists (Inactive) -->
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface" href="#">
+<span class="material-symbols-outlined">playlist_play</span>
+<span class="text-label-sm font-label-sm mt-1">Playlists</span>
+</a>
+<!-- Favorites (Inactive) -->
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface" href="#">
+<span class="material-symbols-outlined">favorite</span>
+<span class="text-label-sm font-label-sm mt-1">Favorites</span>
+</a>
+<!-- Settings (Inactive) -->
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span class="text-label-sm font-label-sm mt-1">Settings</span>
+</a>
+</nav>
+<!-- Desktop SideNav (Placeholder logic for larger screens, hidden by default as per mobile-first request, but structurally sound if expanded) -->
+<aside class="hidden md:flex flex-col w-64 fixed h-full left-0 top-16 bg-surface-container-lowest border-r border-outline-variant/10 p-4 gap-2 z-40 transform -translate-x-full lg:translate-x-0 transition-transform">
+<!-- This would ideally populate based on layout requirements, keeping hidden for this specific single-page focus unless specifically requested, to not clutter the dark UI mandate -->
+</aside>
+</body></html>

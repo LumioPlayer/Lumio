@@ -1,0 +1,27 @@
+# Lumio R8 / ProGuard Optimization Rules
+
+# Keep Kotlinx Serialization Models
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.SerializationKt
+-keepclassmembers class * {
+    *** Companion;
+}
+-keepclasseswithmembers class * {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# AndroidX Media3 / ExoPlayer rules
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+
+# Room Database rules
+-keep class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
+
+# Native JNI / Codec probes
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+
+# Keep Data Models in :core:model
+-keep class org.lumio.core.model.** { *; }

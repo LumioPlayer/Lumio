@@ -1,0 +1,33 @@
+package org.lumio.core.model.navigation
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+sealed interface Route {
+    @Serializable
+    data object Home : Route
+
+    @Serializable
+    data class Library(val category: String? = null) : Route
+
+    @Serializable
+    data class Folder(val folderId: String, val title: String) : Route
+
+    @Serializable
+    data class Player(val mediaItemId: String) : Route
+
+    @Serializable
+    data class Playlist(val playlistId: String) : Route
+
+    @Serializable
+    data object Favorites : Route
+
+    @Serializable
+    data object History : Route
+
+    @Serializable
+    data object Settings : Route
+
+    @Serializable
+    data class Diagnostics(val mediaItemId: String? = null) : Route
+}

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Lumio - Media Info</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary": "#502500",
+                        "secondary-container": "#474746",
+                        "on-error": "#690005",
+                        "inverse-on-surface": "#2d3038",
+                        "secondary-fixed": "#e5e2e1",
+                        "on-tertiary-fixed": "#301400",
+                        "primary-fixed-dim": "#acc7ff",
+                        "tertiary": "#ffb784",
+                        "error-container": "#93000a",
+                        "tertiary-fixed-dim": "#ffb784",
+                        "on-tertiary-fixed-variant": "#713700",
+                        "on-background": "#e0e2ec",
+                        "surface-dim": "#10131a",
+                        "surface-container-highest": "#32353c",
+                        "on-secondary": "#313030",
+                        "on-tertiary-container": "#451f00",
+                        "error": "#ffb4ab",
+                        "surface-container-low": "#181c23",
+                        "secondary": "#c8c6c5",
+                        "on-primary-fixed": "#001a40",
+                        "on-primary-fixed-variant": "#004591",
+                        "background": "#10131a",
+                        "surface-variant": "#32353c",
+                        "on-secondary-container": "#b7b5b4",
+                        "primary-container": "#468fff",
+                        "on-primary-container": "#00285a",
+                        "on-surface": "#e0e2ec",
+                        "surface-container-high": "#272a31",
+                        "primary-fixed": "#d7e2ff",
+                        "primary": "#acc7ff",
+                        "on-secondary-fixed": "#1c1b1b",
+                        "on-error-container": "#ffdad6",
+                        "on-surface-variant": "#c1c6d6",
+                        "inverse-primary": "#005cbd",
+                        "tertiary-container": "#df7306",
+                        "surface-bright": "#363941",
+                        "on-primary": "#002f67",
+                        "tertiary-fixed": "#ffdcc6",
+                        "outline": "#8b919f",
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "on-secondary-fixed-variant": "#474746",
+                        "surface-tint": "#acc7ff",
+                        "outline-variant": "#414754",
+                        "surface": "#10131a",
+                        "surface-container": "#1d2027",
+                        "surface-container-lowest": "#0b0e15",
+                        "inverse-surface": "#e0e2ec"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "touch-target-min": "48px",
+                        "gutter": "12px",
+                        "rail-padding-bottom": "32px",
+                        "margin-tablet": "24px",
+                        "margin-mobile": "16px"
+                    },
+                    "fontFamily": {
+                        "body-lg": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "title-lg": ["Inter"],
+                        "body-md": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "headline-lg": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "mono": ["'JetBrains Mono'", "monospace"]
+                    },
+                    "fontSize": {
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "display-lg": ["44px", { "lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "title-lg": ["20px", { "lineHeight": "28px", "fontWeight": "500" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background antialiased min-h-screen flex items-end justify-center sm:items-center sm:p-4">
+<!-- Mock Background for context -->
+<div class="fixed inset-0 z-[-1]" data-alt="A cinematic, dark home theater environment with subtle, moody bias lighting illuminating a high-end sound system setup. Deep black shadows contrast with soft neon blue accents." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuB_v0MF9hVin-qqjlAu0JblaglrXorVye80fWxufAeMgh5waWL-lIfM2T-ccBY-UvlBWG7iLyoy_UEPqr5ABHSe54saYNUOY5i2nhQOPCSdlfhWRp5s1z0x4VnX6fUhA_bO8I4CPwl7awQNmrtfAUFL0eoUu4Ns0jrtSB19cpMeF00iNKmjdLAmBtmp8rcg5atl3KErrzUJdBx4nB2RIvWoNdS4ZTE9ZPGSezqhFF1pJwAZBJha-Lnj')">
+<div class="absolute inset-0 bg-black/60 backdrop-blur-md"></div>
+</div>
+<!-- Bottom Sheet Container -->
+<div class="w-full sm:w-[480px] bg-[#242424] rounded-t-xl sm:rounded-xl shadow-2xl flex flex-col max-h-[85vh] sm:max-h-[80vh] overflow-hidden border border-outline-variant/20 relative animate-[slideUp_0.3s_ease-out]">
+<!-- Drag Handle (Mobile) -->
+<div class="flex justify-center pt-3 pb-1 sm:hidden">
+<div class="w-12 h-1 bg-surface-variant rounded-full"></div>
+</div>
+<!-- Header -->
+<div class="flex items-center justify-between px-6 py-4 border-b border-surface-container-highest">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary" data-icon="info">info</span>
+<h2 class="text-title-lg font-title-lg text-on-surface">Media Info</h2>
+</div>
+<button class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-surface-variant transition-colors text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<!-- Scrollable Content -->
+<div class="overflow-y-auto px-6 py-6 space-y-8 custom-scrollbar">
+<!-- Video Section -->
+<section>
+<div class="flex items-center gap-2 mb-4 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="movie">movie</span>
+<h3 class="text-label-sm font-label-sm uppercase tracking-wider">Video</h3>
+</div>
+<div class="grid grid-cols-2 gap-y-4 gap-x-6 bg-[#1A1A1A] rounded-lg p-4 border border-outline-variant/10">
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Container</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">Matroska</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Codec</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">HEVC Main 10</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Resolution</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">3840 x 2160</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Framerate</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">23.976 FPS</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Bitrate</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">18.2 Mbps</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Format</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="bg-[#1A1A1A] border border-outline-variant text-on-surface text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shadow-sm">HDR10</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Audio Section -->
+<section>
+<div class="flex items-center gap-2 mb-4 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="graphic_eq">graphic_eq</span>
+<h3 class="text-label-sm font-label-sm uppercase tracking-wider">Audio</h3>
+</div>
+<div class="grid grid-cols-2 gap-y-4 gap-x-6 bg-[#1A1A1A] rounded-lg p-4 border border-outline-variant/10">
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Codec</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">E-AC-3</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Channels</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">5.1</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Sample Rate</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">48 kHz</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Bitrate</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">640 kbps</span>
+</div>
+</div>
+</section>
+<!-- Diagnostics Section -->
+<section>
+<div class="flex items-center justify-between mb-4">
+<div class="flex items-center gap-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="memory">memory</span>
+<h3 class="text-label-sm font-label-sm uppercase tracking-wider">Diagnostics</h3>
+</div>
+<div class="flex items-center gap-1.5 text-primary">
+<div class="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
+<span class="text-[10px] uppercase font-bold tracking-widest">Live</span>
+</div>
+</div>
+<div class="flex flex-col gap-4 bg-[#1A1A1A] rounded-lg p-4 border border-outline-variant/10">
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Decoder</span>
+<div class="flex items-center gap-2">
+<span class="font-mono text-body-md font-body-md text-on-surface truncate">c2.qti.hevc.decoder</span>
+<span class="text-[10px] border border-primary text-primary px-1.5 py-0.5 rounded uppercase font-bold shrink-0">HW</span>
+</div>
+</div>
+<div class="h-[1px] w-full bg-surface-container-highest"></div>
+<div class="grid grid-cols-2 gap-4">
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Buffer</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">2400ms</span>
+</div>
+<div class="flex flex-col gap-1">
+<span class="text-label-sm font-label-sm text-on-surface-variant/70">Dropped Frames</span>
+<span class="font-mono text-body-md font-body-md text-on-surface">0</span>
+</div>
+</div>
+</div>
+</section>
+</div>
+<!-- Bottom padding for safe area -->
+<div class="h-6 sm:h-2"></div>
+</div>
+<style>
+        /* Custom scrollbar for webkit */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #32353c;
+            border-radius: 20px;
+        }
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+    </style>
+</body></html>

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Lumio Video Player</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "on-tertiary": "#502500",
+                      "secondary-container": "#474746",
+                      "on-error": "#690005",
+                      "inverse-on-surface": "#2d3038",
+                      "secondary-fixed": "#e5e2e1",
+                      "on-tertiary-fixed": "#301400",
+                      "primary-fixed-dim": "#acc7ff",
+                      "tertiary": "#ffb784",
+                      "error-container": "#93000a",
+                      "tertiary-fixed-dim": "#ffb784",
+                      "on-tertiary-fixed-variant": "#713700",
+                      "on-background": "#e0e2ec",
+                      "surface-dim": "#10131a",
+                      "surface-container-highest": "#32353c",
+                      "on-secondary": "#313030",
+                      "on-tertiary-container": "#451f00",
+                      "error": "#ffb4ab",
+                      "surface-container-low": "#181c23",
+                      "secondary": "#c8c6c5",
+                      "on-primary-fixed": "#001a40",
+                      "on-primary-fixed-variant": "#004591",
+                      "background": "#10131a",
+                      "surface-variant": "#32353c",
+                      "on-secondary-container": "#b7b5b4",
+                      "primary-container": "#468fff",
+                      "on-primary-container": "#00285a",
+                      "on-surface": "#e0e2ec",
+                      "surface-container-high": "#272a31",
+                      "primary-fixed": "#d7e2ff",
+                      "primary": "#acc7ff",
+                      "on-secondary-fixed": "#1c1b1b",
+                      "on-error-container": "#ffdad6",
+                      "on-surface-variant": "#c1c6d6",
+                      "inverse-primary": "#005cbd",
+                      "tertiary-container": "#df7306",
+                      "surface-bright": "#363941",
+                      "on-primary": "#002f67",
+                      "tertiary-fixed": "#ffdcc6",
+                      "outline": "#8b919f",
+                      "secondary-fixed-dim": "#c8c6c5",
+                      "on-secondary-fixed-variant": "#474746",
+                      "surface-tint": "#acc7ff",
+                      "outline-variant": "#414754",
+                      "surface": "#10131a",
+                      "surface-container": "#1d2027",
+                      "surface-container-lowest": "#0b0e15",
+                      "inverse-surface": "#e0e2ec"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "touch-target-min": "48px",
+                      "gutter": "12px",
+                      "rail-padding-bottom": "32px",
+                      "margin-tablet": "24px",
+                      "margin-mobile": "16px"
+              },
+              "fontFamily": {
+                      "body-lg": ["Inter"],
+                      "display-lg": ["Inter"],
+                      "title-lg": ["Inter"],
+                      "body-md": ["Inter"],
+                      "headline-md": ["Inter"],
+                      "headline-lg": ["Inter"],
+                      "label-sm": ["Inter"]
+              },
+              "fontSize": {
+                      "body-lg": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                      "display-lg": ["44px", {"lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                      "title-lg": ["20px", {"lineHeight": "28px", "fontWeight": "500"}],
+                      "body-md": ["14px", {"lineHeight": "20px", "fontWeight": "400"}],
+                      "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                      "headline-lg": ["32px", {"lineHeight": "40px", "fontWeight": "600"}],
+                      "label-sm": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500"}]
+              }
+            },
+          }
+        }
+      </script>
+<style>
+        .player-gradient-top {
+            background: linear-gradient(180deg, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 100%);
+        }
+        .player-gradient-bottom {
+            background: linear-gradient(0deg, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 100%);
+        }
+        .hide-cursor {
+            cursor: none;
+        }
+      </style>
+</head>
+<body class="bg-background text-on-background font-body-lg h-screen w-screen overflow-hidden selection:bg-primary selection:text-on-primary">
+<!-- Video Background Container -->
+<div class="absolute inset-0 z-0">
+<div class="w-full h-full bg-cover bg-center" data-alt="A highly detailed, cinematic still frame from a fantasy epic movie, resembling the sweeping landscapes of The Lord of the Rings. Wide sweeping shot of dramatic mountains and a sprawling green valley. The lighting is dramatic with golden hour sunlight cutting through misty clouds, casting long deep shadows. The color palette is rich and earthy, heavily utilizing cinematic teal and orange grading. The image is crisp, showing film grain and high production value. Immersive and epic mood." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuAbqs4x6b_6oVhYX9f-cF28ufXRkoHVQlg160om5F6idjccXjHDfZg9xzXk87E8EWbFQgte0dhqQpL3M3Ro1JjtOKGtWa9u3DRoWO9IMOgQp5w4nGRRnjBrpu5FUJSVcyDUsQMTLSrID8Na863CIfd2xmM3zTN6HgkD_3vQBv-eILC_WCADQXQp9zMu4BVZa7iDWk29BtOFKo5SOsYgd1v6Mg53kcH4Xn9ZqeygYT8HW0LTyD8h_0Hk')"></div>
+</div>
+<!-- UI Overlay (Fades out on inactivity - simulated here) -->
+<div class="absolute inset-0 z-10 flex flex-col justify-between group">
+<!-- Top Controls Overlay -->
+<div class="player-gradient-top pt-8 pb-16 px-margin-mobile md:px-margin-tablet flex justify-between items-start transition-opacity duration-300 opacity-100 group-hover:opacity-100">
+<div class="flex items-center gap-4">
+<button class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/50 hover:bg-surface-container backdrop-blur-md transition-colors border border-outline-variant/30 text-on-surface">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">arrow_back</span>
+</button>
+<div class="flex flex-col">
+<h1 class="text-title-lg font-title-lg text-on-surface drop-shadow-md">The Lord of the Rings - The Fellowship of the Ring</h1>
+<span class="text-body-md font-body-md text-on-surface-variant drop-shadow-sm">Playing from 'Movies'</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button aria-label="Cast" class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/50 hover:bg-surface-container backdrop-blur-md transition-colors border border-outline-variant/30 text-on-surface">
+<span class="material-symbols-outlined">group</span>
+</button>
+<button aria-label="More Options" class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/50 hover:bg-surface-container backdrop-blur-md transition-colors border border-outline-variant/30 text-on-surface">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</div>
+</div>
+<!-- Center Playback Controls -->
+<div class="flex-1 flex items-center justify-center gap-8 transition-opacity duration-300 opacity-100 group-hover:opacity-100">
+<button class="w-[64px] h-[64px] flex items-center justify-center rounded-full bg-surface/30 hover:bg-surface/50 backdrop-blur-lg transition-transform hover:scale-105 active:scale-95 text-on-surface">
+<span class="material-symbols-outlined text-4xl" style="font-variation-settings: 'FILL' 1;">skip_previous</span>
+</button>
+<button class="w-[96px] h-[96px] flex items-center justify-center rounded-full bg-primary/20 hover:bg-primary/30 backdrop-blur-xl transition-all duration-200 hover:scale-105 active:scale-95 border border-primary/30 text-primary">
+<span class="material-symbols-outlined text-6xl" style="font-variation-settings: 'FILL' 1;">pause</span>
+</button>
+<button class="w-[64px] h-[64px] flex items-center justify-center rounded-full bg-surface/30 hover:bg-surface/50 backdrop-blur-lg transition-transform hover:scale-105 active:scale-95 text-on-surface">
+<span class="material-symbols-outlined text-4xl" style="font-variation-settings: 'FILL' 1;">skip_next</span>
+</button>
+</div>
+<!-- Bottom Controls Overlay -->
+<div class="player-gradient-bottom pt-16 pb-8 px-margin-mobile md:px-margin-tablet flex flex-col gap-6 transition-opacity duration-300 opacity-100 group-hover:opacity-100">
+<!-- Quick Action Rail -->
+<div class="flex justify-end gap-3 mb-2">
+<button class="px-4 py-2 flex items-center gap-2 rounded-full bg-surface-container/40 hover:bg-surface-container/80 backdrop-blur-md transition-colors border border-outline-variant/20 text-label-sm font-label-sm text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined text-lg">closed_caption</span>
+<span>English</span>
+</button>
+<button aria-label="Audio" class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/40 hover:bg-surface-container/80 backdrop-blur-md transition-colors border border-outline-variant/20 text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">volume_up</span>
+</button>
+<button aria-label="Speed" class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/40 hover:bg-surface-container/80 backdrop-blur-md transition-colors border border-outline-variant/20 text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">speed</span>
+</button>
+<button aria-label="Decoder" class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/40 hover:bg-surface-container/80 backdrop-blur-md transition-colors border border-outline-variant/20 text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">memory</span>
+</button>
+<button aria-label="Aspect Ratio" class="w-[48px] h-[48px] flex items-center justify-center rounded-full bg-surface-container/40 hover:bg-surface-container/80 backdrop-blur-md transition-colors border border-outline-variant/20 text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">aspect_ratio</span>
+</button>
+</div>
+<!-- Timeline & Scrubbing -->
+<div class="relative group/timeline cursor-pointer flex flex-col gap-2">
+<!-- Floating Thumbnail (Simulated position) -->
+<div class="absolute bottom-full left-[20%] mb-4 opacity-0 group-hover/timeline:opacity-100 transition-opacity duration-200 pointer-events-none transform -translate-x-1/2 flex flex-col items-center">
+<div class="w-40 aspect-video rounded-lg overflow-hidden border-2 border-surface-container shadow-2xl bg-surface-container-highest">
+<img class="w-full h-full object-cover" data-alt="A small thumbnail preview showing a close up of a glowing golden ring resting on a wooden table. Cinematic lighting, deep shadows, high detail." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD3UxWFbrlDXZu3H6Qbt5iR2NqIUqqNJBYZOFQmM2tkDiHaLPcdgfa4HjZb51IKBPjI0JThwW0R2VB2xlNQy6jvTHhTrp-kVC8O_PLOLTpJrgNSdJvfBnBa_eYpXaDouheIw_RDlaOe-DHe2wsrjM4Qy_O-tV7yPqDn-Z1SXmoETY4vzVz2BCXIh2Wm3yn09jkOQ6K7ml3hhOPQHP7h6W4xK2izhVji5oWoQa9S1Y3vDYq9iCcxzvx1"/>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface mt-2 bg-surface/80 px-2 py-1 rounded backdrop-blur">00:42:17</span>
+<!-- Arrow down -->
+<div class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-surface/80 mt-1"></div>
+</div>
+<!-- Progress Bar -->
+<div class="h-[4px] bg-surface-container-highest/50 rounded-full w-full relative overflow-hidden group-hover/timeline:h-[8px] transition-all duration-200">
+<!-- Buffer Bar -->
+<div class="absolute top-0 left-0 h-full bg-on-surface-variant/30 rounded-full w-[60%]"></div>
+<!-- Play Progress -->
+<div class="absolute top-0 left-0 h-full bg-primary rounded-full w-[21%] flex justify-end items-center relative">
+</div>
+</div>
+<!-- Time Indicators -->
+<div class="flex justify-between items-center text-label-sm font-label-sm text-on-surface-variant">
+<span>00:42:17</span>
+<span>03:22:15</span>
+</div>
+</div>
+</div>
+</div>
+<!-- No bottom navigation or top app bar as per rules for fullscreen linear/transactional playback -->
+</body></html>

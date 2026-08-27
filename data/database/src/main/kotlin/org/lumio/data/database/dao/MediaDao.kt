@@ -1,0 +1,80 @@
+package org.lumio.data.database.dao
+
+import androidx.room.Dao
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+import org.lumio.data.database.entity.MediaFileEntity
+import org.lumio.data.database.entity.MediaItemEntity
+import org.lumio.data.database.entity.PlaybackPositionEntity
+
+data class MediaItemWithDetails(
+    @Embedded val item: MediaItemEntity,
+    @Relation(parentColumn = "id", entityColumn = "mediaItemId")
+    val files: List<MediaFileEntity>,
+    @Relation(parentColumn = "id", entityColumn = "mediaItemId")
+    val position: PlaybackPositionEntity?,
+)
+
+@Dao
+interface MediaDao {
+
+    @Query("SELECT * FROM media_items ORDER BY addedAt DESC")
+    fun getAllMediaItems(): Flow<List<MediaItemEntity>>
+
+    @Transaction
+    @Query("SELECT * FROM media_items WHERE id = :id")
+    fun getMediaItemWithDetails(id: String): Flow<MediaItemWithDetails?>
+
+    @Query("SELECT * FROM media_items WHERE folderId = :folderId ORDER BY title ASC")
+    fun getMediaItemsByFolder(folderId: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items ORDER BY addedAt DESC LIMIT :limit")
+    fun getRecentlyAdded(limit: Int = 20): Flow<List<MediaItemEntity>>
+
+    @Query(
+        """
+        SELECT m.* FROM media_items m
+        INNER JOIN playback_positions p ON m.id = p.mediaItemId
+        WHERE p.updatedAt >= :sinceTimestamp
+        AND (CAST(p.positionMs AS FLOAT) / CAST(p.durationMs AS FLOAT)) BETWEEN :minRatio AND :maxRatio
+        ORDER BY p.updatedAt DESC
+        LIMIT :limit
+        """,
+    )
+    fun getContinueWatching(
+        sinceTimestamp: Long,
+        minRatio: Float = 0.05f,
+        maxRatio: Float = 0.95f,
+        limit: Int = 20,
+    ): Flow<List<MediaItemEntity>>
+
+    @Query(
+        """
+        SELECT m.* FROM media_items m
+        INNER JOIN favorites f ON m.id = f.mediaItemId
+        ORDER BY f.addedAt DESC
+        """,
+    )
+    fun getFavorites(): Flow<List<MediaItemEntity>>
+
+    @Upsert
+    suspend fun upsertMediaItems(items: List<MediaItemEntity>)
+
+    @Upsert
+    suspend fun upsertMediaItem(item: MediaItemEntity)
+
+    @Upsert
+    suspend fun upsertMediaFiles(files: List<MediaFileEntity>)
+
+    @Query("DELETE FROM media_items WHERE id = :id")
+    suspend fun deleteMediaItem(id: String)
+
+    @Query("DELETE FROM media_items WHERE id NOT IN (:validIds)")
+    suspend fun deleteStaleItems(validIds: List<String>)
+}
