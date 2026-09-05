@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -25,9 +23,9 @@ import org.lumio.core.model.navigation.Route
 import org.lumio.feature.diagnostics.DiagnosticsRoute
 import org.lumio.feature.favorites.FavoritesRoute
 import org.lumio.feature.history.HistoryRoute
-import org.lumio.feature.library.FolderScreen
+import org.lumio.feature.library.FolderRoute
 import org.lumio.feature.library.HomeRoute
-import org.lumio.feature.library.LibraryScreen
+import org.lumio.feature.library.LibraryRoute
 import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
@@ -37,14 +35,26 @@ private const val TRANSITION_DURATION_MS = 150
 @Composable
 fun LumioApp(
     modifier: Modifier = Modifier,
+    initialMediaUri: String? = null,
     navController: NavHostController = rememberNavController(),
 ) {
+    LaunchedEffect(initialMediaUri) {
+        if (!initialMediaUri.isNullOrBlank()) {
+            navController.navigate(Route.Player(initialMediaUri))
+        }
+    }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
     val isPlayerScreen = currentRoute?.contains("Player") == true
 
-    var currentDestination by remember { mutableStateOf(LumioNavDestination.HOME) }
+    val currentDestination = when {
+        currentRoute?.contains("Library") == true || currentRoute?.contains("Folder") == true -> LumioNavDestination.LIBRARY
+        currentRoute?.contains("Playlist") == true -> LumioNavDestination.PLAYLISTS
+        currentRoute?.contains("Favorites") == true -> LumioNavDestination.FAVORITES
+        currentRoute?.contains("Settings") == true -> LumioNavDestination.SETTINGS
+        else -> LumioNavDestination.HOME
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -54,7 +64,6 @@ fun LumioApp(
                 LumioBottomNavigation(
                     currentDestination = currentDestination,
                     onNavigateToDestination = { destination ->
-                        currentDestination = destination
                         when (destination) {
                             LumioNavDestination.HOME -> navController.navigate(Route.Home) {
                                 popUpTo(Route.Home) { saveState = true }
@@ -108,9 +117,7 @@ fun LumioApp(
 
             composable<Route.Library> {
                 val route = it.toRoute<Route.Library>()
-                LibraryScreen(
-                    items = emptyList(),
-                    folders = emptyList(),
+                LibraryRoute(
                     initialCategory = route.category ?: "All",
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
@@ -119,9 +126,9 @@ fun LumioApp(
 
             composable<Route.Folder> {
                 val route = it.toRoute<Route.Folder>()
-                FolderScreen(
+                FolderRoute(
+                    folderId = route.folderId,
                     folderTitle = route.title,
-                    items = emptyList(),
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
                     onBackClick = { navController.popBackStack() },
                 )
