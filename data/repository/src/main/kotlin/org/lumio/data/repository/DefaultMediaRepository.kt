@@ -22,12 +22,20 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+import org.lumio.core.model.playlist.Playlist
+import org.lumio.data.database.dao.PlaylistDao
+import org.lumio.data.database.entity.PlaylistEntity
+import org.lumio.data.database.entity.PlaylistEntryEntity
+import java.util.UUID
+
 @Singleton
 class DefaultMediaRepository @Inject constructor(
     private val mediaDao: MediaDao,
     private val playbackPositionDao: PlaybackPositionDao,
     private val folderDao: FolderDao,
     private val favoriteDao: FavoriteDao,
+    private val playlistDao: PlaylistDao,
+    private val historyDao: org.lumio.data.database.dao.HistoryDao,
     private val mediaStoreScanner: MediaStoreScanner,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) : MediaRepository {
@@ -37,6 +45,13 @@ class DefaultMediaRepository @Inject constructor(
 
     override fun getMediaItem(id: String): Flow<MediaItem?> =
         mediaDao.getMediaItemWithDetails(id).map { it?.item?.asExternalModel() }
+
+    override fun getMediaUri(id: String): Flow<String?> =
+        mediaDao.getMediaItemWithDetails(id).map { details ->
+            details?.files?.firstOrNull()?.let { file ->
+                if (file.uri.isNotBlank()) file.uri else file.path
+            }
+        }
 
     override fun getContinueWatching(): Flow<List<MediaItem>> {
         val ninetyDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(90)
@@ -59,6 +74,11 @@ class DefaultMediaRepository @Inject constructor(
     override fun getPlaybackPosition(mediaItemId: String): Flow<PlaybackPosition?> =
         playbackPositionDao.getPosition(mediaItemId).map { it?.asExternalModel() }
 
+    override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> =
+        playbackPositionDao.getAllPositions().map { list ->
+            list.associate { it.mediaItemId to it.asExternalModel() }
+        }
+
     override suspend fun savePlaybackPosition(position: PlaybackPosition) = withContext(ioDispatcher) {
         playbackPositionDao.upsertPosition(position.asEntity())
     }
@@ -78,4 +98,43 @@ class DefaultMediaRepository @Inject constructor(
         mediaDao.upsertMediaFiles(result.files)
         folderDao.upsertFolders(result.folders)
     }
+
+    override suspend fun clearWatchHistory() = withContext(ioDispatcher) {
+        historyDao.clearHistory()
+        playbackPositionDao.clearAllPositions()
+    }
+
+    override fun getPlaylists(): Flow<List<Playlist>> =
+        playlistDao.getAllPlaylists().map { list -> list.map { it.asExternalModel() } }
+
+    override suspend fun createPlaylist(title: String, description: String?): String = withContext(ioDispatcher) {
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val entity = PlaylistEntity(
+            id = id,
+            title = title,
+            description = description,
+            createdAt = now,
+            updatedAt = now,
+        )
+        playlistDao.upsertPlaylist(entity)
+        id
+    }
+
+    override suspend fun deletePlaylist(id: String) = withContext(ioDispatcher) {
+        playlistDao.deletePlaylist(id)
+    }
+
+    override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+        val entry = PlaylistEntryEntity(
+            playlistId = playlistId,
+            mediaItemId = mediaItemId,
+            position = 0,
+            addedAt = System.currentTimeMillis(),
+        )
+        playlistDao.insertEntries(listOf(entry))
+    }
+
+    override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
+        playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
 }
