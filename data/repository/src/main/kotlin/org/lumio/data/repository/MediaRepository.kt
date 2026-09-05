@@ -5,16 +5,27 @@ import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 
+import org.lumio.core.model.playlist.Playlist
+
 interface MediaRepository {
     fun getAllMedia(): Flow<List<MediaItem>>
     fun getMediaItem(id: String): Flow<MediaItem?>
+    fun getMediaUri(id: String): Flow<String?>
     fun getContinueWatching(): Flow<List<MediaItem>>
     fun getRecentlyAdded(): Flow<List<MediaItem>>
     fun getFolders(): Flow<List<Folder>>
     fun getMediaByFolder(folderId: String): Flow<List<MediaItem>>
     fun getFavorites(): Flow<List<MediaItem>>
     fun getPlaybackPosition(mediaItemId: String): Flow<PlaybackPosition?>
+    fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>>
     suspend fun savePlaybackPosition(position: PlaybackPosition)
     suspend fun toggleFavorite(mediaItemId: String)
     suspend fun rescanMedia()
+    suspend fun clearWatchHistory()
+
+    fun getPlaylists(): Flow<List<Playlist>>
+    suspend fun createPlaylist(title: String, description: String? = null): String
+    suspend fun deletePlaylist(id: String)
+    suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
+    fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
 }
