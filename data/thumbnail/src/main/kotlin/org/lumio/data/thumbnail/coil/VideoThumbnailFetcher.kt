@@ -61,4 +61,20 @@ class VideoThumbnailFetcher(
             return VideoThumbnailFetcher(data, options, cache, frameExtractor)
         }
     }
+
+    class StringFactory @Inject constructor(
+        private val cache: ThumbnailCache,
+        private val frameExtractor: FrameExtractor,
+    ) : Fetcher.Factory<String> {
+        override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? {
+            val uri = if (data.startsWith("/")) {
+                Uri.fromFile(java.io.File(data))
+            } else if (data.startsWith("content://") || data.startsWith("file://")) {
+                Uri.parse(data)
+            } else {
+                null
+            } ?: return null
+            return VideoThumbnailFetcher(uri, options, cache, frameExtractor)
+        }
+    }
 }
