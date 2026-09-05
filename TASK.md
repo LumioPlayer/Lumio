@@ -359,19 +359,17 @@ Build the high-performance Compose player UI, gesture engine, HUD feedback, and 
   - [x] `AudioTrackSheet` with selectable audio stream list.
   - [x] `SubtitleTrackSheet` with Subtitles Off and track selector.
   - [x] `SpeedSheet` with speed presets (`0.25x` to `2.0x`).
+  - [x] `AspectRatioSheet`:
+    - [x] Radio list for Fit, Fill, Crop, 16:9, 4:3, Original.
+  - [x] `SleepTimerBottomSheet`:
+    - [x] Presets: 15 min, 30 min, 45 min, 60 min, End of Current Video, Custom duration picker.
 
 - [x] **TASK-4.6: Media Info Bottom Sheet (`feature:player`)**
-  - [x] Implement VLC-style technical media inspector displaying video codec, audio codec, resolution, HDR format, framerate, file size.
-    - [ ] Radio list for Fit, Fill, Crop, 16:9, 4:3, Original.
-  - [ ] `SleepTimerBottomSheet`:
-    - [ ] Presets: 15 min, 30 min, 45 min, 60 min, End of Current Video, Custom duration picker.
-
-- [ ] **TASK-4.6: Media Info Bottom Sheet (`feature:player`)**
-  - [ ] Implement VLC-style technical media inspector:
-    - [ ] **Video section:** Container, Codec, Profile, Resolution, Framerate (FPS), Bitrate, Color Space, HDR Format.
-    - [ ] **Audio section:** Codec, Channels (e.g. 5.1 Surround), Sample Rate (e.g. 48 kHz), Bitrate.
-    - [ ] **Subtitles section:** Track listing with language codes and formats (ASS, SRT, VTT).
-    - [ ] Two-column monospace key-value layout with clipboard copy action.
+  - [x] Implement VLC-style technical media inspector:
+    - [x] **Video section:** Container, Codec, Profile, Resolution, Framerate (FPS), Bitrate, Color Space, HDR Format.
+    - [x] **Audio section:** Codec, Channels (e.g. 5.1 Surround), Sample Rate (e.g. 48 kHz), Bitrate.
+    - [x] **Subtitles section:** Track listing with language codes and formats (ASS, SRT, VTT).
+    - [x] Two-column monospace key-value layout with clipboard copy action.
 
 ---
 
