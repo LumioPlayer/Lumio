@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 enum class ThemeMode {
@@ -68,6 +69,31 @@ private val BlackColorScheme = darkColorScheme(
     onErrorContainer = LumioOnErrorContainer,
 )
 
+private val LightColorScheme = androidx.compose.material3.lightColorScheme(
+    primary = LumioLightPrimary,
+    onPrimary = LumioLightOnPrimary,
+    primaryContainer = Color(0xFFD6E3FF),
+    onPrimaryContainer = Color(0xFF001B3E),
+    secondary = LumioSecondary,
+    onSecondary = LumioOnSecondary,
+    secondaryContainer = Color(0xFFE2E2E2),
+    tertiary = Color(0xFF8B5000),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFDCC1),
+    background = LumioLightBackground,
+    onBackground = LumioLightOnSurface,
+    surface = LumioLightSurface,
+    onSurface = LumioLightOnSurface,
+    surfaceVariant = LumioLightSurfaceContainerHighest,
+    onSurfaceVariant = LumioLightOnSurfaceVariant,
+    outline = LumioLightOutline,
+    outlineVariant = LumioLightOutlineVariant,
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+)
+
 @Composable
 fun LumioTheme(
     themeMode: ThemeMode = ThemeMode.Dark,
@@ -86,13 +112,14 @@ fun LumioTheme(
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         themeMode == ThemeMode.Black -> BlackColorScheme
-        else -> DarkColorScheme
+        isDark -> DarkColorScheme
+        else -> LightColorScheme
     }
 
-    val lumioPalette = if (themeMode == ThemeMode.Black) {
-        LumioBlackColorPalette
-    } else {
-        LumioDarkColorPalette
+    val lumioPalette = when {
+        themeMode == ThemeMode.Black -> LumioBlackColorPalette
+        isDark -> LumioDarkColorPalette
+        else -> LumioLightColorPalette
     }
 
     val spacing = LumioSpacing()
