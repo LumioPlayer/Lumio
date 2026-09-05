@@ -30,7 +30,7 @@ object DatabaseModule {
         context,
         LumioDatabase::class.java,
         "lumio.db",
-    ).build()
+    ).fallbackToDestructiveMigration().build()
 
     @Provides
     fun provideMediaDao(database: LumioDatabase): MediaDao = database.mediaDao()
