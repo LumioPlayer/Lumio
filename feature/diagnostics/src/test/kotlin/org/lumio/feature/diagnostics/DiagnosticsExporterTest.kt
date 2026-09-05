@@ -6,7 +6,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import org.lumio.core.model.playback.CodecCapability
+import org.lumio.media.decoder.CodecCapability
 import org.lumio.media.decoder.DecoderCapabilityProbe
 
 class DiagnosticsExporterTest {
