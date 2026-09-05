@@ -38,4 +38,56 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setCrashReportingOptIn(enabled: Boolean) {
         dataStore.setCrashReportingOptIn(enabled)
     }
+
+    override suspend fun setDoubleTapSeekSeconds(seconds: Int) {
+        dataStore.setDoubleTapSeekSeconds(seconds)
+    }
+
+    override suspend fun setEdgeGesturesEnabled(enabled: Boolean) {
+        dataStore.setEdgeGesturesEnabled(enabled)
+    }
+
+    override suspend fun setBrightnessGestureEnabled(enabled: Boolean) {
+        dataStore.setBrightnessGestureEnabled(enabled)
+    }
+
+    override suspend fun setVolumeGestureEnabled(enabled: Boolean) {
+        dataStore.setVolumeGestureEnabled(enabled)
+    }
+
+    override suspend fun setSeekGestureEnabled(enabled: Boolean) {
+        dataStore.setSeekGestureEnabled(enabled)
+    }
+
+    override suspend fun setSubtitleFontSize(sizeSp: Int) {
+        dataStore.setSubtitleFontSize(sizeSp)
+    }
+
+    override suspend fun setSubtitleEncoding(encoding: String) {
+        dataStore.setSubtitleEncoding(encoding)
+    }
+
+    override suspend fun setVolumeBoostLimit(limit: Int) {
+        dataStore.setVolumeBoostLimit(limit)
+    }
+
+    override suspend fun setDefaultAspectRatio(aspectRatio: String) {
+        dataStore.setDefaultAspectRatio(aspectRatio)
+    }
+
+    override suspend fun setSleepTimerMinutes(minutes: Int) {
+        dataStore.setSleepTimerMinutes(minutes)
+    }
+
+    override suspend fun setWatchHistoryEnabled(enabled: Boolean) {
+        dataStore.setWatchHistoryEnabled(enabled)
+    }
+
+    override suspend fun setDefaultAudioDelayMs(delayMs: Long) {
+        dataStore.setDefaultAudioDelayMs(delayMs)
+    }
+
+    override suspend fun setAudioNormalization(enabled: Boolean) {
+        dataStore.setAudioNormalization(enabled)
+    }
 }
