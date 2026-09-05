@@ -25,9 +25,37 @@ class FrameExtractor @Inject constructor(
      * to avoid opening black screens or title slates.
      */
     suspend fun extractFrame(uri: Uri, targetWidth: Int = 480, targetHeight: Int = 270): Bitmap? = withContext(ioDispatcher) {
+        // 1. Try modern ContentResolver loadThumbnail for API 29+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            try {
+                val bitmap = context.contentResolver.loadThumbnail(
+                    uri,
+                    android.util.Size(targetWidth, targetHeight),
+                    null,
+                )
+                if (bitmap != null) return@withContext bitmap
+            } catch (e: Exception) {
+                // Fallback to retriever below
+            }
+        }
+
+        // 2. MediaMetadataRetriever fallback for older OS, raw files, or audio embedded artwork
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, uri)
+            if (uri.scheme == "file" || uri.scheme == null) {
+                retriever.setDataSource(uri.path)
+            } else {
+                retriever.setDataSource(context, uri)
+            }
+
+            // Check for embedded album art (Audio tracks, ID3 tags)
+            val embeddedPicture = retriever.embeddedPicture
+            if (embeddedPicture != null) {
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(embeddedPicture, 0, embeddedPicture.size)
+                if (bitmap != null) return@withContext bitmap
+            }
+
+            // Extract video frame at 10% duration
             val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             val durationMs = durationStr?.toLongOrNull() ?: 0L
             val targetTimeUs = if (durationMs > 10_000L) {
