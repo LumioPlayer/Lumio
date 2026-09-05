@@ -14,10 +14,10 @@ class UserPreferencesTest {
         val prefs = UserPreferences()
 
         assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.DARK)
-        assertThat(prefs.appearance.dynamicColor).isTrue()
+        assertThat(prefs.appearance.dynamicColor).isFalse()
         assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.AUTO)
-        assertThat(prefs.playback.doubleTapSeekSeconds).isEqualTo(10)
-        assertThat(prefs.audio.volumeBoostCeilingPercent).isEqualTo(200)
+        assertThat(prefs.gestures.doubleTapSeekSeconds).isEqualTo(10)
+        assertThat(prefs.audio.volumeBoostLimit).isEqualTo(200)
     }
 
     @Test
