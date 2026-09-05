@@ -38,6 +38,15 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import org.lumio.core.platform.permission.PermissionUtils
+
 @Composable
 fun HomeRoute(
     onMediaClick: (MediaItem) -> Unit,
@@ -47,13 +56,49 @@ fun HomeRoute(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var hasPermission by remember {
+        mutableStateOf(PermissionUtils.hasMediaPermission(context))
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val granted = results.values.any { it } || PermissionUtils.hasMediaPermission(context)
+        hasPermission = granted
+        if (granted) {
+            viewModel.rescan()
+        }
+    }
+
+    val requestPermissionOrRescan = {
+        if (!PermissionUtils.hasMediaPermission(context)) {
+            permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
+        } else {
+            hasPermission = true
+            viewModel.rescan()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!PermissionUtils.hasMediaPermission(context)) {
+            permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
+        } else {
+            hasPermission = true
+            viewModel.rescan()
+        }
+    }
 
     HomeScreen(
         uiState = uiState,
+        hasPermission = hasPermission,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         onMediaDetailsClick = onMediaDetailsClick,
-        onRefresh = viewModel::rescan,
+        onRefresh = requestPermissionOrRescan,
+        onRequestPermission = {
+            permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
+        },
         modifier = modifier,
     )
 }
@@ -61,10 +106,12 @@ fun HomeRoute(
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
+    hasPermission: Boolean,
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onRefresh: () -> Unit,
+    onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -110,7 +157,31 @@ fun HomeScreen(
                 )
             }
             is HomeUiState.Success -> {
-                if (uiState.allVideos.isEmpty()) {
+                if (uiState.isScanning && uiState.allVideos.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            CircularProgressIndicator(color = LumioTheme.colors.primary)
+                            Text(
+                                text = "Scanning device for videos...",
+                                style = LumioTheme.typography.bodyLarge,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else if (!hasPermission && uiState.allVideos.isEmpty()) {
+                    EmptyState(
+                        title = "Storage Permission Needed",
+                        description = "Lumio requires permission to read videos from your device storage to build your media library.",
+                        actionLabel = "Grant Permission",
+                        onActionClick = onRequestPermission,
+                    )
+                } else if (uiState.allVideos.isEmpty()) {
                     EmptyState(
                         title = "No videos found",
                         description = "Lumio automatically scans your device for videos. Tap below to refresh.",
