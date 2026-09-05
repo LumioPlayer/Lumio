@@ -1,21 +1,35 @@
 package org.lumio.feature.player
 
+import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,16 +37,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import org.lumio.core.designsystem.component.state.ErrorRecoveryCard
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.MediaItem
+import org.lumio.media.playback.api.PlaybackState
+import org.lumio.feature.player.component.AspectRatioSheet
 import org.lumio.feature.player.component.AudioTrackSheet
 import org.lumio.feature.player.component.GestureOverlay
 import org.lumio.feature.player.component.MediaInfoSheet
 import org.lumio.feature.player.component.PlaybackControls
+import org.lumio.feature.player.component.SleepTimerBottomSheet
 import org.lumio.feature.player.component.SpeedSheet
 import org.lumio.feature.player.component.SubtitleTrackSheet
 import kotlin.time.Duration.Companion.milliseconds
@@ -62,6 +93,10 @@ fun PlayerRoute(
         onSelectAudioTrack = viewModel::selectAudioTrack,
         onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
         onSetSpeed = viewModel::setSpeed,
+        onSetResizeMode = viewModel::setResizeMode,
+        onSetSleepTimer = viewModel::setSleepTimer,
+        onAttachVideoOutput = viewModel::attachVideoOutput,
+        onDetachVideoOutput = viewModel::detachVideoOutput,
         onSingleTap = viewModel::toggleControlsVisibility,
         onBrightnessDrag = { delta ->
             val current = uiState.brightnessPercent ?: 0.5f
@@ -81,6 +116,7 @@ fun PlayerRoute(
             viewModel.onVolumeChanged(null)
             viewModel.onSeekPreview(null)
         },
+        onToggleDebugOverlay = viewModel::toggleDebugOverlay,
         modifier = modifier,
     )
 }
@@ -98,11 +134,16 @@ fun PlayerScreen(
     onSelectAudioTrack: (String) -> Unit,
     onSelectSubtitleTrack: (String?) -> Unit,
     onSetSpeed: (Float) -> Unit,
+    onSetResizeMode: (VideoResizeMode) -> Unit,
+    onSetSleepTimer: (Int?) -> Unit,
+    onAttachVideoOutput: (Any) -> Unit,
+    onDetachVideoOutput: () -> Unit,
     onSingleTap: () -> Unit,
     onBrightnessDrag: (Float) -> Unit,
     onVolumeDrag: (Float) -> Unit,
     onSeekDrag: (Long) -> Unit,
     onDragEnd: () -> Unit,
+    onToggleDebugOverlay: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -110,8 +151,64 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        // Layer 1: Video Surface Placeholder / Engine Surface
-        Box(modifier = Modifier.fillMaxSize())
+        // Layer 1: Media Surface (Audio Artwork or Video Media3 PlayerView)
+        if (uiState.mediaItem?.isAudio == true) {
+            AudioPlaybackSurface(
+                mediaItem = uiState.mediaItem,
+                isPlaying = uiState.isPlaying,
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val videoModifier = when (uiState.resizeMode) {
+                    VideoResizeMode.RATIO_16_9 -> Modifier.fillMaxSize().aspectRatio(16f / 9f)
+                    VideoResizeMode.RATIO_4_3 -> Modifier.fillMaxSize().aspectRatio(4f / 3f)
+                    VideoResizeMode.ORIGINAL -> {
+                        val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width
+                        val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height
+                        if (w != null && h != null && h > 0) {
+                            Modifier.fillMaxSize().aspectRatio(w.toFloat() / h.toFloat())
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
+                    }
+                    else -> Modifier.fillMaxSize()
+                }
+
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            onAttachVideoOutput(this)
+                        }
+                    },
+                    update = { playerView ->
+                        if (playerView.player == null) {
+                            onAttachVideoOutput(playerView)
+                        }
+                        playerView.resizeMode = when (uiState.resizeMode) {
+                            VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            VideoResizeMode.RATIO_16_9,
+                            VideoResizeMode.RATIO_4_3,
+                            VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                    },
+                    onRelease = { playerView ->
+                        playerView.player = null
+                        onDetachVideoOutput()
+                    },
+                    modifier = videoModifier,
+                )
+            }
+        }
 
         // Layer 2: Gesture Detection
         GestureOverlay(
@@ -122,6 +219,10 @@ fun PlayerScreen(
             onVolumeDrag = onVolumeDrag,
             onSeekDrag = onSeekDrag,
             onDragEnd = onDragEnd,
+            doubleTapSeekSeconds = uiState.doubleTapSeekSeconds,
+            volumeGestureEnabled = uiState.volumeGestureEnabled,
+            brightnessGestureEnabled = uiState.brightnessGestureEnabled,
+            seekGestureEnabled = uiState.seekGestureEnabled,
         )
 
         // Layer 3: Controls Overlay
@@ -133,6 +234,7 @@ fun PlayerScreen(
             onSeekBy = onSeekBy,
             onToggleLock = onToggleLock,
             onShowSheet = onShowSheet,
+            onToggleDebugOverlay = onToggleDebugOverlay,
         )
 
         // Volume Indicator HUD
@@ -179,6 +281,19 @@ fun PlayerScreen(
             }
         }
 
+        // Debug Overlay HUD (Stats for Nerds)
+        AnimatedVisibility(
+            visible = uiState.debugOverlayEnabled,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopStart),
+        ) {
+            DebugOverlayHud(
+                uiState = uiState,
+                onClose = onToggleDebugOverlay,
+            )
+        }
+
         // Active Bottom Sheets
         when (uiState.activeSheet) {
             ActiveSheet.AUDIO_TRACKS -> {
@@ -210,6 +325,20 @@ fun PlayerScreen(
                     onDismiss = onDismissSheet,
                 )
             }
+            ActiveSheet.ASPECT_RATIO -> {
+                AspectRatioSheet(
+                    currentMode = uiState.resizeMode,
+                    onModeSelect = onSetResizeMode,
+                    onDismiss = onDismissSheet,
+                )
+            }
+            ActiveSheet.SLEEP_TIMER -> {
+                SleepTimerBottomSheet(
+                    remainingMinutes = uiState.sleepTimerRemainingMinutes,
+                    onSetTimer = onSetSleepTimer,
+                    onDismiss = onDismissSheet,
+                )
+            }
             else -> {}
         }
 
@@ -220,5 +349,207 @@ fun PlayerScreen(
                 onRetry = { onSeekTo(uiState.currentPosition) },
             )
         }
+    }
+}
+
+@Composable
+private fun AudioPlaybackSurface(
+    mediaItem: MediaItem,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        LumioTheme.colors.primary.copy(alpha = 0.25f),
+                        LumioTheme.colors.surfaceContainerLowest,
+                        Color.Black,
+                    ),
+                    radius = 1200f,
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+                colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
+                modifier = Modifier
+                    .size(220.dp)
+                    .clip(RoundedCornerShape(24.dp)),
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val uri = mediaItem.uri.ifBlank { mediaItem.path }
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(if (uri.isNotBlank()) uri else null)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = mediaItem.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Audiotrack,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(72.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = LumioTheme.colors.primaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.padding(bottom = 8.dp),
+            ) {
+                Text(
+                    text = "AUDIO TRACK",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = LumioTheme.colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+
+            Text(
+                text = mediaItem.title,
+                style = LumioTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+
+            val subtitle = buildString {
+                mediaItem.artist?.let { append(it) }
+                if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
+                    append(" • ")
+                }
+                mediaItem.album?.let { append(it) }
+            }
+            if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = LumioTheme.typography.bodyLarge,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugOverlayHud(
+    uiState: PlayerUiState,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.88f)),
+        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+        modifier = modifier
+            .padding(top = 56.dp, start = 16.dp)
+            .widthIn(max = 300.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "STATS FOR NERDS",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = LumioTheme.colors.primary,
+                )
+                IconButton(onClick = onClose, modifier = Modifier.size(20.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close HUD",
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val item = uiState.mediaItem
+            val videoTrack = uiState.tracksState.videoTracks.firstOrNull()
+            val audioTrack = uiState.tracksState.audioTracks.firstOrNull()
+
+            val res = videoTrack?.let { "${it.width}x${it.height}" }
+                ?: item?.formattedResolution
+                ?: if (item?.width != null && item?.height != null) "${item.width}x${item.height}" else if (item?.isAudio == true) "Audio Only" else "Auto"
+            val fps = videoTrack?.frameRate?.let { "%.2f".format(it) } ?: item?.frameRate?.let { "%.2f".format(it) } ?: "Variable"
+            val vCodec = videoTrack?.codec?.substringAfterLast('.') ?: item?.videoCodec ?: if (item?.isAudio == true) "None" else "Auto"
+            val aCodec = audioTrack?.codec?.substringAfterLast('.') ?: item?.audioCodec ?: if (item?.isAudio == true) (item.mimeType ?: "Audio") else "Auto"
+            val channels = audioTrack?.channels?.let { "${it}ch" } ?: "Stereo"
+            val sampleRate = audioTrack?.sampleRate?.let { "${it / 1000}kHz" } ?: "48kHz"
+            val speed = "${uiState.playbackSpeed}x"
+            val bufferAheadMs = (uiState.bufferedPosition - uiState.currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
+            val bufferAheadSec = "%.1fs".format(bufferAheadMs / 1000.0)
+            val stateName = when (uiState.playbackState) {
+                is PlaybackState.Ready -> if (uiState.isPlaying) "Playing" else "Paused"
+                PlaybackState.Buffering -> "Buffering"
+                PlaybackState.Ended -> "Ended"
+                else -> "Idle"
+            }
+
+            DebugRow(label = "State", value = stateName)
+            DebugRow(label = "Resolution", value = res)
+            DebugRow(label = "FPS", value = fps)
+            DebugRow(label = "Video Codec", value = vCodec)
+            DebugRow(label = "Audio Codec", value = "$aCodec ($channels, $sampleRate)")
+            DebugRow(label = "Speed", value = speed)
+            DebugRow(label = "Buffer Ahead", value = bufferAheadSec)
+            DebugRow(label = "Aspect Ratio", value = uiState.resizeMode.label)
+            DebugRow(label = "Seek Step", value = "${uiState.doubleTapSeekSeconds}s")
+        }
+    }
+}
+
+@Composable
+private fun DebugRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = LumioTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Text(
+            text = value,
+            style = LumioTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = Color.White,
+        )
     }
 }
