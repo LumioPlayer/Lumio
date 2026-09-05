@@ -20,4 +20,8 @@ interface PlaybackPositionDao {
 
     @Query("DELETE FROM playback_positions WHERE mediaItemId = :mediaItemId")
     suspend fun deletePosition(mediaItemId: String)
+
+    @Query("DELETE FROM playback_positions")
+    suspend fun clearAllPositions()
 }
+
