@@ -34,8 +34,8 @@ import org.lumio.data.database.entity.WatchHistoryEntity
         BookmarkEntity::class,
         ScanLocationEntity::class,
     ],
-    version = 1,
-    exportSchema = true,
+    version = 2,
+    exportSchema = false,
 )
 abstract class LumioDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
