@@ -11,8 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,19 +64,58 @@ fun MediaCard(
             ),
     ) {
         // Thumbnail Container
+        val effectiveModel = thumbnailUrl ?: mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(format.ratio)
                 .clip(RoundedCornerShape(12.dp))
                 .background(LumioTheme.colors.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = thumbnailUrl ?: mediaItem.id,
-                contentDescription = mediaItem.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // Default Background Icon / Placeholder
+            if (mediaItem.isAudio) {
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                    modifier = Modifier.size(48.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.outline.copy(alpha = 0.4f),
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+
+            if (effectiveModel != null) {
+                AsyncImage(
+                    model = effectiveModel,
+                    contentDescription = mediaItem.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Audio Tag Badge (Top-Left)
+            if (mediaItem.isAudio) {
+                Text(
+                    text = "AUDIO",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onPrimaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(
+                            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
 
             // Duration Badge (Bottom-Right)
             if (mediaItem.durationMs > 0) {
@@ -116,15 +160,28 @@ fun MediaCard(
         )
 
         // Metadata Subtitle
-        val subtitleText = buildString {
-            mediaItem.formattedResolution?.let { append(it) }
-            if (mediaItem.isHdr) {
-                if (isNotEmpty()) append(" • ")
-                append(mediaItem.hdrFormat ?: "HDR")
+        val subtitleText = if (mediaItem.isAudio) {
+            buildString {
+                if (!mediaItem.artist.isNullOrBlank()) append(mediaItem.artist)
+                if (!mediaItem.album.isNullOrBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(mediaItem.album)
+                } else if (mediaItem.folderName.isNotBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(mediaItem.folderName)
+                }
             }
-            if (mediaItem.folderName.isNotBlank()) {
-                if (isNotEmpty()) append(" • ")
-                append(mediaItem.folderName)
+        } else {
+            buildString {
+                mediaItem.formattedResolution?.let { append(it) }
+                if (mediaItem.isHdr) {
+                    if (isNotEmpty()) append(" • ")
+                    append(mediaItem.hdrFormat ?: "HDR")
+                }
+                if (mediaItem.folderName.isNotBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(mediaItem.folderName)
+                }
             }
         }
 
