@@ -8,8 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -50,6 +50,7 @@ class PlayerViewModelTest {
 
     @After
     fun tearDown() {
+        viewModel.onCleared()
         Dispatchers.resetMain()
     }
 
@@ -70,11 +71,12 @@ class PlayerViewModelTest {
         coEvery { mockMediaRepo.getPlaybackPosition("item-101") } returns flowOf(savedPosition)
 
         viewModel.loadMedia("item-101")
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(mockEngine.lastLoadedUri).isEqualTo("item-101")
         assertThat(mockEngine.position.value).isEqualTo(15.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(testItem)
+        viewModel.onCleared()
     }
 
     @Test
@@ -93,5 +95,21 @@ class PlayerViewModelTest {
         viewModel.setSpeed(1.5f)
         assertThat(mockEngine.playbackSpeed).isEqualTo(1.5f)
         assertThat(viewModel.uiState.value.playbackSpeed).isEqualTo(1.5f)
+    }
+
+    @Test
+    fun setResizeMode_updatesUiState() {
+        viewModel.setResizeMode(VideoResizeMode.RATIO_16_9)
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_16_9)
+        viewModel.setResizeMode(VideoResizeMode.CROP)
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.CROP)
+    }
+
+    @Test
+    fun setSleepTimer_updatesUiState() {
+        viewModel.setSleepTimer(30)
+        assertThat(viewModel.uiState.value.sleepTimerRemainingMinutes).isEqualTo(30)
+        viewModel.setSleepTimer(null)
+        assertThat(viewModel.uiState.value.sleepTimerRemainingMinutes).isNull()
     }
 }
