@@ -6,11 +6,13 @@ import org.lumio.media.playback.api.PlaybackState
 import org.lumio.media.playback.api.TracksState
 import kotlin.time.Duration
 
-enum class VideoResizeMode {
-    FIT,
-    FILL,
-    ZOOM,
-    STRETCH,
+enum class VideoResizeMode(val label: String) {
+    FIT("Fit"),
+    FILL("Fill"),
+    CROP("Crop"),
+    RATIO_16_9("16:9"),
+    RATIO_4_3("4:3"),
+    ORIGINAL("Original"),
 }
 
 enum class ActiveSheet {
@@ -18,6 +20,7 @@ enum class ActiveSheet {
     AUDIO_TRACKS,
     SUBTITLE_TRACKS,
     SPEED,
+    ASPECT_RATIO,
     SLEEP_TIMER,
     MEDIA_INFO,
 }
@@ -38,6 +41,12 @@ data class PlayerUiState(
     val brightnessPercent: Float? = null,
     val volumePercent: Float? = null,
     val seekPreviewPosition: Duration? = null,
+    val sleepTimerRemainingMinutes: Int? = null,
+    val doubleTapSeekSeconds: Int = 10,
+    val volumeGestureEnabled: Boolean = true,
+    val brightnessGestureEnabled: Boolean = true,
+    val seekGestureEnabled: Boolean = true,
+    val debugOverlayEnabled: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
