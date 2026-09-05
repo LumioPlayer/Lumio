@@ -30,5 +30,8 @@ interface PlaybackEngine {
     fun setSubtitleDelay(delayMs: Long)
     fun setAudioDelay(delayMs: Long)
 
+    fun attachVideoOutput(output: Any)
+    fun detachVideoOutput()
+
     fun release()
 }
