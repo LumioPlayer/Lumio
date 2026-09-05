@@ -53,6 +53,8 @@ class LumioDataStore @Inject constructor(
         val DECODER_PRIORITY = stringPreferencesKey("advanced_decoder_priority")
         val DEBUG_OVERLAY = booleanPreferencesKey("advanced_debug_overlay")
         val CRASH_REPORTING_OPT_IN = booleanPreferencesKey("privacy_crash_reporting")
+        val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
+        val WATCH_HISTORY_ENABLED = booleanPreferencesKey("privacy_watch_history")
     }
 
     val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -74,6 +76,7 @@ class LumioDataStore @Inject constructor(
             audio = AudioPreferences(
                 volumeBoostLimit = prefs[Keys.VOLUME_BOOST_LIMIT] ?: 200,
                 defaultAudioDelayMs = prefs[Keys.DEFAULT_AUDIO_DELAY] ?: 0L,
+                normalizationEnabled = prefs[Keys.AUDIO_NORMALIZATION] ?: false,
             ),
             subtitles = SubtitlePreferences(
                 fontSizeSp = prefs[Keys.SUBTITLE_FONT_SIZE] ?: 18,
@@ -87,6 +90,7 @@ class LumioDataStore @Inject constructor(
             ),
             privacy = PrivacyPreferences(
                 crashReportingOptIn = prefs[Keys.CRASH_REPORTING_OPT_IN] ?: false,
+                watchHistoryEnabled = prefs[Keys.WATCH_HISTORY_ENABLED] ?: true,
             ),
             advanced = AdvancedPreferences(
                 decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { DecoderPriority.valueOf(it) } ?: DecoderPriority.AUTO,
@@ -107,6 +111,14 @@ class LumioDataStore @Inject constructor(
         context.dataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
     }
 
+    suspend fun setDefaultAspectRatio(aspectRatio: String) {
+        context.dataStore.edit { it[Keys.ASPECT_RATIO] = aspectRatio }
+    }
+
+    suspend fun setSleepTimerMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.SLEEP_TIMER_MINUTES] = minutes }
+    }
+
     suspend fun setDecoderPriority(priority: DecoderPriority) {
         context.dataStore.edit { it[Keys.DECODER_PRIORITY] = priority.name }
     }
@@ -117,5 +129,52 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setCrashReportingOptIn(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CRASH_REPORTING_OPT_IN] = enabled }
+    }
+
+    suspend fun setWatchHistoryEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.WATCH_HISTORY_ENABLED] = enabled }
+    }
+
+    suspend fun setDoubleTapSeekSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.GESTURE_DOUBLE_TAP_SECONDS] = seconds }
+    }
+
+    suspend fun setBrightnessGestureEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.GESTURE_BRIGHTNESS] = enabled }
+    }
+
+    suspend fun setVolumeGestureEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.GESTURE_VOLUME] = enabled }
+    }
+
+    suspend fun setSeekGestureEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.GESTURE_SEEK] = enabled }
+    }
+
+    suspend fun setEdgeGesturesEnabled(enabled: Boolean) {
+        context.dataStore.edit {
+            it[Keys.GESTURE_BRIGHTNESS] = enabled
+            it[Keys.GESTURE_VOLUME] = enabled
+        }
+    }
+
+    suspend fun setSubtitleFontSize(sizeSp: Int) {
+        context.dataStore.edit { it[Keys.SUBTITLE_FONT_SIZE] = sizeSp }
+    }
+
+    suspend fun setSubtitleEncoding(encoding: String) {
+        context.dataStore.edit { it[Keys.SUBTITLE_ENCODING] = encoding }
+    }
+
+    suspend fun setVolumeBoostLimit(limit: Int) {
+        context.dataStore.edit { it[Keys.VOLUME_BOOST_LIMIT] = limit }
+    }
+
+    suspend fun setDefaultAudioDelayMs(delayMs: Long) {
+        context.dataStore.edit { it[Keys.DEFAULT_AUDIO_DELAY] = delayMs }
+    }
+
+    suspend fun setAudioNormalization(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUDIO_NORMALIZATION] = enabled }
     }
 }
