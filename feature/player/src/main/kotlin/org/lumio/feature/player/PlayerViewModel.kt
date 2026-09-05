@@ -43,6 +43,7 @@ class PlayerViewModel @Inject constructor(
 
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var currentMediaItem: MediaItem? = null
 
     init {
@@ -86,22 +87,102 @@ class PlayerViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            userDataRepository.userPreferences.collect { prefs ->
+                _uiState.update { current ->
+                    current.copy(
+                        doubleTapSeekSeconds = prefs.gestures.doubleTapSeekSeconds,
+                        volumeGestureEnabled = prefs.gestures.volumeGestureEnabled,
+                        brightnessGestureEnabled = prefs.gestures.brightnessGestureEnabled,
+                        seekGestureEnabled = prefs.gestures.seekGestureEnabled,
+                        debugOverlayEnabled = prefs.advanced.debugOverlayEnabled,
+                    )
+                }
+            }
+        }
+
         startPeriodicPositionSaver()
     }
 
     fun loadMedia(mediaItemId: String) {
         viewModelScope.launch {
+            val prefs = userDataRepository.userPreferences.first()
+            val initialMode = when (prefs.video.defaultAspectRatio.lowercase()) {
+                "fit" -> VideoResizeMode.FIT
+                "fill" -> VideoResizeMode.FILL
+                "crop" -> VideoResizeMode.CROP
+                "16:9" -> VideoResizeMode.RATIO_16_9
+                "4:3" -> VideoResizeMode.RATIO_4_3
+                "original" -> VideoResizeMode.ORIGINAL
+                else -> VideoResizeMode.FIT
+            }
+            val initialSpeed = prefs.playback.defaultSpeed
+            playbackEngine.setSpeed(initialSpeed)
+            if (prefs.audio.defaultAudioDelayMs != 0L) {
+                playbackEngine.setAudioDelay(prefs.audio.defaultAudioDelayMs)
+            }
+            _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed) }
+
+            val isDirectPath = mediaItemId.startsWith("/")
+            val isDirectUri = mediaItemId.startsWith("content://") ||
+                mediaItemId.startsWith("file://") ||
+                mediaItemId.startsWith("http://") ||
+                mediaItemId.startsWith("https://")
+
+            if (isDirectUri || isDirectPath) {
+                val effectiveUri = if (isDirectPath) "file://$mediaItemId" else mediaItemId
+                val displayName = try {
+                    android.net.Uri.parse(effectiveUri).lastPathSegment
+                        ?.substringAfterLast('/')
+                        ?.substringBeforeLast('.')
+                } catch (e: Exception) {
+                    null
+                } ?: "Video"
+
+                val directItem = MediaItem(
+                    id = mediaItemId,
+                    title = displayName,
+                )
+                currentMediaItem = directItem
+                _uiState.update { it.copy(mediaItem = directItem) }
+                playbackEngine.load(effectiveUri, startPosition = Duration.ZERO)
+                playbackEngine.play()
+                return@launch
+            }
+
             val item = mediaRepository.getMediaItem(mediaItemId).first()
+            val uri = mediaRepository.getMediaUri(mediaItemId).first()
             if (item != null) {
                 currentMediaItem = item
                 val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
                 val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
 
                 _uiState.update { it.copy(mediaItem = item) }
-                playbackEngine.load(item.id, startPosition = startPos)
+                val playableUri = if (!uri.isNullOrBlank()) uri else mediaItemId
+                playbackEngine.load(playableUri, startPosition = startPos)
+                playbackEngine.play()
+            } else if (!uri.isNullOrBlank()) {
+                val fallbackItem = MediaItem(id = mediaItemId, title = "Video")
+                currentMediaItem = fallbackItem
+                _uiState.update { it.copy(mediaItem = fallbackItem) }
+                playbackEngine.load(uri, startPosition = Duration.ZERO)
+                playbackEngine.play()
+            } else {
+                val fallbackItem = MediaItem(id = mediaItemId, title = "Video")
+                currentMediaItem = fallbackItem
+                _uiState.update { it.copy(mediaItem = fallbackItem) }
+                playbackEngine.load(mediaItemId, startPosition = Duration.ZERO)
                 playbackEngine.play()
             }
         }
+    }
+
+    fun attachVideoOutput(output: Any) {
+        playbackEngine.attachVideoOutput(output)
+    }
+
+    fun detachVideoOutput() {
+        playbackEngine.detachVideoOutput()
     }
 
     fun togglePlayPause() {
@@ -157,6 +238,42 @@ class PlayerViewModel @Inject constructor(
         _uiState.update { it.copy(resizeMode = mode) }
     }
 
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+
+        if (minutes == null) {
+            _uiState.update { it.copy(sleepTimerRemainingMinutes = null) }
+            return
+        }
+
+        if (minutes == -1) {
+            // End of Current Video
+            _uiState.update { it.copy(sleepTimerRemainingMinutes = -1) }
+            sleepTimerJob = viewModelScope.launch {
+                playbackEngine.state.collect { state ->
+                    if (state is PlaybackState.Ended) {
+                        playbackEngine.pause()
+                        _uiState.update { it.copy(sleepTimerRemainingMinutes = null) }
+                        sleepTimerJob?.cancel()
+                    }
+                }
+            }
+        } else if (minutes > 0) {
+            _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes) }
+            sleepTimerJob = viewModelScope.launch {
+                var remaining = minutes
+                while (isActive && remaining > 0) {
+                    delay(60_000L)
+                    remaining -= 1
+                    _uiState.update { it.copy(sleepTimerRemainingMinutes = remaining) }
+                }
+                playbackEngine.pause()
+                _uiState.update { it.copy(sleepTimerRemainingMinutes = null) }
+            }
+        }
+    }
+
     fun showSheet(sheet: ActiveSheet) {
         _uiState.update { it.copy(activeSheet = sheet) }
         cancelControlsHide()
@@ -202,7 +319,14 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun toggleDebugOverlay() {
+        _uiState.update { it.copy(debugOverlayEnabled = !it.debugOverlayEnabled) }
+    }
+
     private suspend fun saveCurrentPosition() {
+        val prefs = userDataRepository.userPreferences.first()
+        if (!prefs.privacy.watchHistoryEnabled) return
+
         val item = currentMediaItem ?: return
         val pos = _uiState.value.currentPosition
         val dur = _uiState.value.duration
@@ -218,11 +342,12 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    override fun onCleared() {
+    public override fun onCleared() {
         super.onCleared()
-        viewModelScope.launch {
-            saveCurrentPosition()
-            playbackEngine.release()
-        }
+        periodicSaveJob?.cancel()
+        controlsHideJob?.cancel()
+        sleepTimerJob?.cancel()
+        playbackEngine.pause()
+        playbackEngine.release()
     }
 }
