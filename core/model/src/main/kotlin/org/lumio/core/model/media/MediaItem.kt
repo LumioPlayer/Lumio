@@ -22,12 +22,24 @@ data class MediaItem(
     val playCount: Int = 0,
     val folderId: String = "",
     val folderName: String = "",
+    val uri: String = "",
+    val path: String = "",
+    val mimeType: String = "",
+    val artist: String? = null,
+    val album: String? = null,
 ) {
     val isHdr: Boolean
         get() = !hdrFormat.isNullOrBlank()
 
+    val isAudio: Boolean
+        get() = mimeType.startsWith("audio/") ||
+            ((width == null || width == 0) && (height == null || height == 0) && videoCodec.isNullOrBlank() && (!audioCodec.isNullOrBlank() || !artist.isNullOrBlank() || !album.isNullOrBlank() || mimeType.contains("audio")))
+
+    val isVideo: Boolean
+        get() = !isAudio
+
     val formattedResolution: String?
-        get() = if (width != null && height != null) {
+        get() = if (width != null && height != null && width > 0 && height > 0) {
             when {
                 width >= 3840 || height >= 2160 -> "4K"
                 width >= 2560 || height >= 1440 -> "1440p"
