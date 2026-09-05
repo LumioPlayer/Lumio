@@ -31,6 +31,9 @@ interface MediaDao {
     @Query("SELECT * FROM media_items WHERE id = :id")
     fun getMediaItemWithDetails(id: String): Flow<MediaItemWithDetails?>
 
+    @Query("SELECT uri FROM media_files WHERE mediaItemId = :id LIMIT 1")
+    fun getMediaUri(id: String): Flow<String?>
+
     @Query("SELECT * FROM media_items WHERE folderId = :folderId ORDER BY title ASC")
     fun getMediaItemsByFolder(folderId: String): Flow<List<MediaItemEntity>>
 
