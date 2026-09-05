@@ -54,10 +54,20 @@ fun DiagnosticsRoute(
         reportText = viewModel.exporter.generateRedactedReport(mediaItemId)
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     DiagnosticsScreen(
         reportText = reportText,
         onBackClick = onBackClick,
-        onShareReport = { /* Share intent */ },
+        onShareReport = {
+            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, reportText)
+                putExtra(android.content.Intent.EXTRA_TITLE, "Lumio Diagnostic Report")
+            }
+            val shareIntent = android.content.Intent.createChooser(sendIntent, "Export Diagnostic Report")
+            context.startActivity(shareIntent)
+        },
         modifier = modifier,
     )
 }
