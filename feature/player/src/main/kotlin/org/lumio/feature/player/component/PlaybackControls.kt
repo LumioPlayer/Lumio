@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +58,7 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerUiState
+import org.lumio.feature.player.VideoResizeMode
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -69,6 +72,7 @@ fun PlaybackControls(
     onSeekBy: (Duration) -> Unit,
     onToggleLock: () -> Unit,
     onShowSheet: (ActiveSheet) -> Unit,
+    onToggleDebugOverlay: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -117,6 +121,14 @@ fun PlaybackControls(
                     modifier = Modifier.weight(1f),
                 )
 
+                IconButton(onClick = onToggleDebugOverlay) {
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = "Debug Stats HUD",
+                        tint = if (uiState.debugOverlayEnabled) LumioTheme.colors.primary else Color.White,
+                    )
+                }
+
                 IconButton(onClick = { onShowSheet(ActiveSheet.MEDIA_INFO) }) {
                     Icon(imageVector = Icons.Default.Info, contentDescription = "Media Info", tint = Color.White)
                 }
@@ -132,13 +144,14 @@ fun PlaybackControls(
 
             // Center Transport Controls (Hidden if locked)
             if (!uiState.isLocked) {
+                val seekSec = uiState.doubleTapSeekSeconds
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space32),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = { onSeekBy((-10).seconds) },
+                        onClick = { onSeekBy((-seekSec).seconds) },
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
@@ -146,7 +159,7 @@ fun PlaybackControls(
                     ) {
                         Icon(
                             imageVector = Icons.Default.FastRewind,
-                            contentDescription = "Rewind 10s",
+                            contentDescription = "Rewind ${seekSec}s",
                             tint = Color.White,
                             modifier = Modifier.size(32.dp),
                         )
@@ -180,7 +193,7 @@ fun PlaybackControls(
                     }
 
                     IconButton(
-                        onClick = { onSeekBy(10.seconds) },
+                        onClick = { onSeekBy(seekSec.seconds) },
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
@@ -188,7 +201,7 @@ fun PlaybackControls(
                     ) {
                         Icon(
                             imageVector = Icons.Default.FastForward,
-                            contentDescription = "Forward 10s",
+                            contentDescription = "Forward ${seekSec}s",
                             tint = Color.White,
                             modifier = Modifier.size(32.dp),
                         )
@@ -285,11 +298,19 @@ fun PlaybackControls(
                             )
                         }
 
+                        IconButton(onClick = { onShowSheet(ActiveSheet.ASPECT_RATIO) }) {
+                            Icon(
+                                imageVector = Icons.Default.AspectRatio,
+                                contentDescription = "Aspect Ratio",
+                                tint = if (uiState.resizeMode != VideoResizeMode.FIT) LumioTheme.colors.primary else Color.White,
+                            )
+                        }
+
                         IconButton(onClick = { onShowSheet(ActiveSheet.SLEEP_TIMER) }) {
                             Icon(
-                                imageVector = Icons.Default.Speed,
-                                contentDescription = "Speed & Sleep Timer",
-                                tint = Color.White,
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = "Sleep Timer",
+                                tint = if (uiState.sleepTimerRemainingMinutes != null) LumioTheme.colors.primary else Color.White,
                             )
                         }
                     }
