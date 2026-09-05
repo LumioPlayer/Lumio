@@ -25,13 +25,19 @@ fun GestureOverlay(
     onSeekDrag: (deltaMs: Long) -> Unit,
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
+    doubleTapSeekSeconds: Int = 10,
+    volumeGestureEnabled: Boolean = true,
+    brightnessGestureEnabled: Boolean = true,
+    seekGestureEnabled: Boolean = true,
 ) {
     var isDragging by remember { mutableStateOf(false) }
+
+    val anyDragEnabled = volumeGestureEnabled || brightnessGestureEnabled || seekGestureEnabled
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(isLocked) {
+            .pointerInput(isLocked, doubleTapSeekSeconds) {
                 if (isLocked) {
                     detectTapGestures(
                         onTap = { onSingleTap() },
@@ -42,16 +48,16 @@ fun GestureOverlay(
                         onDoubleTap = { offset ->
                             val screenWidth = size.width
                             if (offset.x < screenWidth * 0.4f) {
-                                onDoubleTapSeek((-10).seconds)
+                                onDoubleTapSeek((-doubleTapSeekSeconds).seconds)
                             } else if (offset.x > screenWidth * 0.6f) {
-                                onDoubleTapSeek(10.seconds)
+                                onDoubleTapSeek(doubleTapSeekSeconds.seconds)
                             }
                         },
                     )
                 }
             }
-            .pointerInput(isLocked) {
-                if (!isLocked) {
+            .pointerInput(isLocked, anyDragEnabled, volumeGestureEnabled, brightnessGestureEnabled, seekGestureEnabled) {
+                if (!isLocked && anyDragEnabled) {
                     detectDragGestures(
                         onDragStart = { isDragging = true },
                         onDragEnd = {
@@ -71,14 +77,16 @@ fun GestureOverlay(
                                 // Vertical swipe (Brightness on left, Volume on right)
                                 val delta = -dragAmount.y / size.height
                                 if (startX < screenWidth * 0.5f) {
-                                    onBrightnessDrag(delta)
+                                    if (brightnessGestureEnabled) onBrightnessDrag(delta)
                                 } else {
-                                    onVolumeDrag(delta)
+                                    if (volumeGestureEnabled) onVolumeDrag(delta)
                                 }
                             } else {
                                 // Horizontal swipe (Seek)
-                                val seekDeltaMs = (dragAmount.x * 100).toLong()
-                                onSeekDrag(seekDeltaMs)
+                                if (seekGestureEnabled) {
+                                    val seekDeltaMs = (dragAmount.x * 100).toLong()
+                                    onSeekDrag(seekDeltaMs)
+                                }
                             }
                         },
                     )
