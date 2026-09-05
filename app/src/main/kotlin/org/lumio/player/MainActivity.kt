@@ -1,21 +1,65 @@
 package org.lumio.player
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.ThemeMode
+import org.lumio.data.datastore.model.ThemeConfig
+import org.lumio.data.datastore.model.UserPreferences
+import org.lumio.data.repository.UserDataRepository
 import org.lumio.player.navigation.LumioApp
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var userDataRepository: UserDataRepository
+
+    private val externalMediaUri = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIntent(intent)
         enableEdgeToEdge()
         setContent {
-            LumioTheme {
-                LumioApp()
+            val preferences by userDataRepository.userPreferences.collectAsStateWithLifecycle(
+                initialValue = UserPreferences(),
+            )
+
+            val themeMode = when (preferences.appearance.theme) {
+                ThemeConfig.SYSTEM -> ThemeMode.System
+                ThemeConfig.LIGHT -> ThemeMode.Light
+                ThemeConfig.DARK -> ThemeMode.Dark
+                ThemeConfig.BLACK -> ThemeMode.Black
+            }
+
+            LumioTheme(
+                themeMode = themeMode,
+                dynamicColor = preferences.appearance.dynamicColor,
+            ) {
+                LumioApp(initialMediaUri = externalMediaUri.value)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            intent.data?.let { uri ->
+                externalMediaUri.value = uri.toString()
             }
         }
     }
