@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,12 +59,29 @@ fun HeroMedia(
             .clickable { onResumeClick(mediaItem) },
     ) {
         // Background Artwork
-        AsyncImage(
-            model = thumbnailUrl ?: mediaItem.id,
-            contentDescription = mediaItem.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        val effectiveModel = thumbnailUrl ?: mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+        if (effectiveModel != null) {
+            AsyncImage(
+                model = effectiveModel,
+                contentDescription = mediaItem.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LumioTheme.colors.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.outline.copy(alpha = 0.4f),
+                    modifier = Modifier.size(64.dp),
+                )
+            }
+        }
 
         // Cinematic Multi-Stop Gradient Scrim
         Box(
