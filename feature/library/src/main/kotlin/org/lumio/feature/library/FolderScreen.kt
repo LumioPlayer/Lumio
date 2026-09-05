@@ -17,6 +17,68 @@ import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import org.lumio.data.repository.MediaRepository
+import javax.inject.Inject
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class FolderViewModel @Inject constructor(
+    private val mediaRepository: MediaRepository,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+    private val folderIdFlow = MutableStateFlow(savedStateHandle.get<String>("folderId") ?: "")
+
+    val items: StateFlow<List<MediaItem>> = folderIdFlow.flatMapLatest { id ->
+        if (id.isBlank()) mediaRepository.getAllMedia() else mediaRepository.getMediaByFolder(id)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    fun setFolderId(id: String) {
+        if (id.isNotBlank()) folderIdFlow.value = id
+    }
+}
+
+@Composable
+fun FolderRoute(
+    folderId: String,
+    folderTitle: String,
+    onMediaClick: (MediaItem) -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: FolderViewModel = hiltViewModel(),
+) {
+    LaunchedEffect(folderId) {
+        viewModel.setFolderId(folderId)
+    }
+
+    val items by viewModel.items.collectAsStateWithLifecycle()
+
+    FolderScreen(
+        folderTitle = folderTitle,
+        items = items,
+        onMediaClick = onMediaClick,
+        onBackClick = onBackClick,
+        modifier = modifier,
+    )
+}
+
 @Composable
 fun FolderScreen(
     folderTitle: String,
