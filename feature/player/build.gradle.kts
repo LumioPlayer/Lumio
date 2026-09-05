@@ -8,8 +8,13 @@ android {
 
 dependencies {
     implementation(project(":data:repository"))
+    implementation(project(":data:datastore"))
     implementation(project(":media:playback-api"))
     implementation(project(":media:decoder-api"))
+
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.common)
+    implementation(libs.coil.compose)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
