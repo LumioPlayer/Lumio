@@ -39,6 +39,7 @@ class HomeViewModelTest {
         coEvery { mockMediaRepo.getRecentlyAdded() } returns flowOf(listOf(item2))
         coEvery { mockMediaRepo.getFolders() } returns flowOf(listOf(folder))
         coEvery { mockMediaRepo.getAllMedia() } returns flowOf(listOf(item1, item2))
+        coEvery { mockMediaRepo.getAllPlaybackPositions() } returns flowOf(emptyMap())
 
         viewModel = HomeViewModel(mediaRepository = mockMediaRepo)
     }
