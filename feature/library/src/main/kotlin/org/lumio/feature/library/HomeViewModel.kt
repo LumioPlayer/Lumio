@@ -3,6 +3,7 @@ package org.lumio.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -16,24 +17,32 @@ class HomeViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
 ) : ViewModel() {
 
+    private val isScanning = MutableStateFlow(false)
+
     val uiState: StateFlow<HomeUiState> = combine(
         mediaRepository.getContinueWatching(),
         mediaRepository.getRecentlyAdded(),
         mediaRepository.getFolders(),
         mediaRepository.getAllMedia(),
-    ) { continueWatching, recentlyAdded, folders, allMedia ->
+        mediaRepository.getAllPlaybackPositions(),
+    ) { continueWatching, recentlyAdded, folders, allMedia, positionsMap ->
         val hero = continueWatching.firstOrNull() ?: recentlyAdded.firstOrNull()
+        val heroPosition = hero?.let { positionsMap[it.id] }
         HomeUiState.Success(
             heroItem = hero,
-            heroPosition = null,
+            heroPosition = heroPosition,
             continueWatching = continueWatching,
             recentlyAdded = recentlyAdded,
             folders = folders,
             allVideos = allMedia,
+            positions = positionsMap,
+            isScanning = false,
         )
+    }.combine(isScanning) { state, scanning ->
+        state.copy(isScanning = scanning)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = HomeUiState.Loading,
     )
 
@@ -43,7 +52,14 @@ class HomeViewModel @Inject constructor(
 
     fun rescan() {
         viewModelScope.launch {
-            mediaRepository.rescanMedia()
+            isScanning.value = true
+            try {
+                mediaRepository.rescanMedia()
+            } catch (e: Exception) {
+                // Handled gracefully
+            } finally {
+                isScanning.value = false
+            }
         }
     }
 }
