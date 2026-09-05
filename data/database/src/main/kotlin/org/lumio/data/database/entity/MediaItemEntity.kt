@@ -32,6 +32,11 @@ data class MediaItemEntity(
     val playCount: Int = 0,
     val folderId: String,
     val folderName: String = "",
+    val uri: String = "",
+    val path: String = "",
+    val mimeType: String = "",
+    val artist: String? = null,
+    val album: String? = null,
 )
 
 fun MediaItemEntity.asExternalModel(): MediaItem = MediaItem(
@@ -53,6 +58,11 @@ fun MediaItemEntity.asExternalModel(): MediaItem = MediaItem(
     playCount = playCount,
     folderId = folderId,
     folderName = folderName,
+    uri = uri,
+    path = path,
+    mimeType = mimeType,
+    artist = artist,
+    album = album,
 )
 
 fun MediaItem.asEntity(): MediaItemEntity = MediaItemEntity(
@@ -74,4 +84,9 @@ fun MediaItem.asEntity(): MediaItemEntity = MediaItemEntity(
     playCount = playCount,
     folderId = folderId,
     folderName = folderName,
+    uri = uri,
+    path = path,
+    mimeType = mimeType,
+    artist = artist,
+    album = album,
 )
