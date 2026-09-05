@@ -1,6 +1,10 @@
 package org.lumio.media.playback.media3
 
 import android.content.Context
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
@@ -13,6 +17,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.PlayerView
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -52,7 +57,18 @@ class Media3PlaybackEngine @Inject constructor(
     private var positionTickerJob: Job? = null
 
     private val trackSelector = DefaultTrackSelector(context)
-    val player: ExoPlayer by lazy {
+
+    @Volatile
+    private var _player: ExoPlayer? = null
+
+    val player: ExoPlayer
+        get() {
+            return _player ?: synchronized(this) {
+                _player ?: createPlayer().also { _player = it }
+            }
+        }
+
+    private fun createPlayer(): ExoPlayer {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
@@ -65,7 +81,7 @@ class Media3PlaybackEngine @Inject constructor(
             )
             .build()
 
-        ExoPlayer.Builder(context, renderersFactory)
+        return ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .build()
@@ -198,10 +214,31 @@ class Media3PlaybackEngine @Inject constructor(
         // Audio delay offset handling
     }
 
+    override fun attachVideoOutput(output: Any) {
+        when (output) {
+            is PlayerView -> {
+                output.player = player
+            }
+            is SurfaceView -> player.setVideoSurfaceView(output)
+            is TextureView -> player.setVideoTextureView(output)
+            is SurfaceHolder -> player.setVideoSurfaceHolder(output)
+            is Surface -> player.setVideoSurface(output)
+        }
+    }
+
+    override fun detachVideoOutput() {
+        _player?.clearVideoSurface()
+    }
+
     override fun release() {
         stopPositionTicker()
-        player.removeListener(playerListener)
-        player.release()
+        synchronized(this) {
+            _player?.let { p ->
+                p.removeListener(playerListener)
+                p.release()
+            }
+            _player = null
+        }
         _state.value = PlaybackState.Idle
     }
 
