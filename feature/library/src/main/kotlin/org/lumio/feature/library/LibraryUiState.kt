@@ -15,6 +15,7 @@ sealed interface HomeUiState {
         val folders: List<Folder> = emptyList(),
         val allVideos: List<MediaItem> = emptyList(),
         val positions: Map<String, PlaybackPosition> = emptyMap(),
+        val isScanning: Boolean = false,
     ) : HomeUiState
 
     data class Error(val message: String) : HomeUiState
@@ -26,7 +27,7 @@ sealed interface LibraryUiState {
     data class Success(
         val items: List<MediaItem> = emptyList(),
         val selectedCategory: String = "All",
-        val categories: List<String> = listOf("All", "Movies", "Shows", "Shorts", "Folders"),
+        val categories: List<String> = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Folders"),
         val folders: List<Folder> = emptyList(),
         val positions: Map<String, PlaybackPosition> = emptyMap(),
     ) : LibraryUiState
