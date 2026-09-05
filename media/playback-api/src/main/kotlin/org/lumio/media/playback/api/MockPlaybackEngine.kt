@@ -82,8 +82,20 @@ class MockPlaybackEngine : PlaybackEngine {
         audioDelayMs = delayMs
     }
 
+    var attachedOutput: Any? = null
+        private set
+
+    override fun attachVideoOutput(output: Any) {
+        attachedOutput = output
+    }
+
+    override fun detachVideoOutput() {
+        attachedOutput = null
+    }
+
     override fun release() {
         isReleased = true
+        attachedOutput = null
         mutableState.value = PlaybackState.Idle
     }
 
