@@ -53,7 +53,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.state.ErrorRecoveryCard
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
@@ -97,6 +112,8 @@ fun PlayerRoute(
                 onSeekTo = viewModel::seekTo,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onShowSheet = viewModel::showSheet,
+                onSetVolume = viewModel::setSystemVolume,
+                onToggleMute = viewModel::toggleMute,
             )
         } else {
             PlayerScreen(
@@ -227,6 +244,52 @@ fun PlayerScreen(
     onToggleDebugOverlay: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val activity = context as? android.app.Activity
+    val coroutineScope = rememberCoroutineScope()
+
+    var doubleTapFeedback by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
+    var doubleTapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    // Synchronize actual window screen brightness
+    LaunchedEffect(uiState.brightnessPercent) {
+        uiState.brightnessPercent?.let { brightness ->
+            activity?.window?.let { window ->
+                val layoutParams = window.attributes
+                layoutParams.screenBrightness = brightness.coerceIn(0.01f, 1.0f)
+                window.attributes = layoutParams
+            }
+        }
+    }
+
+    // Restore system brightness & system bars when leaving player
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.window?.let { window ->
+                val layoutParams = window.attributes
+                layoutParams.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = layoutParams
+                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    // Auto immersive mode for video playback
+    LaunchedEffect(uiState.isControlsVisible, uiState.mediaItem?.isAudio) {
+        if (uiState.mediaItem?.isAudio != true) {
+            activity?.window?.let { window ->
+                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (uiState.isControlsVisible) {
+                    insetsController.show(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    insetsController.hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -295,7 +358,22 @@ fun PlayerScreen(
         GestureOverlay(
             isLocked = uiState.isLocked,
             onSingleTap = onSingleTap,
-            onDoubleTapSeek = onSeekBy,
+            onDoubleTapSeek = { delta ->
+                val isForward = delta.isPositive()
+                val sec = Math.abs(delta.inWholeSeconds).toInt()
+                val currentSec = if (doubleTapFeedback?.first == isForward) {
+                    (doubleTapFeedback?.second ?: 0) + sec
+                } else {
+                    sec
+                }
+                doubleTapFeedback = Pair(isForward, currentSec)
+                doubleTapJob?.cancel()
+                doubleTapJob = coroutineScope.launch {
+                    delay(800L)
+                    doubleTapFeedback = null
+                }
+                onSeekBy(delta)
+            },
             onBrightnessDrag = onBrightnessDrag,
             onVolumeDrag = onVolumeDrag,
             onSeekDrag = onSeekDrag,
@@ -358,6 +436,77 @@ fun PlayerScreen(
                     Icon(imageVector = Icons.Default.BrightnessMedium, contentDescription = null, tint = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = "${(bright * 100).toInt()}%", color = Color.White, style = LumioTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        // Double-Tap Seek Indicator HUD
+        AnimatedVisibility(
+            visible = doubleTapFeedback != null,
+            enter = scaleIn() + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+            modifier = Modifier
+                .align(if (doubleTapFeedback?.first == true) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(horizontal = 48.dp),
+        ) {
+            doubleTapFeedback?.let { (isForward, seconds) ->
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.75f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(32.dp),
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${if (isForward) "+" else "-"}${seconds}s",
+                            color = Color.White,
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Horizontal Seek Drag HUD
+        AnimatedVisibility(
+            visible = uiState.seekPreviewPosition != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            uiState.seekPreviewPosition?.let { previewPos ->
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.85f))
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = TimeFormatter.formatDuration(previewPos.inWholeMilliseconds),
+                        color = Color.White,
+                        style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                    val diffMs = previewPos.inWholeMilliseconds - uiState.currentPosition.inWholeMilliseconds
+                    val diffSec = diffMs / 1000
+                    if (diffSec != 0L) {
+                        Text(
+                            text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
+                            color = LumioTheme.colors.primary,
+                            style = LumioTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }
