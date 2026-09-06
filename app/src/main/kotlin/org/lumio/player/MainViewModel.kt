@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import org.lumio.core.model.media.MediaItem
 import org.lumio.media.playback.api.PlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
@@ -16,6 +17,7 @@ import kotlin.time.Duration
 @HiltViewModel
 class MainViewModel @Inject constructor(
     val playbackEngine: PlaybackEngine,
+    val userDataRepository: org.lumio.data.repository.UserDataRepository,
 ) : ViewModel() {
 
     val currentMedia: StateFlow<MediaItem?> = playbackEngine.currentMedia
@@ -26,6 +28,12 @@ class MainViewModel @Inject constructor(
 
     val position: StateFlow<Duration> = playbackEngine.position
     val duration: StateFlow<Duration> = playbackEngine.duration
+    val queue: StateFlow<List<MediaItem>> = playbackEngine.queue
+    val currentIndex: StateFlow<Int> = playbackEngine.currentIndex
+
+    val isOnboardingCompleted: StateFlow<Boolean?> = userDataRepository.userPreferences
+        .map { it.isOnboardingCompleted }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun togglePlayPause() {
         if (isPlaying.value) {
@@ -37,5 +45,15 @@ class MainViewModel @Inject constructor(
 
     fun playNext() {
         playbackEngine.playNext()
+    }
+
+    fun playQueueIndex(index: Int) {
+        playbackEngine.playQueueIndex(index)
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            userDataRepository.setOnboardingCompleted(true)
+        }
     }
 }

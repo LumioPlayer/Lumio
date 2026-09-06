@@ -1,8 +1,12 @@
 package org.lumio.player.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,6 +14,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -31,8 +38,10 @@ import org.lumio.feature.history.HistoryRoute
 import org.lumio.feature.library.FolderRoute
 import org.lumio.feature.library.HomeRoute
 import org.lumio.feature.library.LibraryRoute
+import org.lumio.feature.library.OnboardingScreen
 import org.lumio.feature.library.SearchRoute
 import org.lumio.feature.player.PlayerRoute
+import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
 import org.lumio.player.MainViewModel
@@ -46,6 +55,17 @@ fun LumioApp(
     navController: NavHostController = rememberNavController(),
     viewModel: MainViewModel = hiltViewModel(),
 ) {
+    val isOnboardingCompleted by viewModel.isOnboardingCompleted.collectAsStateWithLifecycle()
+    var showMiniPlayerQueue by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOnboardingCompleted) {
+        if (isOnboardingCompleted == false && initialMediaUri.isNullOrBlank()) {
+            navController.navigate(Route.Onboarding) {
+                popUpTo(Route.Home) { inclusive = true }
+            }
+        }
+    }
+
     LaunchedEffect(initialMediaUri) {
         if (!initialMediaUri.isNullOrBlank()) {
             navController.navigate(Route.Player(initialMediaUri))
@@ -54,6 +74,7 @@ fun LumioApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
+    val isOnboardingScreen = currentRoute?.contains("Onboarding") == true
     val isPlayerScreen = currentRoute?.contains("Player") == true
 
     val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
@@ -75,7 +96,7 @@ fun LumioApp(
         containerColor = LumioTheme.colors.background,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!isPlayerScreen) {
+            if (!isPlayerScreen && !isOnboardingScreen) {
                 Column {
                     if (currentMedia != null) {
                         LumioMiniPlayer(
@@ -85,6 +106,7 @@ fun LumioApp(
                             duration = duration,
                             onPlayPauseClick = viewModel::togglePlayPause,
                             onNextClick = viewModel::playNext,
+                            onQueueClick = { showMiniPlayerQueue = true },
                             onClick = {
                                 currentMedia?.id?.let { id ->
                                     navController.navigate(Route.Player(id))
@@ -146,6 +168,17 @@ fun LumioApp(
             popEnterTransition = { fadeIn(animationSpec = tween(TRANSITION_DURATION_MS)) },
             popExitTransition = { fadeOut(animationSpec = tween(TRANSITION_DURATION_MS)) },
         ) {
+            composable<Route.Onboarding> {
+                OnboardingScreen(
+                    onCompleteOnboarding = {
+                        viewModel.completeOnboarding()
+                        navController.navigate(Route.Home) {
+                            popUpTo(Route.Onboarding) { inclusive = true }
+                        }
+                    },
+                )
+            }
+
             composable<Route.Home> {
                 HomeRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
@@ -179,7 +212,32 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Player> {
+            composable<Route.Player>(
+                enterTransition = {
+                    slideInVertically(
+                        initialOffsetY = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutVertically(
+                        targetOffsetY = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutVertically(
+                        targetOffsetY = { it / 2 },
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    ) + scaleOut(
+                        targetScale = 0.92f,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(180))
+                },
+            ) {
                 val route = it.toRoute<Route.Player>()
                 PlayerRoute(
                     mediaItemId = route.mediaItemId,
@@ -225,6 +283,20 @@ fun LumioApp(
                     onBackClick = { navController.popBackStack() },
                 )
             }
+        }
+
+        if (showMiniPlayerQueue) {
+            val queue by viewModel.queue.collectAsStateWithLifecycle()
+            val currentIndex by viewModel.currentIndex.collectAsStateWithLifecycle()
+            QueueSheet(
+                queue = queue,
+                currentIndex = currentIndex,
+                onTrackSelect = { index ->
+                    viewModel.playQueueIndex(index)
+                    showMiniPlayerQueue = false
+                },
+                onDismiss = { showMiniPlayerQueue = false },
+            )
         }
     }
 }
