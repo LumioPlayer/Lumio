@@ -3,6 +3,7 @@ package org.lumio.player.navigation
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -10,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -18,6 +22,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import org.lumio.core.designsystem.component.navigation.LumioBottomNavigation
 import org.lumio.core.designsystem.component.navigation.LumioNavDestination
+import org.lumio.core.designsystem.component.player.LumioMiniPlayer
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.navigation.Route
 import org.lumio.feature.diagnostics.DiagnosticsRoute
@@ -26,9 +31,11 @@ import org.lumio.feature.history.HistoryRoute
 import org.lumio.feature.library.FolderRoute
 import org.lumio.feature.library.HomeRoute
 import org.lumio.feature.library.LibraryRoute
+import org.lumio.feature.library.SearchRoute
 import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
+import org.lumio.player.MainViewModel
 
 private const val TRANSITION_DURATION_MS = 150
 
@@ -37,6 +44,7 @@ fun LumioApp(
     modifier: Modifier = Modifier,
     initialMediaUri: String? = null,
     navController: NavHostController = rememberNavController(),
+    viewModel: MainViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(initialMediaUri) {
         if (!initialMediaUri.isNullOrBlank()) {
@@ -48,7 +56,13 @@ fun LumioApp(
 
     val isPlayerScreen = currentRoute?.contains("Player") == true
 
+    val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val position by viewModel.position.collectAsStateWithLifecycle()
+    val duration by viewModel.duration.collectAsStateWithLifecycle()
+
     val currentDestination = when {
+        currentRoute?.contains("Search") == true -> LumioNavDestination.SEARCH
         currentRoute?.contains("Library") == true || currentRoute?.contains("Folder") == true -> LumioNavDestination.LIBRARY
         currentRoute?.contains("Playlist") == true -> LumioNavDestination.PLAYLISTS
         currentRoute?.contains("Favorites") == true -> LumioNavDestination.FAVORITES
@@ -61,38 +75,62 @@ fun LumioApp(
         containerColor = LumioTheme.colors.background,
         bottomBar = {
             if (!isPlayerScreen) {
-                LumioBottomNavigation(
-                    currentDestination = currentDestination,
-                    onNavigateToDestination = { destination ->
-                        when (destination) {
-                            LumioNavDestination.HOME -> navController.navigate(Route.Home) {
-                                popUpTo(Route.Home) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+                Column {
+                    if (currentMedia != null) {
+                        LumioMiniPlayer(
+                            mediaItem = currentMedia!!,
+                            isPlaying = isPlaying,
+                            position = position,
+                            duration = duration,
+                            onPlayPauseClick = viewModel::togglePlayPause,
+                            onNextClick = viewModel::playNext,
+                            onClick = {
+                                currentMedia?.id?.let { id ->
+                                    navController.navigate(Route.Player(id))
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    LumioBottomNavigation(
+                        currentDestination = currentDestination,
+                        onNavigateToDestination = { destination ->
+                            when (destination) {
+                                LumioNavDestination.HOME -> navController.navigate(Route.Home) {
+                                    popUpTo(Route.Home) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                LumioNavDestination.LIBRARY -> navController.navigate(Route.Library()) {
+                                    popUpTo(Route.Home) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                LumioNavDestination.PLAYLISTS -> navController.navigate(Route.Playlist("")) {
+                                    popUpTo(Route.Home) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                LumioNavDestination.SEARCH -> navController.navigate(Route.Search()) {
+                                    popUpTo(Route.Home) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites) {
+                                    popUpTo(Route.Home) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings) {
+                                    popUpTo(Route.Home) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
-                            LumioNavDestination.LIBRARY -> navController.navigate(Route.Library()) {
-                                popUpTo(Route.Home) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.PLAYLISTS -> navController.navigate(Route.Playlist("")) {
-                                popUpTo(Route.Home) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites) {
-                                popUpTo(Route.Home) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings) {
-                                popUpTo(Route.Home) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -112,6 +150,8 @@ fun LumioApp(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
+                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
                 )
             }
 
@@ -162,6 +202,15 @@ fun LumioApp(
 
             composable<Route.Settings> {
                 SettingsRoute()
+            }
+
+            composable<Route.Search> {
+                val route = it.toRoute<Route.Search>()
+                SearchRoute(
+                    initialQuery = route.initialQuery,
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onBackClick = { navController.popBackStack() },
+                )
             }
 
             composable<Route.Diagnostics> {
