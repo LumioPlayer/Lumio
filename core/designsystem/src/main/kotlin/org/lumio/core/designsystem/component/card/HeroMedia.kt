@@ -1,5 +1,6 @@
 package org.lumio.core.designsystem.component.card
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,14 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -35,7 +39,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -50,12 +56,13 @@ fun HeroMedia(
     thumbnailUrl: Any? = null,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    val percentWatched = (progress * 100).toInt().coerceIn(0, 100)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(16.dp))
+            .aspectRatio(16f / 9.5f)
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onResumeClick(mediaItem) },
     ) {
         // Background Artwork
@@ -90,114 +97,171 @@ fun HeroMedia(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.4f to Color(0x33000000),
-                        0.75f to LumioTheme.colors.background.copy(alpha = 0.85f),
-                        1.0f to LumioTheme.colors.background,
+                        0.35f to Color(0x33000000),
+                        0.7f to Color(0xCC000000),
+                        1.0f to Color(0xEE000000),
                     ),
                 ),
         )
+
+        // Top Right: "XX% watched" badge
+        if (percentWatched > 0) {
+            Text(
+                text = "$percentWatched% watched",
+                style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .background(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
 
         // Content Layer
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(LumioTheme.spacing.space16),
+                .padding(16.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
-            // Badges row
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
+            // "Continue Watching" pill badge
+            Box(
+                modifier = Modifier
+                    .background(
+                        color = Color.White.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
             ) {
-                mediaItem.formattedResolution?.let { res ->
-                    Text(
-                        text = res,
-                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.primary,
-                        modifier = Modifier
-                            .background(
-                                color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.8f),
-                                shape = RoundedCornerShape(4.dp),
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-
-                if (mediaItem.isHdr) {
-                    Text(
-                        text = mediaItem.hdrFormat ?: "HDR",
-                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.tertiary,
-                        modifier = Modifier
-                            .background(
-                                color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.8f),
-                                shape = RoundedCornerShape(4.dp),
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-
-                mediaItem.videoCodec?.takeIf { it.isNotBlank() }?.let { codec ->
-                    Text(
-                        text = codec.uppercase(),
-                        style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = if (mediaItem.isAudio) "Continue Listening" else "Continue Watching",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                    color = Color.Black,
+                )
             }
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Title
             Text(
                 text = mediaItem.title,
-                style = LumioTheme.typography.headlineMedium,
-                color = LumioTheme.colors.onSurface,
+                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+            Spacer(modifier = Modifier.height(3.dp))
 
-            // Progress Bar (if in progress)
-            if (progress > 0f) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = LumioTheme.colors.primary,
-                    trackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
-                )
-                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+            // Subtitle: e.g. "12:45 / 24:17 • 720p"
+            val currentPosMs = position?.positionMs ?: 0L
+            val totalDurMs = if (mediaItem.durationMs > 0) mediaItem.durationMs else position?.durationMs ?: 0L
+            val subtitleInfo = buildString {
+                if (totalDurMs > 0) {
+                    append(TimeFormatter.formatDuration(currentPosMs))
+                    append(" / ")
+                    append(TimeFormatter.formatDuration(totalDurMs))
+                }
+                mediaItem.formattedResolution?.let {
+                    if (isNotEmpty()) append(" • ")
+                    append(it)
+                }
             }
+
+            if (subtitleInfo.isNotBlank()) {
+                Text(
+                    text = subtitleInfo,
+                    style = LumioTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f),
+                    maxLines = 1,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Orange Progress Bar
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = LumioTheme.colors.primary,
+                trackColor = Color.White.copy(alpha = 0.25f),
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Action Buttons
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Resume Button (Orange filled pill with black text)
                 Button(
                     onClick = { onResumeClick(mediaItem) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primaryContainer,
-                        contentColor = LumioTheme.colors.onPrimaryContainer,
+                        containerColor = LumioTheme.colors.primary,
+                        contentColor = Color.Black,
                     ),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 ) {
-                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = if (progress > 0f) "Resume" else "Play", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (progress > 0f) "Resume" else "Play",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black,
+                    )
                 }
 
+                // Details Button (Dark translucent with subtle outline)
                 OutlinedButton(
                     onClick = { onDetailsClick(mediaItem) },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.45f),
+                        contentColor = Color.White,
+                    ),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurface)
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Details", color = LumioTheme.colors.onSurface)
+                    Text(text = "Details", color = Color.White, fontWeight = FontWeight.Medium)
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // More Button
+                IconButton(
+                    onClick = { onDetailsClick(mediaItem) },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreHoriz,
+                        contentDescription = "More options",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
