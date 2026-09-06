@@ -35,6 +35,7 @@ class PlayerViewModel @Inject constructor(
     private val playbackEngine: PlaybackEngine,
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
+    private val volumeController: org.lumio.core.platform.audio.VolumeController,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -138,6 +139,18 @@ class PlayerViewModel @Inject constructor(
             mediaRepository.getFavorites().collect { favs ->
                 val currId = _uiState.value.mediaItem?.id
                 _uiState.update { it.copy(isFavorite = favs.any { f -> f.id == currId }) }
+            }
+        }
+
+        viewModelScope.launch {
+            volumeController.volumeFraction.collect { vol ->
+                _uiState.update { it.copy(systemVolume = vol) }
+            }
+        }
+
+        viewModelScope.launch {
+            volumeController.isMuted.collect { muted ->
+                _uiState.update { it.copy(isMuted = muted) }
             }
         }
 
@@ -343,6 +356,25 @@ class PlayerViewModel @Inject constructor(
 
     fun onVolumeChanged(percent: Float?) {
         _uiState.update { it.copy(volumePercent = percent) }
+        if (percent != null) {
+            volumeController.setVolume(percent)
+        }
+    }
+
+    fun setSystemVolume(fraction: Float) {
+        volumeController.setVolume(fraction)
+    }
+
+    fun toggleMute() {
+        volumeController.toggleMute()
+    }
+
+    fun stepVolumeUp() {
+        volumeController.stepUp()
+    }
+
+    fun stepVolumeDown() {
+        volumeController.stepDown()
     }
 
     fun onSeekPreview(position: Duration?) {
