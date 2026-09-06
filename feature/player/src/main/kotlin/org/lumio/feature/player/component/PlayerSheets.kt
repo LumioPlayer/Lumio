@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -78,6 +79,7 @@ fun AudioTrackSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onTrackSelect(track.id)
                                 onDismiss()
@@ -137,10 +139,11 @@ fun SubtitleTrackSheet(
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
 
-            // Subtitles OFF option
+            // Off Option
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
                     .clickable {
                         onTrackSelect(null)
                         onDismiss()
@@ -169,6 +172,7 @@ fun SubtitleTrackSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onTrackSelect(track.id)
                                 onDismiss()
@@ -225,6 +229,7 @@ fun SpeedSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onSpeedSelect(speed)
                                 onDismiss()
@@ -279,6 +284,7 @@ fun AspectRatioSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onModeSelect(mode)
                                 onDismiss()
