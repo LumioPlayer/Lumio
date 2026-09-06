@@ -18,6 +18,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val isScanning = MutableStateFlow(false)
+    private val searchQuery = MutableStateFlow("")
 
     val uiState: StateFlow<HomeUiState> = combine(
         mediaRepository.getContinueWatching(),
@@ -26,18 +27,34 @@ class HomeViewModel @Inject constructor(
         mediaRepository.getAllMedia(),
         mediaRepository.getAllPlaybackPositions(),
     ) { continueWatching, recentlyAdded, folders, allMedia, positionsMap ->
-        val hero = continueWatching.firstOrNull() ?: recentlyAdded.firstOrNull()
+        val hero = continueWatching.firstOrNull() ?: recentlyAdded.firstOrNull() ?: allMedia.firstOrNull()
         val heroPosition = hero?.let { positionsMap[it.id] }
+        val audio = allMedia.filter { it.isAudio }
+        val video = allMedia.filter { it.isVideo }
+
         HomeUiState.Success(
             heroItem = hero,
             heroPosition = heroPosition,
             continueWatching = continueWatching,
             recentlyAdded = recentlyAdded,
+            audioTracks = audio,
+            videoTracks = video,
             folders = folders,
             allVideos = allMedia,
             positions = positionsMap,
             isScanning = false,
+            searchQuery = "",
         )
+    }.combine(searchQuery) { state, query ->
+        if (query.isBlank()) {
+            state.copy(searchQuery = "")
+        } else {
+            val filtered = state.allVideos.filter {
+                it.title.contains(query, ignoreCase = true) ||
+                    it.artist?.contains(query, ignoreCase = true) == true
+            }
+            state.copy(allVideos = filtered, searchQuery = query)
+        }
     }.combine(isScanning) { state, scanning ->
         state.copy(isScanning = scanning)
     }.stateIn(
@@ -48,6 +65,10 @@ class HomeViewModel @Inject constructor(
 
     init {
         rescan()
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        searchQuery.value = query
     }
 
     fun rescan() {

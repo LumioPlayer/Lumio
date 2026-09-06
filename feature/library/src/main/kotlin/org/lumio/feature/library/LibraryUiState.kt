@@ -12,10 +12,13 @@ sealed interface HomeUiState {
         val heroPosition: PlaybackPosition? = null,
         val continueWatching: List<MediaItem> = emptyList(),
         val recentlyAdded: List<MediaItem> = emptyList(),
+        val audioTracks: List<MediaItem> = emptyList(),
+        val videoTracks: List<MediaItem> = emptyList(),
         val folders: List<Folder> = emptyList(),
         val allVideos: List<MediaItem> = emptyList(),
         val positions: Map<String, PlaybackPosition> = emptyMap(),
         val isScanning: Boolean = false,
+        val searchQuery: String = "",
     ) : HomeUiState
 
     data class Error(val message: String) : HomeUiState

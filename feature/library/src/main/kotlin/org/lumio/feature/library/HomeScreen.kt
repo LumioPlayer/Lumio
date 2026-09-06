@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +53,8 @@ fun HomeRoute(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -95,6 +98,8 @@ fun HomeRoute(
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         onMediaDetailsClick = onMediaDetailsClick,
+        onSearchClick = onSearchClick,
+        onSettingsClick = onSettingsClick,
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -110,6 +115,8 @@ fun HomeScreen(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,7 +128,15 @@ fun HomeScreen(
     ) {
         LumioTopBar(
             title = "Lumio",
+            showLogo = true,
             actions = {
+                IconButton(onClick = onSearchClick) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
                 IconButton(onClick = onRefresh) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -129,10 +144,10 @@ fun HomeScreen(
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
-                IconButton(onClick = { /* Search */ }) {
+                IconButton(onClick = onSettingsClick) {
                     Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
@@ -223,7 +238,33 @@ fun HomeScreen(
                             }
                         }
 
-                        // 3. Recently Added Rail
+                        // 3. Music & Audio Rail
+                        if (uiState.audioTracks.isNotEmpty()) {
+                            item {
+                                MediaRail(
+                                    title = "Music & Audio",
+                                    items = uiState.audioTracks,
+                                    onItemClick = onMediaClick,
+                                    positions = uiState.positions,
+                                    format = CardFormat.SQUARE,
+                                )
+                            }
+                        }
+
+                        // 4. Videos Rail
+                        if (uiState.videoTracks.isNotEmpty()) {
+                            item {
+                                MediaRail(
+                                    title = "Videos",
+                                    items = uiState.videoTracks,
+                                    onItemClick = onMediaClick,
+                                    positions = uiState.positions,
+                                    format = CardFormat.LANDSCAPE,
+                                )
+                            }
+                        }
+
+                        // 5. Recently Added Rail
                         if (uiState.recentlyAdded.isNotEmpty()) {
                             item {
                                 MediaRail(
