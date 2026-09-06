@@ -1,6 +1,9 @@
 package org.lumio.media.playback.media3
 
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.lumio.media.playback.media3.service.LumioPlaybackService
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -92,23 +95,63 @@ class Media3PlaybackEngine @Inject constructor(
             )
             .build()
 
+        val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
+
         val exo = ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
             .apply {
                 addListener(playerListener)
             }
 
         try {
-            _mediaSession = androidx.media3.session.MediaSession.Builder(context, exo)
+            val sessionActivityIntent = context.packageManager
+                .getLaunchIntentForPackage(context.packageName)
+                ?.apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+            val pendingIntent = sessionActivityIntent?.let {
+                android.app.PendingIntent.getActivity(
+                    context,
+                    0,
+                    it,
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            }
+
+            val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, exo)
                 .setId("LumioMediaSession")
-                .build()
+
+            if (pendingIntent != null) {
+                sessionBuilder.setSessionActivity(pendingIntent)
+            }
+
+            _mediaSession = sessionBuilder.build()
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to initialize MediaSession: ${e.message}")
         }
 
         return exo
+    }
+
+    private fun ensurePlaybackServiceStarted() {
+        try {
+            val serviceIntent = Intent(context, LumioPlaybackService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Failed to start LumioPlaybackService: ${e.message}")
+        }
     }
 
     private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
@@ -224,6 +267,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun play() {
+        ensurePlaybackServiceStarted()
         player.play()
     }
 
@@ -300,6 +344,9 @@ class Media3PlaybackEngine @Inject constructor(
         player.stop()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
+        try {
+            context.stopService(Intent(context, LumioPlaybackService::class.java))
+        } catch (e: Exception) {}
     }
 
     override fun setSpeed(speed: Float) {
