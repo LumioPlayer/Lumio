@@ -73,6 +73,7 @@ fun LumioApp(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = LumioTheme.colors.background,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!isPlayerScreen) {
                 Column {
@@ -139,7 +140,7 @@ fun LumioApp(
             startDestination = Route.Home,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(bottom = innerPadding.calculateBottomPadding()),
             enterTransition = { fadeIn(animationSpec = tween(TRANSITION_DURATION_MS)) },
             exitTransition = { fadeOut(animationSpec = tween(TRANSITION_DURATION_MS)) },
             popEnterTransition = { fadeIn(animationSpec = tween(TRANSITION_DURATION_MS)) },
@@ -152,6 +153,10 @@ fun LumioApp(
                     onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
                     onSearchClick = { navController.navigate(Route.Search()) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
+                    onHistoryClick = { navController.navigate(Route.History) },
+                    onCategoryClick = { category -> navController.navigate(Route.Library(category)) },
+                    onPlaylistsClick = { navController.navigate(Route.Playlist("")) },
+                    onFavoritesClick = { navController.navigate(Route.Favorites) },
                 )
             }
 
@@ -184,7 +189,11 @@ fun LumioApp(
 
             composable<Route.Playlist> {
                 PlaylistsRoute(
-                    onPlaylistClick = {},
+                    onPlaylistClick = { playlist ->
+                        playlist.mediaItemIds.firstOrNull()?.let { firstId ->
+                            navController.navigate(Route.Player(firstId))
+                        }
+                    },
                 )
             }
 
