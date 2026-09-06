@@ -91,8 +91,8 @@ fun HeroMedia(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
                         0.4f to Color(0x33000000),
-                        0.75f to Color(0xCC10131A),
-                        1.0f to Color(0xFF10131A),
+                        0.75f to LumioTheme.colors.background.copy(alpha = 0.85f),
+                        1.0f to LumioTheme.colors.background,
                     ),
                 ),
         )

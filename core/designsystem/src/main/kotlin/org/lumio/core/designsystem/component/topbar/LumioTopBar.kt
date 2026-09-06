@@ -2,7 +2,9 @@ package org.lumio.core.designsystem.component.topbar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -14,9 +16,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.theme.LumioTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -25,6 +31,7 @@ fun LumioTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    showLogo: Boolean = false,
     onBackClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(
@@ -36,22 +43,34 @@ fun LumioTopBar(
 ) {
     TopAppBar(
         title = {
-            Column {
-                Text(
-                    text = title,
-                    style = LumioTheme.typography.titleLarge,
-                    color = LumioTheme.colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                if (showLogo || (title == "Lumio" && onBackClick == null)) {
+                    org.lumio.core.designsystem.component.logo.LumioLogo(
+                        size = 24.dp,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                }
+                Column {
                     Text(
-                        text = subtitle,
-                        style = LumioTheme.typography.bodyMedium,
-                        color = LumioTheme.colors.onSurfaceVariant,
+                        text = title,
+                        style = LumioTheme.typography.titleLarge.copy(
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        ),
+                        color = LumioTheme.colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = LumioTheme.typography.bodyMedium,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         },

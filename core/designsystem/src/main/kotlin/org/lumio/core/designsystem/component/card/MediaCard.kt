@@ -39,6 +39,7 @@ import org.lumio.core.platform.util.TimeFormatter
 enum class CardFormat(val ratio: Float, val defaultWidth: Dp) {
     LANDSCAPE(16f / 9f, 220.dp),
     POSTER(2f / 3f, 150.dp),
+    SQUARE(1f, 160.dp),
 }
 
 @OptIn(ExperimentalFoundationApi::class)
