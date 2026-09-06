@@ -101,25 +101,28 @@ fun MediaCard(
                 )
             }
 
-            // Audio Tag Badge (Top-Left)
+            // Audio Play Button Overlay (Bottom-Right)
             if (mediaItem.isAudio) {
-                Text(
-                    text = "AUDIO",
-                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = LumioTheme.colors.onPrimaryContainer,
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .background(
-                            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(4.dp),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(32.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
 
-            // Duration Badge (Bottom-Right)
-            if (mediaItem.durationMs > 0) {
+            // Duration Badge for Videos (Bottom-Right)
+            if (!mediaItem.isAudio && mediaItem.durationMs > 0) {
                 Text(
                     text = TimeFormatter.formatDuration(mediaItem.durationMs),
                     style = LumioTheme.typography.labelSmall,
@@ -175,11 +178,12 @@ fun MediaCard(
         } else {
             buildString {
                 mediaItem.formattedResolution?.let { append(it) }
-                if (mediaItem.isHdr) {
+                if (mediaItem.sizeBytes > 0) {
+                    val mb = mediaItem.sizeBytes / (1024.0 * 1024.0)
+                    val sizeFormatted = if (mb >= 1000) "%.1f GB".format(mb / 1024.0) else "${mb.toInt()} MB"
                     if (isNotEmpty()) append(" • ")
-                    append(mediaItem.hdrFormat ?: "HDR")
-                }
-                if (mediaItem.folderName.isNotBlank()) {
+                    append(sizeFormatted)
+                } else if (mediaItem.folderName.isNotBlank()) {
                     if (isNotEmpty()) append(" • ")
                     append(mediaItem.folderName)
                 }
