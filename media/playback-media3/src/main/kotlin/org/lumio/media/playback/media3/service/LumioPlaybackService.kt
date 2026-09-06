@@ -17,8 +17,28 @@ class LumioPlaybackService : MediaSessionService() {
     @Inject
     lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
+    override fun onCreate() {
+        super.onCreate()
+        (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession?.let { session ->
+            if (!isSessionAdded(session)) {
+                addSession(session)
+            }
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession
+        val session = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession
+        if (session != null && !isSessionAdded(session)) {
+            addSession(session)
+        }
+        return session
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
