@@ -12,18 +12,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -55,6 +64,10 @@ fun HomeRoute(
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onHistoryClick: () -> Unit = {},
+    onCategoryClick: (String) -> Unit = {},
+    onPlaylistsClick: () -> Unit = {},
+    onFavoritesClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -100,6 +113,10 @@ fun HomeRoute(
         onMediaDetailsClick = onMediaDetailsClick,
         onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
+        onHistoryClick = onHistoryClick,
+        onCategoryClick = onCategoryClick,
+        onPlaylistsClick = onPlaylistsClick,
+        onFavoritesClick = onFavoritesClick,
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -117,6 +134,10 @@ fun HomeScreen(
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onHistoryClick: () -> Unit = {},
+    onCategoryClick: (String) -> Unit = {},
+    onPlaylistsClick: () -> Unit = {},
+    onFavoritesClick: () -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -137,10 +158,10 @@ fun HomeScreen(
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
-                IconButton(onClick = onRefresh) {
+                IconButton(onClick = onHistoryClick) {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Rescan Media",
+                        imageVector = Icons.Default.History,
+                        contentDescription = "History",
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
@@ -225,59 +246,72 @@ fun HomeScreen(
                             }
                         }
 
-                        // 2. Continue Watching Rail
+                        // 2. Quick Category Cards
+                        item {
+                            QuickCategoryRow(
+                                onCategoryClick = onCategoryClick,
+                                onPlaylistsClick = onPlaylistsClick,
+                                onFavoritesClick = onFavoritesClick,
+                            )
+                        }
+
+                        // 3. Continue Watching Rail
                         if (uiState.continueWatching.isNotEmpty()) {
                             item {
                                 MediaRail(
                                     title = "Continue Watching",
                                     items = uiState.continueWatching,
                                     onItemClick = onMediaClick,
+                                    onSeeAllClick = { onCategoryClick("Videos") },
                                     positions = uiState.positions,
                                     format = CardFormat.LANDSCAPE,
                                 )
                             }
                         }
 
-                        // 3. Music & Audio Rail
+                        // 4. Music & Audio Rail
                         if (uiState.audioTracks.isNotEmpty()) {
                             item {
                                 MediaRail(
                                     title = "Music & Audio",
                                     items = uiState.audioTracks,
                                     onItemClick = onMediaClick,
+                                    onSeeAllClick = { onCategoryClick("Audio") },
                                     positions = uiState.positions,
                                     format = CardFormat.SQUARE,
                                 )
                             }
                         }
 
-                        // 4. Videos Rail
+                        // 5. Videos Rail
                         if (uiState.videoTracks.isNotEmpty()) {
                             item {
                                 MediaRail(
                                     title = "Videos",
                                     items = uiState.videoTracks,
                                     onItemClick = onMediaClick,
+                                    onSeeAllClick = { onCategoryClick("Videos") },
                                     positions = uiState.positions,
                                     format = CardFormat.LANDSCAPE,
                                 )
                             }
                         }
 
-                        // 5. Recently Added Rail
+                        // 6. Recently Added Rail
                         if (uiState.recentlyAdded.isNotEmpty()) {
                             item {
                                 MediaRail(
                                     title = "Recently Added",
                                     items = uiState.recentlyAdded,
                                     onItemClick = onMediaClick,
+                                    onSeeAllClick = { onCategoryClick("All") },
                                     positions = uiState.positions,
                                     format = CardFormat.POSTER,
                                 )
                             }
                         }
 
-                        // 4. Folders Rail
+                        // 7. Folders Rail
                         if (uiState.folders.isNotEmpty()) {
                             item {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -302,6 +336,89 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickCategoryRow(
+    onCategoryClick: (String) -> Unit,
+    onPlaylistsClick: () -> Unit,
+    onFavoritesClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = LumioTheme.spacing.marginMobile),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CategoryCard(
+            title = "Audio",
+            icon = Icons.Default.MusicNote,
+            onClick = { onCategoryClick("Audio") },
+            modifier = Modifier.weight(1f),
+        )
+        CategoryCard(
+            title = "Videos",
+            icon = Icons.Default.Videocam,
+            onClick = { onCategoryClick("Videos") },
+            modifier = Modifier.weight(1f),
+        )
+        CategoryCard(
+            title = "Playlists",
+            icon = Icons.AutoMirrored.Filled.QueueMusic,
+            onClick = onPlaylistsClick,
+            modifier = Modifier.weight(1f),
+        )
+        CategoryCard(
+            title = "Favorites",
+            icon = Icons.Default.Favorite,
+            onClick = onFavoritesClick,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun CategoryCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = LumioTheme.colors.surfaceContainer,
+        modifier = modifier.height(84.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(LumioTheme.colors.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+                maxLines = 1,
+            )
         }
     }
 }
