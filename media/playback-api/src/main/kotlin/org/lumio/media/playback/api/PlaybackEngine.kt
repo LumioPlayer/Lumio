@@ -25,6 +25,8 @@ interface PlaybackEngine {
     val currentIndex: StateFlow<Int>
     val isShuffleEnabled: StateFlow<Boolean>
     val isRepeatOneEnabled: StateFlow<Boolean>
+    val repeatMode: StateFlow<RepeatMode>
+    val audioSessionId: StateFlow<Int>
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
@@ -48,4 +50,10 @@ interface PlaybackEngine {
     fun detachVideoOutput()
 
     fun release()
+}
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE,
 }

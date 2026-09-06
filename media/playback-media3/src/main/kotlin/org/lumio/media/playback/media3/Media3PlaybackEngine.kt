@@ -109,7 +109,16 @@ class Media3PlaybackEngine @Inject constructor(
             .build()
             .apply {
                 addListener(playerListener)
+                addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                    override fun onAudioSessionIdChanged(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        audioSessionId: Int,
+                    ) {
+                        _audioSessionId.value = audioSessionId
+                    }
+                })
             }
+        _audioSessionId.value = exo.audioSessionId
 
         try {
             val sessionActivityIntent = context.packageManager
@@ -186,6 +195,12 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val _isRepeatOneEnabled = MutableStateFlow(false)
     override val isRepeatOneEnabled: StateFlow<Boolean> = _isRepeatOneEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(org.lumio.media.playback.api.RepeatMode.OFF)
+    override val repeatMode: StateFlow<org.lumio.media.playback.api.RepeatMode> = _repeatMode.asStateFlow()
+
+    private val _audioSessionId = MutableStateFlow(0)
+    override val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -289,7 +304,7 @@ class Media3PlaybackEngine @Inject constructor(
                 if (available.isNotEmpty()) available.random() else idx
             } else if (idx < q.lastIndex) {
                 idx + 1
-            } else if (player.repeatMode == Player.REPEAT_MODE_ALL) {
+            } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
                 0
             } else {
                 return
@@ -307,8 +322,10 @@ class Media3PlaybackEngine @Inject constructor(
         val idx = _currentIndex.value
         if (q.isNotEmpty() && idx > 0) {
             playQueueIndex(idx - 1)
-        } else if (q.isNotEmpty() && player.repeatMode == Player.REPEAT_MODE_ALL) {
+        } else if (q.isNotEmpty() && (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL)) {
             playQueueIndex(q.lastIndex)
+        } else {
+            seekTo(Duration.ZERO)
         }
     }
 
@@ -319,14 +336,18 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun toggleRepeat() {
-        val currentMode = player.repeatMode
-        val nextMode = when (currentMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
-            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
-            else -> Player.REPEAT_MODE_OFF
+        val nextMode = when (_repeatMode.value) {
+            org.lumio.media.playback.api.RepeatMode.OFF -> org.lumio.media.playback.api.RepeatMode.ALL
+            org.lumio.media.playback.api.RepeatMode.ALL -> org.lumio.media.playback.api.RepeatMode.ONE
+            org.lumio.media.playback.api.RepeatMode.ONE -> org.lumio.media.playback.api.RepeatMode.OFF
         }
-        player.repeatMode = nextMode
-        _isRepeatOneEnabled.value = (nextMode == Player.REPEAT_MODE_ONE)
+        _repeatMode.value = nextMode
+        player.repeatMode = when (nextMode) {
+            org.lumio.media.playback.api.RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+            org.lumio.media.playback.api.RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            org.lumio.media.playback.api.RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+        }
+        _isRepeatOneEnabled.value = (nextMode == org.lumio.media.playback.api.RepeatMode.ONE)
     }
 
     override fun playQueueIndex(index: Int) {
@@ -434,6 +455,7 @@ class Media3PlaybackEngine @Inject constructor(
             }
             _player = null
         }
+        _audioSessionId.value = 0
         _state.value = PlaybackState.Idle
     }
 

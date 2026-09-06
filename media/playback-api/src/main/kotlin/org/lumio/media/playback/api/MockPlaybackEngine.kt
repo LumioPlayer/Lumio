@@ -48,6 +48,12 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableIsRepeatOneEnabled = MutableStateFlow(false)
     override val isRepeatOneEnabled: StateFlow<Boolean> = mutableIsRepeatOneEnabled.asStateFlow()
 
+    val mutableRepeatMode = MutableStateFlow(RepeatMode.OFF)
+    override val repeatMode: StateFlow<RepeatMode> = mutableRepeatMode.asStateFlow()
+
+    val mutableAudioSessionId = MutableStateFlow(0)
+    override val audioSessionId: StateFlow<Int> = mutableAudioSessionId.asStateFlow()
+
     var lastLoadedUri: String? = null
         private set
     var playbackSpeed: Float = 1.0f
@@ -115,7 +121,13 @@ class MockPlaybackEngine : PlaybackEngine {
     }
 
     override fun toggleRepeat() {
-        mutableIsRepeatOneEnabled.value = !mutableIsRepeatOneEnabled.value
+        val nextMode = when (mutableRepeatMode.value) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        mutableRepeatMode.value = nextMode
+        mutableIsRepeatOneEnabled.value = (nextMode == RepeatMode.ONE)
     }
 
     override fun playQueueIndex(index: Int) {
