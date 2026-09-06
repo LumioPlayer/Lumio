@@ -189,11 +189,7 @@ fun LumioApp(
 
             composable<Route.Playlist> {
                 PlaylistsRoute(
-                    onPlaylistClick = { playlist ->
-                        playlist.mediaItemIds.firstOrNull()?.let { firstId ->
-                            navController.navigate(Route.Player(firstId))
-                        }
-                    },
+                    onPlaylistClick = { _ -> },
                 )
             }
 
