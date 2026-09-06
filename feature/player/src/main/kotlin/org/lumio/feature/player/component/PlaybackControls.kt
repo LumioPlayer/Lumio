@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
@@ -312,6 +313,25 @@ fun PlaybackControls(
                                 contentDescription = "Sleep Timer",
                                 tint = if (uiState.sleepTimerRemainingMinutes != null) LumioTheme.colors.primary else Color.White,
                             )
+                        }
+
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val activity = context as? android.app.Activity
+                        val supportsPip = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                            activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
+
+                        if (supportsPip) {
+                            IconButton(onClick = {
+                                try {
+                                    activity?.enterPictureInPictureMode()
+                                } catch (e: Exception) {}
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureInPicture,
+                                    contentDescription = "Picture in Picture",
+                                    tint = Color.White,
+                                )
+                            }
                         }
                     }
                 }

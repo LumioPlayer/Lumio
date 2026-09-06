@@ -1,7 +1,9 @@
 package org.lumio.feature.player.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
@@ -20,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,13 +35,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.TrackInfo
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
@@ -656,5 +667,184 @@ private fun MonoInfoRow(label: String, value: String) {
             ),
             color = LumioTheme.colors.onSurface,
         )
+    }
+}
+
+@Composable
+fun QueueSheet(
+    queue: List<MediaItem>,
+    currentIndex: Int,
+    onTrackSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LumioBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Playing Queue",
+                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                )
+                Text(
+                    text = "${queue.size} tracks",
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.primary,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+
+            if (queue.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Queue is empty",
+                        style = LumioTheme.typography.bodyLarge,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space4),
+                ) {
+                    itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { index, item ->
+                        val isPlaying = index == currentIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isPlaying) LumioTheme.colors.primaryContainer.copy(alpha = 0.4f)
+                                    else Color.Transparent,
+                                )
+                                .clickable {
+                                    onTrackSelect(index)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.width(28.dp),
+                            )
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = LumioTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub = item.artist ?: item.album
+                                if (!sub.isNullOrBlank()) {
+                                    Text(
+                                        text = sub,
+                                        style = LumioTheme.typography.bodySmall,
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            if (isPlaying) {
+                                Icon(
+                                    imageVector = Icons.Default.Audiotrack,
+                                    contentDescription = "Playing",
+                                    tint = LumioTheme.colors.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+        }
+    }
+}
+
+@Composable
+fun LyricsSheet(
+    mediaItem: MediaItem?,
+    onDismiss: () -> Unit,
+) {
+    LumioBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "Lyrics",
+                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+                modifier = Modifier.align(Alignment.Start),
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Icon(
+                imageVector = Icons.Default.Audiotrack,
+                contentDescription = null,
+                tint = LumioTheme.colors.primary.copy(alpha = 0.4f),
+                modifier = Modifier.size(48.dp),
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = mediaItem?.title ?: "Track",
+                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = LumioTheme.colors.onSurface,
+                textAlign = TextAlign.Center,
+            )
+
+            Text(
+                text = mediaItem?.artist ?: "Unknown Artist",
+                style = LumioTheme.typography.bodyMedium,
+                color = LumioTheme.colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = LumioTheme.colors.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Text(
+                    text = "No synchronized lyrics file found for this track.\nPlace an .lrc file in the same folder with the same name to see synced lyrics.",
+                    style = LumioTheme.typography.bodyMedium,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(20.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+        }
     }
 }

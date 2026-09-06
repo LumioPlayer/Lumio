@@ -2,11 +2,12 @@ package org.lumio.feature.player
 
 import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
-import io.mockk.coEvery
-import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -15,8 +16,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
+import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.datastore.model.UserPreferences
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
@@ -24,13 +27,74 @@ import org.lumio.media.playback.api.MockPlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
 import kotlin.time.Duration.Companion.seconds
 
+private class FakeMediaRepository : MediaRepository {
+    val items = MutableStateFlow<List<MediaItem>>(emptyList())
+    val positions = MutableStateFlow<Map<String, PlaybackPosition>>(emptyMap())
+    val favorites = MutableStateFlow<List<MediaItem>>(emptyList())
+    val folders = MutableStateFlow<List<Folder>>(emptyList())
+
+    override fun getAllMedia(): Flow<List<MediaItem>> = items
+    override fun getMediaItem(id: String): Flow<MediaItem?> = items.map { it.firstOrNull { m -> m.id == id } }
+    override fun getMediaUri(id: String): Flow<String?> = items.map { it.firstOrNull { m -> m.id == id }?.uri }
+    override fun getContinueWatching(): Flow<List<MediaItem>> = items
+    override fun getRecentlyAdded(): Flow<List<MediaItem>> = items
+    override fun getFolders(): Flow<List<Folder>> = folders
+    override fun getMediaByFolder(folderId: String): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun getFavorites(): Flow<List<MediaItem>> = favorites
+    override fun getPlaybackPosition(mediaItemId: String): Flow<PlaybackPosition?> = positions.map { it[mediaItemId] }
+    override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> = positions
+    override suspend fun savePlaybackPosition(position: PlaybackPosition) {
+        positions.value = positions.value + (position.mediaItemId to position)
+    }
+    override suspend fun toggleFavorite(mediaItemId: String) {
+        val current = favorites.value
+        if (current.any { it.id == mediaItemId }) {
+            favorites.value = current.filter { it.id != mediaItemId }
+        } else {
+            val item = items.value.firstOrNull { it.id == mediaItemId }
+            if (item != null) favorites.value = current + item
+        }
+    }
+    override suspend fun rescanMedia() {}
+    override suspend fun clearWatchHistory() { positions.value = emptyMap() }
+    override fun getPlaylists(): Flow<List<Playlist>> = flowOf(emptyList())
+    override suspend fun createPlaylist(title: String, description: String?): String = "p1"
+    override suspend fun deletePlaylist(id: String) {}
+    override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
+    override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = flowOf(emptyList())
+}
+
+private class FakeUserDataRepository : UserDataRepository {
+    val prefs = MutableStateFlow(UserPreferences())
+    override val userPreferences: Flow<UserPreferences> = prefs
+    override suspend fun setTheme(theme: org.lumio.data.datastore.model.ThemeConfig) {}
+    override suspend fun setDynamicColor(enabled: Boolean) {}
+    override suspend fun setPlaybackSpeed(speed: Float) {}
+    override suspend fun setDecoderPriority(priority: org.lumio.data.datastore.model.DecoderPriority) {}
+    override suspend fun setDebugOverlayEnabled(enabled: Boolean) {}
+    override suspend fun setCrashReportingOptIn(enabled: Boolean) {}
+    override suspend fun setDoubleTapSeekSeconds(seconds: Int) {}
+    override suspend fun setEdgeGesturesEnabled(enabled: Boolean) {}
+    override suspend fun setBrightnessGestureEnabled(enabled: Boolean) {}
+    override suspend fun setVolumeGestureEnabled(enabled: Boolean) {}
+    override suspend fun setSeekGestureEnabled(enabled: Boolean) {}
+    override suspend fun setSubtitleFontSize(sizeSp: Int) {}
+    override suspend fun setSubtitleEncoding(encoding: String) {}
+    override suspend fun setVolumeBoostLimit(limit: Int) {}
+    override suspend fun setDefaultAspectRatio(aspectRatio: String) {}
+    override suspend fun setSleepTimerMinutes(minutes: Int) {}
+    override suspend fun setWatchHistoryEnabled(enabled: Boolean) {}
+    override suspend fun setDefaultAudioDelayMs(delayMs: Long) {}
+    override suspend fun setAudioNormalization(enabled: Boolean) {}
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
     private val mockEngine = MockPlaybackEngine()
-    private val mockMediaRepo = mockk<MediaRepository>(relaxed = true)
-    private val mockUserDataRepo = mockk<UserDataRepository>(relaxed = true)
+    private val fakeMediaRepo = FakeMediaRepository()
+    private val fakeUserDataRepo = FakeUserDataRepository()
     private val savedStateHandle = SavedStateHandle()
 
     private lateinit var viewModel: PlayerViewModel
@@ -38,12 +102,11 @@ class PlayerViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        coEvery { mockUserDataRepo.userPreferences } returns flowOf(UserPreferences())
 
         viewModel = PlayerViewModel(
             playbackEngine = mockEngine,
-            mediaRepository = mockMediaRepo,
-            userDataRepository = mockUserDataRepo,
+            mediaRepository = fakeMediaRepo,
+            userDataRepository = fakeUserDataRepo,
             savedStateHandle = savedStateHandle,
         )
     }
@@ -67,8 +130,8 @@ class PlayerViewModelTest {
         val testItem = MediaItem(id = "item-101", title = "Test Video", durationMs = 120_000L)
         val savedPosition = PlaybackPosition(mediaItemId = "item-101", positionMs = 15_000L, durationMs = 120_000L)
 
-        coEvery { mockMediaRepo.getMediaItem("item-101") } returns flowOf(testItem)
-        coEvery { mockMediaRepo.getPlaybackPosition("item-101") } returns flowOf(savedPosition)
+        fakeMediaRepo.items.value = listOf(testItem)
+        fakeMediaRepo.positions.value = mapOf("item-101" to savedPosition)
 
         viewModel.loadMedia("item-101")
         runCurrent()
@@ -76,7 +139,6 @@ class PlayerViewModelTest {
         assertThat(mockEngine.lastLoadedUri).isEqualTo("item-101")
         assertThat(mockEngine.position.value).isEqualTo(15.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(testItem)
-        viewModel.onCleared()
     }
 
     @Test
@@ -111,5 +173,39 @@ class PlayerViewModelTest {
         assertThat(viewModel.uiState.value.sleepTimerRemainingMinutes).isEqualTo(30)
         viewModel.setSleepTimer(null)
         assertThat(viewModel.uiState.value.sleepTimerRemainingMinutes).isNull()
+    }
+
+    @Test
+    fun queueNavigation_updatesQueueAndIndex() = runTest(testDispatcher) {
+        val track1 = MediaItem(id = "t1", title = "Track 1")
+        val track2 = MediaItem(id = "t2", title = "Track 2")
+        fakeMediaRepo.items.value = listOf(track1, track2)
+
+        viewModel.loadMedia("t1")
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.currentIndex).isEqualTo(0)
+        viewModel.playNext()
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.currentIndex).isEqualTo(1)
+        assertThat(viewModel.uiState.value.mediaItem?.id).isEqualTo("t2")
+
+        viewModel.playPrevious()
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.currentIndex).isEqualTo(0)
+        assertThat(viewModel.uiState.value.mediaItem?.id).isEqualTo("t1")
+    }
+
+    @Test
+    fun toggleShuffleAndRepeat_updatesEngine() = runTest(testDispatcher) {
+        viewModel.toggleShuffle()
+        runCurrent()
+        assertThat(viewModel.uiState.value.isShuffleEnabled).isTrue()
+
+        viewModel.toggleRepeat()
+        runCurrent()
+        assertThat(viewModel.uiState.value.isRepeatOneEnabled).isTrue()
     }
 }

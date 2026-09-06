@@ -23,6 +23,8 @@ enum class ActiveSheet {
     ASPECT_RATIO,
     SLEEP_TIMER,
     MEDIA_INFO,
+    QUEUE,
+    LYRICS,
 }
 
 data class PlayerUiState(
@@ -47,6 +49,11 @@ data class PlayerUiState(
     val brightnessGestureEnabled: Boolean = true,
     val seekGestureEnabled: Boolean = true,
     val debugOverlayEnabled: Boolean = false,
+    val queue: List<MediaItem> = emptyList(),
+    val currentIndex: Int = 0,
+    val isShuffleEnabled: Boolean = false,
+    val isRepeatOneEnabled: Boolean = false,
+    val isFavorite: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true

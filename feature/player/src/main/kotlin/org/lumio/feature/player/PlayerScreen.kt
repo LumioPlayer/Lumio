@@ -61,8 +61,11 @@ import org.lumio.media.playback.api.PlaybackState
 import org.lumio.feature.player.component.AspectRatioSheet
 import org.lumio.feature.player.component.AudioTrackSheet
 import org.lumio.feature.player.component.GestureOverlay
+import org.lumio.feature.player.component.LumioAudioPlayer
+import org.lumio.feature.player.component.LyricsSheet
 import org.lumio.feature.player.component.MediaInfoSheet
 import org.lumio.feature.player.component.PlaybackControls
+import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.player.component.SleepTimerBottomSheet
 import org.lumio.feature.player.component.SpeedSheet
 import org.lumio.feature.player.component.SubtitleTrackSheet
@@ -81,44 +84,122 @@ fun PlayerRoute(
         viewModel.loadMedia(mediaItemId)
     }
 
-    PlayerScreen(
-        uiState = uiState,
-        onBackClick = onBackClick,
-        onTogglePlayPause = viewModel::togglePlayPause,
-        onSeekTo = viewModel::seekTo,
-        onSeekBy = viewModel::seekBy,
-        onToggleLock = viewModel::toggleLock,
-        onShowSheet = viewModel::showSheet,
-        onDismissSheet = viewModel::dismissSheet,
-        onSelectAudioTrack = viewModel::selectAudioTrack,
-        onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
-        onSetSpeed = viewModel::setSpeed,
-        onSetResizeMode = viewModel::setResizeMode,
-        onSetSleepTimer = viewModel::setSleepTimer,
-        onAttachVideoOutput = viewModel::attachVideoOutput,
-        onDetachVideoOutput = viewModel::detachVideoOutput,
-        onSingleTap = viewModel::toggleControlsVisibility,
-        onBrightnessDrag = { delta ->
-            val current = uiState.brightnessPercent ?: 0.5f
-            viewModel.onBrightnessChanged((current + delta).coerceIn(0f, 1f))
-        },
-        onVolumeDrag = { delta ->
-            val current = uiState.volumePercent ?: 0.5f
-            viewModel.onVolumeChanged((current + delta).coerceIn(0f, 1f))
-        },
-        onSeekDrag = { deltaMs ->
-            val newPos = (uiState.currentPosition.inWholeMilliseconds + deltaMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
-            viewModel.onSeekPreview(newPos.milliseconds)
-        },
-        onDragEnd = {
-            uiState.seekPreviewPosition?.let { viewModel.seekTo(it) }
-            viewModel.onBrightnessChanged(null)
-            viewModel.onVolumeChanged(null)
-            viewModel.onSeekPreview(null)
-        },
-        onToggleDebugOverlay = viewModel::toggleDebugOverlay,
-        modifier = modifier,
-    )
+    Box(modifier = modifier.fillMaxSize()) {
+        if (uiState.mediaItem?.isAudio == true) {
+            LumioAudioPlayer(
+                uiState = uiState,
+                onBackClick = onBackClick,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onPlayNext = viewModel::playNext,
+                onPlayPrevious = viewModel::playPrevious,
+                onToggleShuffle = viewModel::toggleShuffle,
+                onToggleRepeat = viewModel::toggleRepeat,
+                onSeekTo = viewModel::seekTo,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onShowSheet = viewModel::showSheet,
+            )
+        } else {
+            PlayerScreen(
+                uiState = uiState,
+                onBackClick = onBackClick,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onSeekTo = viewModel::seekTo,
+                onSeekBy = viewModel::seekBy,
+                onToggleLock = viewModel::toggleLock,
+                onShowSheet = viewModel::showSheet,
+                onDismissSheet = viewModel::dismissSheet,
+                onSelectAudioTrack = viewModel::selectAudioTrack,
+                onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
+                onSetSpeed = viewModel::setSpeed,
+                onSetResizeMode = viewModel::setResizeMode,
+                onSetSleepTimer = viewModel::setSleepTimer,
+                onAttachVideoOutput = viewModel::attachVideoOutput,
+                onDetachVideoOutput = viewModel::detachVideoOutput,
+                onSingleTap = viewModel::toggleControlsVisibility,
+                onBrightnessDrag = { delta ->
+                    val current = uiState.brightnessPercent ?: 0.5f
+                    viewModel.onBrightnessChanged((current + delta).coerceIn(0f, 1f))
+                },
+                onVolumeDrag = { delta ->
+                    val current = uiState.volumePercent ?: 0.5f
+                    viewModel.onVolumeChanged((current + delta).coerceIn(0f, 1f))
+                },
+                onSeekDrag = { deltaMs ->
+                    val newPos = (uiState.currentPosition.inWholeMilliseconds + deltaMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
+                    viewModel.onSeekPreview(newPos.milliseconds)
+                },
+                onDragEnd = {
+                    uiState.seekPreviewPosition?.let { viewModel.seekTo(it) }
+                    viewModel.onBrightnessChanged(null)
+                    viewModel.onVolumeChanged(null)
+                    viewModel.onSeekPreview(null)
+                },
+                onToggleDebugOverlay = viewModel::toggleDebugOverlay,
+            )
+        }
+
+        // Shared Sheet Overlay
+        when (uiState.activeSheet) {
+            ActiveSheet.AUDIO_TRACKS -> {
+                AudioTrackSheet(
+                    tracks = uiState.tracksState.audioTracks,
+                    selectedTrackId = uiState.tracksState.selectedAudioTrackId,
+                    onTrackSelect = viewModel::selectAudioTrack,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.SUBTITLE_TRACKS -> {
+                SubtitleTrackSheet(
+                    tracks = uiState.tracksState.subtitleTracks,
+                    selectedTrackId = uiState.tracksState.selectedSubtitleTrackId,
+                    onTrackSelect = viewModel::selectSubtitleTrack,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.SPEED -> {
+                SpeedSheet(
+                    currentSpeed = uiState.playbackSpeed,
+                    onSpeedSelect = viewModel::setSpeed,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.MEDIA_INFO -> {
+                MediaInfoSheet(
+                    uiState = uiState,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.ASPECT_RATIO -> {
+                AspectRatioSheet(
+                    currentMode = uiState.resizeMode,
+                    onModeSelect = viewModel::setResizeMode,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.SLEEP_TIMER -> {
+                SleepTimerBottomSheet(
+                    remainingMinutes = uiState.sleepTimerRemainingMinutes,
+                    onSetTimer = viewModel::setSleepTimer,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.QUEUE -> {
+                QueueSheet(
+                    queue = uiState.queue,
+                    currentIndex = uiState.currentIndex,
+                    onTrackSelect = viewModel::playQueueIndex,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.LYRICS -> {
+                LyricsSheet(
+                    mediaItem = uiState.mediaItem,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.NONE -> {}
+        }
+    }
 }
 
 @Composable
@@ -294,53 +375,6 @@ fun PlayerScreen(
             )
         }
 
-        // Active Bottom Sheets
-        when (uiState.activeSheet) {
-            ActiveSheet.AUDIO_TRACKS -> {
-                AudioTrackSheet(
-                    tracks = uiState.tracksState.audioTracks,
-                    selectedTrackId = uiState.tracksState.selectedAudioTrackId,
-                    onTrackSelect = onSelectAudioTrack,
-                    onDismiss = onDismissSheet,
-                )
-            }
-            ActiveSheet.SUBTITLE_TRACKS -> {
-                SubtitleTrackSheet(
-                    tracks = uiState.tracksState.subtitleTracks,
-                    selectedTrackId = uiState.tracksState.selectedSubtitleTrackId,
-                    onTrackSelect = onSelectSubtitleTrack,
-                    onDismiss = onDismissSheet,
-                )
-            }
-            ActiveSheet.SPEED -> {
-                SpeedSheet(
-                    currentSpeed = uiState.playbackSpeed,
-                    onSpeedSelect = onSetSpeed,
-                    onDismiss = onDismissSheet,
-                )
-            }
-            ActiveSheet.MEDIA_INFO -> {
-                MediaInfoSheet(
-                    uiState = uiState,
-                    onDismiss = onDismissSheet,
-                )
-            }
-            ActiveSheet.ASPECT_RATIO -> {
-                AspectRatioSheet(
-                    currentMode = uiState.resizeMode,
-                    onModeSelect = onSetResizeMode,
-                    onDismiss = onDismissSheet,
-                )
-            }
-            ActiveSheet.SLEEP_TIMER -> {
-                SleepTimerBottomSheet(
-                    remainingMinutes = uiState.sleepTimerRemainingMinutes,
-                    onSetTimer = onSetSleepTimer,
-                    onDismiss = onDismissSheet,
-                )
-            }
-            else -> {}
-        }
 
         // Error Recovery Overlay
         uiState.error?.let { err ->

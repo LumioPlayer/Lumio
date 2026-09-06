@@ -6,6 +6,10 @@ android {
     namespace = "org.lumio.feature.player"
 }
 
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2048m"
+}
+
 dependencies {
     implementation(project(":data:repository"))
     implementation(project(":data:datastore"))

@@ -101,11 +101,58 @@ class PlayerViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            playbackEngine.currentMedia.collect { item ->
+                if (item != null) {
+                    currentMediaItem = item
+                    _uiState.update { it.copy(mediaItem = item) }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.queue.collect { q ->
+                _uiState.update { it.copy(queue = q) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.currentIndex.collect { idx ->
+                _uiState.update { it.copy(currentIndex = idx) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.isShuffleEnabled.collect { s ->
+                _uiState.update { it.copy(isShuffleEnabled = s) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.isRepeatOneEnabled.collect { r ->
+                _uiState.update { it.copy(isRepeatOneEnabled = r) }
+            }
+        }
+
+        viewModelScope.launch {
+            mediaRepository.getFavorites().collect { favs ->
+                val currId = _uiState.value.mediaItem?.id
+                _uiState.update { it.copy(isFavorite = favs.any { f -> f.id == currId }) }
+            }
+        }
+
         startPeriodicPositionSaver()
     }
 
     fun loadMedia(mediaItemId: String) {
         viewModelScope.launch {
+            val current = playbackEngine.currentMedia.value
+            if (current != null && current.id == mediaItemId) {
+                currentMediaItem = current
+                _uiState.update { it.copy(mediaItem = current) }
+                return@launch
+            }
+
             val prefs = userDataRepository.userPreferences.first()
             val initialMode = when (prefs.video.defaultAspectRatio.lowercase()) {
                 "fit" -> VideoResizeMode.FIT
@@ -137,41 +184,47 @@ class PlayerViewModel @Inject constructor(
                         ?.substringBeforeLast('.')
                 } catch (e: Exception) {
                     null
-                } ?: "Video"
+                } ?: "Media"
 
                 val directItem = MediaItem(
                     id = mediaItemId,
                     title = displayName,
+                    uri = effectiveUri,
                 )
                 currentMediaItem = directItem
                 _uiState.update { it.copy(mediaItem = directItem) }
-                playbackEngine.load(effectiveUri, startPosition = Duration.ZERO)
+                playbackEngine.load(directItem, listOf(directItem), Duration.ZERO)
                 playbackEngine.play()
                 return@launch
             }
 
-            val item = mediaRepository.getMediaItem(mediaItemId).first()
+            val allMedia = mediaRepository.getAllMedia().first()
+            val item = mediaRepository.getMediaItem(mediaItemId).first() ?: allMedia.firstOrNull { it.id == mediaItemId }
             val uri = mediaRepository.getMediaUri(mediaItemId).first()
             if (item != null) {
                 currentMediaItem = item
                 val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
                 val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
-
+                val contextQueue = if (item.isAudio) {
+                    allMedia.filter { it.isAudio }
+                } else {
+                    allMedia.filter { it.isVideo }
+                }
+                val queueToLoad = if (contextQueue.isNotEmpty()) contextQueue else listOf(item)
                 _uiState.update { it.copy(mediaItem = item) }
-                val playableUri = if (!uri.isNullOrBlank()) uri else mediaItemId
-                playbackEngine.load(playableUri, startPosition = startPos)
+                playbackEngine.load(item, queueToLoad, startPos)
                 playbackEngine.play()
             } else if (!uri.isNullOrBlank()) {
-                val fallbackItem = MediaItem(id = mediaItemId, title = "Video")
+                val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = uri)
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
-                playbackEngine.load(uri, startPosition = Duration.ZERO)
+                playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
             } else {
-                val fallbackItem = MediaItem(id = mediaItemId, title = "Video")
+                val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = mediaItemId)
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
-                playbackEngine.load(mediaItemId, startPosition = Duration.ZERO)
+                playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
             }
         }
@@ -342,12 +395,40 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun playNext() {
+        playbackEngine.playNext()
+    }
+
+    fun playPrevious() {
+        playbackEngine.playPrevious()
+    }
+
+    fun toggleShuffle() {
+        playbackEngine.toggleShuffle()
+    }
+
+    fun toggleRepeat() {
+        playbackEngine.toggleRepeat()
+    }
+
+    fun playQueueIndex(index: Int) {
+        playbackEngine.playQueueIndex(index)
+    }
+
+    fun toggleFavorite() {
+        val item = _uiState.value.mediaItem ?: return
+        viewModelScope.launch {
+            mediaRepository.toggleFavorite(item.id)
+        }
+    }
+
     public override fun onCleared() {
         super.onCleared()
         periodicSaveJob?.cancel()
         controlsHideJob?.cancel()
         sleepTimerJob?.cancel()
-        playbackEngine.pause()
-        playbackEngine.release()
+        viewModelScope.launch {
+            saveCurrentPosition()
+        }
     }
 }
