@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -180,14 +181,14 @@ fun LumioMiniPlayer(
                         IconButton(
                             onClick = onPlayPauseClick,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(LumioTheme.colors.primary),
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = LumioTheme.colors.onPrimary,
+                                tint = Color.White,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -207,29 +208,29 @@ fun LumioMiniPlayer(
                             }
                         }
 
-                        // Dismiss or Chevron Expand
+                        // Queue / Expand Action
                         if (onDismissClick != null) {
                             IconButton(
                                 onClick = onDismissClick,
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close player",
                                     tint = LumioTheme.colors.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         } else {
                             IconButton(
                                 onClick = onClick,
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Player",
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = "Open Queue / Player",
                                     tint = LumioTheme.colors.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
