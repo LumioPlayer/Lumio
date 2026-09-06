@@ -52,12 +52,26 @@ fun MediaRail(
             )
 
             if (onSeeAllClick != null) {
-                Text(
-                    text = "See all",
-                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = LumioTheme.colors.primary,
-                    modifier = Modifier.clickable { onSeeAllClick() },
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .clickable { onSeeAllClick() }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "See all",
+                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    androidx.compose.material3.Icon(
+                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowForwardIos,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.size(10.dp),
+                    )
+                }
             }
         }
 
