@@ -54,6 +54,8 @@ data class PlayerUiState(
     val isShuffleEnabled: Boolean = false,
     val isRepeatOneEnabled: Boolean = false,
     val isFavorite: Boolean = false,
+    val systemVolume: Float = 0.5f,
+    val isMuted: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
