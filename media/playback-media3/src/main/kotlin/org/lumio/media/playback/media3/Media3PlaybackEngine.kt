@@ -61,6 +61,17 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var _player: ExoPlayer? = null
 
+    @Volatile
+    private var _mediaSession: androidx.media3.session.MediaSession? = null
+
+    val mediaSession: androidx.media3.session.MediaSession?
+        get() {
+            if (_player == null) {
+                val unused = player
+            }
+            return _mediaSession
+        }
+
     val player: ExoPlayer
         get() {
             return _player ?: synchronized(this) {
@@ -81,13 +92,23 @@ class Media3PlaybackEngine @Inject constructor(
             )
             .build()
 
-        return ExoPlayer.Builder(context, renderersFactory)
+        val exo = ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .build()
             .apply {
                 addListener(playerListener)
             }
+
+        try {
+            _mediaSession = androidx.media3.session.MediaSession.Builder(context, exo)
+                .setId("LumioMediaSession")
+                .build()
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Failed to initialize MediaSession: ${e.message}")
+        }
+
+        return exo
     }
 
     private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
@@ -108,9 +129,32 @@ class Media3PlaybackEngine @Inject constructor(
     private val _errors = MutableSharedFlow<PlaybackError>()
     override val errors: SharedFlow<PlaybackError> = _errors.asSharedFlow()
 
+    private val _currentMedia = MutableStateFlow<org.lumio.core.model.media.MediaItem?>(null)
+    override val currentMedia: StateFlow<org.lumio.core.model.media.MediaItem?> = _currentMedia.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<org.lumio.core.model.media.MediaItem>>(emptyList())
+    override val queue: StateFlow<List<org.lumio.core.model.media.MediaItem>> = _queue.asStateFlow()
+
+    private val _currentIndex = MutableStateFlow(0)
+    override val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
+
+    private val _isShuffleEnabled = MutableStateFlow(false)
+    override val isShuffleEnabled: StateFlow<Boolean> = _isShuffleEnabled.asStateFlow()
+
+    private val _isRepeatOneEnabled = MutableStateFlow(false)
+    override val isRepeatOneEnabled: StateFlow<Boolean> = _isRepeatOneEnabled.asStateFlow()
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             updatePlaybackState()
+            if (playbackState == Player.STATE_ENDED) {
+                if (player.repeatMode == Player.REPEAT_MODE_ONE) {
+                    seekTo(Duration.ZERO)
+                    play()
+                } else {
+                    playNext()
+                }
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -145,6 +189,40 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    override suspend fun load(
+        item: org.lumio.core.model.media.MediaItem,
+        queue: List<org.lumio.core.model.media.MediaItem>,
+        startPosition: Duration,
+    ) {
+        scope.launch {
+            _currentMedia.value = item
+            _queue.value = queue
+            val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+            _currentIndex.value = idx
+            _state.value = PlaybackState.Buffering
+
+            val effectiveUri = item.uri.ifBlank { item.path }
+            val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
+                .setTitle(item.title)
+            if (!item.artist.isNullOrBlank()) metadataBuilder.setArtist(item.artist)
+            if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
+            val artUri = item.uri.ifBlank { item.path }
+            if (artUri.isNotBlank()) {
+                try {
+                    metadataBuilder.setArtworkUri(android.net.Uri.parse(artUri))
+                } catch (e: Exception) {}
+            }
+
+            val exoMediaItem = ExoMediaItem.Builder()
+                .setUri(effectiveUri)
+                .setMediaMetadata(metadataBuilder.build())
+                .build()
+
+            player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+            player.prepare()
+        }
+    }
+
     override fun play() {
         player.play()
     }
@@ -156,6 +234,72 @@ class Media3PlaybackEngine @Inject constructor(
     override fun seekTo(position: Duration) {
         player.seekTo(position.inWholeMilliseconds)
         _position.value = position
+    }
+
+    override fun playNext() {
+        val q = _queue.value
+        val idx = _currentIndex.value
+        if (q.isNotEmpty()) {
+            val nextIdx = if (_isShuffleEnabled.value) {
+                val available = (0 until q.size).filter { it != idx }
+                if (available.isNotEmpty()) available.random() else idx
+            } else if (idx < q.lastIndex) {
+                idx + 1
+            } else if (player.repeatMode == Player.REPEAT_MODE_ALL) {
+                0
+            } else {
+                return
+            }
+            playQueueIndex(nextIdx)
+        }
+    }
+
+    override fun playPrevious() {
+        if (_position.value.inWholeSeconds > 3) {
+            seekTo(Duration.ZERO)
+            return
+        }
+        val q = _queue.value
+        val idx = _currentIndex.value
+        if (q.isNotEmpty() && idx > 0) {
+            playQueueIndex(idx - 1)
+        } else if (q.isNotEmpty() && player.repeatMode == Player.REPEAT_MODE_ALL) {
+            playQueueIndex(q.lastIndex)
+        }
+    }
+
+    override fun toggleShuffle() {
+        val newShuffle = !_isShuffleEnabled.value
+        _isShuffleEnabled.value = newShuffle
+        player.shuffleModeEnabled = newShuffle
+    }
+
+    override fun toggleRepeat() {
+        val currentMode = player.repeatMode
+        val nextMode = when (currentMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
+            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
+            else -> Player.REPEAT_MODE_OFF
+        }
+        player.repeatMode = nextMode
+        _isRepeatOneEnabled.value = (nextMode == Player.REPEAT_MODE_ONE)
+    }
+
+    override fun playQueueIndex(index: Int) {
+        val q = _queue.value
+        if (index in q.indices) {
+            val item = q[index]
+            scope.launch {
+                load(item, q, Duration.ZERO)
+                play()
+            }
+        }
+    }
+
+    override fun stop() {
+        player.stop()
+        _state.value = PlaybackState.Idle
+        _currentMedia.value = null
     }
 
     override fun setSpeed(speed: Float) {
@@ -233,6 +377,10 @@ class Media3PlaybackEngine @Inject constructor(
     override fun release() {
         stopPositionTicker()
         synchronized(this) {
+            _mediaSession?.run {
+                release()
+            }
+            _mediaSession = null
             _player?.let { p ->
                 p.removeListener(playerListener)
                 p.release()

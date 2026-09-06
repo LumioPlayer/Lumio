@@ -33,6 +33,21 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableErrors = MutableSharedFlow<PlaybackError>()
     override val errors: SharedFlow<PlaybackError> = mutableErrors.asSharedFlow()
 
+    val mutableCurrentMedia = MutableStateFlow<org.lumio.core.model.media.MediaItem?>(null)
+    override val currentMedia: StateFlow<org.lumio.core.model.media.MediaItem?> = mutableCurrentMedia.asStateFlow()
+
+    val mutableQueue = MutableStateFlow<List<org.lumio.core.model.media.MediaItem>>(emptyList())
+    override val queue: StateFlow<List<org.lumio.core.model.media.MediaItem>> = mutableQueue.asStateFlow()
+
+    val mutableCurrentIndex = MutableStateFlow(0)
+    override val currentIndex: StateFlow<Int> = mutableCurrentIndex.asStateFlow()
+
+    val mutableIsShuffleEnabled = MutableStateFlow(false)
+    override val isShuffleEnabled: StateFlow<Boolean> = mutableIsShuffleEnabled.asStateFlow()
+
+    val mutableIsRepeatOneEnabled = MutableStateFlow(false)
+    override val isRepeatOneEnabled: StateFlow<Boolean> = mutableIsRepeatOneEnabled.asStateFlow()
+
     var lastLoadedUri: String? = null
         private set
     var playbackSpeed: Float = 1.0f
@@ -50,6 +65,19 @@ class MockPlaybackEngine : PlaybackEngine {
         mutableState.value = PlaybackState.Buffering
     }
 
+    override suspend fun load(
+        item: org.lumio.core.model.media.MediaItem,
+        queue: List<org.lumio.core.model.media.MediaItem>,
+        startPosition: Duration,
+    ) {
+        lastLoadedUri = item.uri.ifBlank { item.path.ifBlank { item.id } }
+        mutableCurrentMedia.value = item
+        mutableQueue.value = queue
+        mutableCurrentIndex.value = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        mutablePosition.value = startPosition
+        mutableState.value = PlaybackState.Buffering
+    }
+
     override fun play() {
         mutableState.value = PlaybackState.Ready(isPlaying = true)
     }
@@ -60,6 +88,48 @@ class MockPlaybackEngine : PlaybackEngine {
 
     override fun seekTo(position: Duration) {
         mutablePosition.value = position
+    }
+
+    override fun playNext() {
+        val q = mutableQueue.value
+        val idx = mutableCurrentIndex.value
+        if (q.isNotEmpty() && idx < q.lastIndex) {
+            mutableCurrentIndex.value = idx + 1
+            mutableCurrentMedia.value = q[idx + 1]
+            lastLoadedUri = q[idx + 1].uri.ifBlank { q[idx + 1].path }
+        }
+    }
+
+    override fun playPrevious() {
+        val q = mutableQueue.value
+        val idx = mutableCurrentIndex.value
+        if (q.isNotEmpty() && idx > 0) {
+            mutableCurrentIndex.value = idx - 1
+            mutableCurrentMedia.value = q[idx - 1]
+            lastLoadedUri = q[idx - 1].uri.ifBlank { q[idx - 1].path }
+        }
+    }
+
+    override fun toggleShuffle() {
+        mutableIsShuffleEnabled.value = !mutableIsShuffleEnabled.value
+    }
+
+    override fun toggleRepeat() {
+        mutableIsRepeatOneEnabled.value = !mutableIsRepeatOneEnabled.value
+    }
+
+    override fun playQueueIndex(index: Int) {
+        val q = mutableQueue.value
+        if (index in q.indices) {
+            mutableCurrentIndex.value = index
+            mutableCurrentMedia.value = q[index]
+            lastLoadedUri = q[index].uri.ifBlank { q[index].path }
+        }
+    }
+
+    override fun stop() {
+        mutableState.value = PlaybackState.Idle
+        mutableCurrentMedia.value = null
     }
 
     override fun setSpeed(speed: Float) {

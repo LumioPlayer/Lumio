@@ -2,6 +2,7 @@ package org.lumio.media.playback.api
 
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackError
 import kotlin.time.Duration
 
@@ -19,10 +20,23 @@ interface PlaybackEngine {
     val bufferedPosition: StateFlow<Duration>
     val errors: SharedFlow<PlaybackError>
 
+    val currentMedia: StateFlow<MediaItem?>
+    val queue: StateFlow<List<MediaItem>>
+    val currentIndex: StateFlow<Int>
+    val isShuffleEnabled: StateFlow<Boolean>
+    val isRepeatOneEnabled: StateFlow<Boolean>
+
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
+    suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
     fun play()
     fun pause()
     fun seekTo(position: Duration)
+    fun playNext()
+    fun playPrevious()
+    fun toggleShuffle()
+    fun toggleRepeat()
+    fun playQueueIndex(index: Int)
+    fun stop()
 
     fun setSpeed(speed: Float)
     fun selectAudioTrack(trackId: String)

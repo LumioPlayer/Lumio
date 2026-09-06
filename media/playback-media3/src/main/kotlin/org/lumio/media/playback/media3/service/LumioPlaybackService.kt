@@ -14,22 +14,14 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class LumioPlaybackService : MediaSessionService() {
 
-    private var mediaSession: MediaSession? = null
-
-    override fun onCreate() {
-        super.onCreate()
-    }
+    @Inject
+    lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
+        return (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
-            mediaSession = null
-        }
         super.onDestroy()
     }
 }
