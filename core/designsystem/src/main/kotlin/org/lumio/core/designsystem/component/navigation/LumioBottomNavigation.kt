@@ -36,7 +36,8 @@ val DefaultBottomNavDestinations = listOf(
     LumioNavDestination.HOME,
     LumioNavDestination.LIBRARY,
     LumioNavDestination.PLAYLISTS,
-    LumioNavDestination.SEARCH,
+    LumioNavDestination.FAVORITES,
+    LumioNavDestination.SETTINGS,
 )
 
 @Composable
@@ -48,9 +49,9 @@ fun LumioBottomNavigation(
 ) {
     NavigationBar(
         modifier = modifier,
-        containerColor = LumioTheme.colors.surfaceContainerLowest,
+        containerColor = LumioTheme.colors.surfaceContainer,
         contentColor = LumioTheme.colors.onSurface,
-        tonalElevation = 0.dp,
+        tonalElevation = 3.dp,
     ) {
         destinations.forEach { destination ->
             val selected = destination == currentDestination
@@ -66,13 +67,15 @@ fun LumioBottomNavigation(
                 label = {
                     Text(
                         text = destination.title,
-                        style = LumioTheme.typography.labelSmall,
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+                        ),
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = LumioTheme.colors.onPrimaryContainer,
+                    selectedIconColor = LumioTheme.colors.primary,
                     selectedTextColor = LumioTheme.colors.primary,
-                    indicatorColor = LumioTheme.colors.primaryContainer,
+                    indicatorColor = LumioTheme.colors.primary.copy(alpha = 0.18f),
                     unselectedIconColor = LumioTheme.colors.onSurfaceVariant,
                     unselectedTextColor = LumioTheme.colors.onSurfaceVariant,
                 ),
