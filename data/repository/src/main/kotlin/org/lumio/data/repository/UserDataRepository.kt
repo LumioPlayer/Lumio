@@ -26,4 +26,5 @@ interface UserDataRepository {
     suspend fun setWatchHistoryEnabled(enabled: Boolean)
     suspend fun setDefaultAudioDelayMs(delayMs: Long)
     suspend fun setAudioNormalization(enabled: Boolean)
+    suspend fun setOnboardingCompleted(completed: Boolean)
 }

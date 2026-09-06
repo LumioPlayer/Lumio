@@ -48,6 +48,7 @@ class LumioDataStore @Inject constructor(
         val SUBTITLE_ENCODING = stringPreferencesKey("subtitle_encoding")
         val GESTURE_BRIGHTNESS = booleanPreferencesKey("gesture_brightness")
         val GESTURE_VOLUME = booleanPreferencesKey("gesture_volume")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val GESTURE_SEEK = booleanPreferencesKey("gesture_seek")
         val GESTURE_DOUBLE_TAP_SECONDS = intPreferencesKey("gesture_double_tap_seconds")
         val DECODER_PRIORITY = stringPreferencesKey("advanced_decoder_priority")
@@ -96,7 +97,12 @@ class LumioDataStore @Inject constructor(
                 decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { DecoderPriority.valueOf(it) } ?: DecoderPriority.AUTO,
                 debugOverlayEnabled = prefs[Keys.DEBUG_OVERLAY] ?: false,
             ),
+            isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
     suspend fun setTheme(theme: ThemeConfig) {

@@ -90,4 +90,8 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setAudioNormalization(enabled: Boolean) {
         dataStore.setAudioNormalization(enabled)
     }
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        dataStore.setOnboardingCompleted(completed)
+    }
 }

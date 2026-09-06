@@ -88,4 +88,5 @@ data class UserPreferences(
     val appearance: AppearancePreferences = AppearancePreferences(),
     val privacy: PrivacyPreferences = PrivacyPreferences(),
     val advanced: AdvancedPreferences = AdvancedPreferences(),
+    val isOnboardingCompleted: Boolean = false,
 )
