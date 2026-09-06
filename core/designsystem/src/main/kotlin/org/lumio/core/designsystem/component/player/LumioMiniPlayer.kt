@@ -59,6 +59,7 @@ fun LumioMiniPlayer(
     modifier: Modifier = Modifier,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
+    onQueueClick: (() -> Unit)? = null,
 ) {
     val progress = if (duration > kotlin.time.Duration.ZERO) {
         (position.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
@@ -73,6 +74,7 @@ fun LumioMiniPlayer(
         modifier = modifier,
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
+        onQueueClick = onQueueClick,
     )
 }
 
@@ -90,6 +92,7 @@ fun LumioMiniPlayer(
     modifier: Modifier = Modifier,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
+    onQueueClick: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = mediaItem != null,
@@ -223,12 +226,18 @@ fun LumioMiniPlayer(
                             }
                         } else {
                             IconButton(
-                                onClick = onClick,
+                                onClick = {
+                                    if (onQueueClick != null) {
+                                        onQueueClick()
+                                    } else {
+                                        onClick()
+                                    }
+                                },
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = "Open Queue / Player",
+                                    contentDescription = "Open Queue",
                                     tint = LumioTheme.colors.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp),
                                 )
