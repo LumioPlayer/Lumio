@@ -40,6 +40,7 @@ fun LumioTopBar(
         navigationIconContentColor = LumioTheme.colors.onSurface,
         actionIconContentColor = LumioTheme.colors.onSurfaceVariant,
     ),
+    windowInsets: androidx.compose.foundation.layout.WindowInsets = TopAppBarDefaults.windowInsets,
 ) {
     TopAppBar(
         title = {
@@ -87,6 +88,7 @@ fun LumioTopBar(
         },
         actions = actions,
         colors = colors,
-        modifier = modifier.statusBarsPadding(),
+        windowInsets = windowInsets,
+        modifier = modifier,
     )
 }
