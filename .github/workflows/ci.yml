@@ -55,3 +55,28 @@ jobs:
         with:
           name: test-reports
           path: '**/build/reports/tests/'
+
+  build-apk:
+    name: Build Play Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build Debug APK
+        run: ./gradlew assemblePlayDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumio-play-debug
+          path: app/build/outputs/apk/play/debug/*.apk
