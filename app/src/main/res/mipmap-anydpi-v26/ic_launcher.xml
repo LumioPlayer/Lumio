@@ -4,9 +4,14 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#10131A"
+        android:fillColor="#111317"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Lumio Fox Head & Body -->
     <path
-        android:fillColor="#3D8BFF"
-        android:pathData="M42,32 L74,54 L42,76 Z" />
+        android:fillColor="#FF7A22"
+        android:pathData="M51.44,27.12 L45.04,36.08 C32.24,45.04 28.4,59.12 39.92,74.48 C46.32,82.16 50.16,82.16 52.72,77.04 C39.92,65.52 42.48,50.16 59.12,46.32 L78.32,52.72 C82.16,54 82.16,56.56 77.04,57.84 C68.08,60.4 60.4,55.28 55.28,48.88 L51.44,27.12 Z" />
+    <!-- Lumio Play Triangle -->
+    <path
+        android:fillColor="#FF7A22"
+        android:pathData="M48.88,56.56 L48.88,74.48 L68.08,65.52 Z" />
 </vector>
