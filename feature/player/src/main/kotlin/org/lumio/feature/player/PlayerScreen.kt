@@ -215,6 +215,16 @@ fun PlayerRoute(
                     onDismiss = viewModel::dismissSheet,
                 )
             }
+            ActiveSheet.EQUALIZER -> {
+                org.lumio.feature.player.component.EqualizerSheet(
+                    equalizerState = uiState.equalizerState,
+                    onToggleEnabled = viewModel::setEqualizerEnabled,
+                    onBandLevelChange = viewModel::setEqualizerBandLevel,
+                    onSelectPreset = viewModel::selectEqualizerPreset,
+                    onReset = viewModel::resetEqualizer,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
             ActiveSheet.NONE -> {}
         }
     }

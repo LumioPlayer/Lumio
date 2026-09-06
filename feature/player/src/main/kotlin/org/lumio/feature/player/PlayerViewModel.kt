@@ -35,7 +35,8 @@ class PlayerViewModel @Inject constructor(
     private val playbackEngine: PlaybackEngine,
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
-    private val volumeController: org.lumio.core.platform.audio.VolumeController,
+    private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
+    private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -136,21 +137,48 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            playbackEngine.repeatMode.collect { mode ->
+                _uiState.update {
+                    it.copy(
+                        repeatMode = mode,
+                        isRepeatOneEnabled = (mode == org.lumio.media.playback.api.RepeatMode.ONE),
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.audioSessionId.collect { sessionId ->
+                equalizerController?.attachAudioSession(sessionId)
+            }
+        }
+
+        equalizerController?.let { eq ->
+            viewModelScope.launch {
+                eq.state.collect { eqState ->
+                    _uiState.update { it.copy(equalizerState = eqState) }
+                }
+            }
+        }
+
+        viewModelScope.launch {
             mediaRepository.getFavorites().collect { favs ->
                 val currId = _uiState.value.mediaItem?.id
                 _uiState.update { it.copy(isFavorite = favs.any { f -> f.id == currId }) }
             }
         }
 
-        viewModelScope.launch {
-            volumeController.volumeFraction.collect { vol ->
-                _uiState.update { it.copy(systemVolume = vol) }
+        volumeController?.let { vc ->
+            viewModelScope.launch {
+                vc.volumeFraction.collect { vol ->
+                    _uiState.update { it.copy(systemVolume = vol) }
+                }
             }
-        }
 
-        viewModelScope.launch {
-            volumeController.isMuted.collect { muted ->
-                _uiState.update { it.copy(isMuted = muted) }
+            viewModelScope.launch {
+                vc.isMuted.collect { muted ->
+                    _uiState.update { it.copy(isMuted = muted) }
+                }
             }
         }
 
@@ -357,24 +385,40 @@ class PlayerViewModel @Inject constructor(
     fun onVolumeChanged(percent: Float?) {
         _uiState.update { it.copy(volumePercent = percent) }
         if (percent != null) {
-            volumeController.setVolume(percent)
+            volumeController?.setVolume(percent)
         }
     }
 
     fun setSystemVolume(fraction: Float) {
-        volumeController.setVolume(fraction)
+        volumeController?.setVolume(fraction)
     }
 
     fun toggleMute() {
-        volumeController.toggleMute()
+        volumeController?.toggleMute()
     }
 
     fun stepVolumeUp() {
-        volumeController.stepUp()
+        volumeController?.stepUp()
     }
 
     fun stepVolumeDown() {
-        volumeController.stepDown()
+        volumeController?.stepDown()
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        equalizerController?.setEnabled(enabled)
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+        equalizerController?.setBandLevel(bandIndex, levelMb)
+    }
+
+    fun selectEqualizerPreset(presetIndex: Int) {
+        equalizerController?.selectPreset(presetIndex)
+    }
+
+    fun resetEqualizer() {
+        equalizerController?.resetToFlat()
     }
 
     fun onSeekPreview(position: Duration?) {

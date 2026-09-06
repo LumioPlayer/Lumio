@@ -1,13 +1,15 @@
 package org.lumio.feature.player.component
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -30,12 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
@@ -49,15 +52,17 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,12 +71,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,13 +89,28 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.logo.LumioLogo
+import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerUiState
+import org.lumio.media.playback.api.RepeatMode
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+/**
+ * Lumio Music Player Screen.
+ * Polished, elegant, and native Android music playback experience.
+ *
+ * Features:
+ * - Perfectly balanced layout hierarchy: Volume slider is naturally visible without scrolling
+ * - Slender, elegant 3dp progress and volume sliders with comfortable touch targets
+ * - Real-time system media volume control synchronized with hardware buttons
+ * - Compact, lightweight Up Next preview bar
+ * - Coordinated artwork & track metadata transitions
+ * - Action-oriented top-right menu with working Equalizer
+ * - Centered brand mark
+ */
 @Composable
 fun LumioAudioPlayer(
     uiState: PlayerUiState,
@@ -104,14 +127,18 @@ fun LumioAudioPlayer(
     onToggleMute: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
     val item = uiState.mediaItem
     val queue = uiState.queue
     val currentIndex = uiState.currentIndex
+
     val nextItem: MediaItem? = if (queue.isNotEmpty() && currentIndex + 1 < queue.size) {
         queue[currentIndex + 1]
-    } else if (queue.isNotEmpty() && queue.size > 1) {
+    } else if (queue.isNotEmpty() && queue.size > 1 && uiState.repeatMode == RepeatMode.ALL) {
         queue[0]
     } else null
+
+    var showActionMenu by remember { mutableStateOf(false) }
 
     val favoriteScale by animateFloatAsState(
         targetValue = if (uiState.isFavorite) 1.2f else 1.0f,
@@ -123,7 +150,7 @@ fun LumioAudioPlayer(
     )
 
     val playPauseScale by animateFloatAsState(
-        targetValue = if (uiState.isPlaying) 1.06f else 1.0f,
+        targetValue = if (uiState.isPlaying) 1.05f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -150,11 +177,11 @@ fun LumioAudioPlayer(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 1. Top Bar: Collapse, Brand Logo & Text, Favorite, Overflow
+            // 1. Top Bar: Collapse Button, Centered Bigger Logo, Favorite, Player Actions Menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -167,21 +194,20 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    LumioLogo(size = 24.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Lumio",
-                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                }
+                // Centered prominent Lumio Fox Logo
+                LumioLogo(
+                    size = 34.dp,
+                    primaryColor = LumioTheme.colors.primary,
+                    accentColor = LumioTheme.colors.primary,
+                )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onToggleFavorite) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite()
+                        },
+                    ) {
                         Icon(
                             imageVector = if (uiState.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = if (uiState.isFavorite) "Favorited" else "Favorite",
@@ -192,158 +218,228 @@ fun LumioAudioPlayer(
                         )
                     }
 
-                    IconButton(onClick = { onShowSheet(ActiveSheet.MEDIA_INFO) }) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Track Info",
-                            tint = LumioTheme.colors.onSurface,
-                            modifier = Modifier.size(24.dp),
-                        )
+                    Box {
+                        IconButton(onClick = { showActionMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Player Actions",
+                                tint = LumioTheme.colors.onSurface,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showActionMenu,
+                            onDismissRequest = { showActionMenu = false },
+                            modifier = Modifier.background(LumioTheme.colors.surfaceContainerHigh),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.EQUALIZER)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Audio Tracks", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Audiotrack, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.AUDIO_TRACKS)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Playback Speed", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Speed, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.SPEED)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sleep Timer", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Timer, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.SLEEP_TIMER)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Media Information", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.MEDIA_INFO)
+                                },
+                            )
+                        }
                     }
                 }
             }
 
-            // Scrollable / Flexible Center Body
+            // 2. Central Player Content (Flexible, non-crowded hierarchy)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // 2. Hero Album Art with ambient subtle glow
+                // 2A. Coordinated Album Art Card with Ambient Glow
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp),
+                        .padding(horizontal = 40.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Ambient warm radial blur behind artwork
+                    // Ambient radial glow behind artwork
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.9f)
+                            .sizeIn(maxWidth = 260.dp, maxHeight = 260.dp)
                             .aspectRatio(1f)
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        LumioTheme.colors.primary.copy(alpha = 0.28f),
+                                        LumioTheme.colors.primary.copy(alpha = 0.22f),
                                         Color.Transparent,
                                     ),
                                 ),
                             ),
                     )
 
-                    // Hero Artwork Card
                     Card(
-                        shape = RoundedCornerShape(26.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                         colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .sizeIn(maxWidth = 260.dp, maxHeight = 260.dp)
                             .aspectRatio(1f)
-                            .shadow(elevation = 16.dp, shape = RoundedCornerShape(26.dp), spotColor = LumioTheme.colors.primary.copy(alpha = 0.3f))
-                            .clip(RoundedCornerShape(26.dp)),
+                            .shadow(
+                                elevation = 12.dp,
+                                shape = RoundedCornerShape(24.dp),
+                                spotColor = LumioTheme.colors.primary.copy(alpha = 0.25f),
+                            )
+                            .clip(RoundedCornerShape(24.dp)),
                     ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val artUri = item?.uri?.ifBlank { item.path } ?: ""
-                            if (artUri.isNotBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(artUri)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = item?.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(96.dp),
-                                )
+                        AnimatedContent(
+                            targetState = item?.id,
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                            label = "artworkTransition",
+                        ) { _ ->
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                val artUri = item?.uri?.ifBlank { item.path } ?: ""
+                                if (artUri.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(LocalContext.current)
+                                            .data(artUri)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = item?.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.primary.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(80.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                // 2B. Coordinated Title & Artist Text
+                AnimatedContent(
+                    targetState = item?.id,
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                    label = "textTransition",
+                ) { _ ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = item?.title ?: "No Media Playing",
+                            style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
 
-                // 3. Song Info: Title & Artist
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = item?.title ?: "No Media Playing",
-                        style = LumioTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
+                        Spacer(modifier = Modifier.height(3.dp))
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                        val subtitle = buildString {
+                            item?.artist?.let { append(it) }
+                            if (!item?.artist.isNullOrBlank() && !item?.album.isNullOrBlank()) {
+                                append(" • ")
+                            }
+                            item?.album?.let { append(it) }
+                        }.ifBlank { "Unknown Artist" }
 
-                    val subtitle = buildString {
-                        item?.artist?.let { append(it) }
-                        if (!item?.artist.isNullOrBlank() && !item?.album.isNullOrBlank()) {
-                            append(" • ")
-                        }
-                        item?.album?.let { append(it) }
-                    }.ifBlank { "Unknown Artist" }
-
-                    Text(
-                        text = subtitle,
-                        style = LumioTheme.typography.bodyLarge,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
+                        Text(
+                            text = subtitle,
+                            style = LumioTheme.typography.bodyMedium,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 4. Timeline Slider & Timestamps
+                // 2C. Thin, Elegant Progress Bar & Timestamps
                 var isUserSeeking by remember { mutableStateOf(false) }
                 var seekSliderValue by remember { mutableFloatStateOf(0f) }
                 val durMs = uiState.duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
                 val posMs = uiState.currentPosition.inWholeMilliseconds.toFloat()
+
+                LaunchedEffect(posMs, isUserSeeking) {
+                    if (!isUserSeeking) {
+                        seekSliderValue = posMs
+                    }
+                }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp),
                 ) {
-                    Slider(
+                    LumioThinSlider(
                         value = if (isUserSeeking) seekSliderValue else posMs.coerceIn(0f, durMs),
                         onValueChange = {
                             isUserSeeking = true
                             seekSliderValue = it
                         },
                         onValueChangeFinished = {
-                            isUserSeeking = false
                             onSeekTo(seekSliderValue.toLong().milliseconds)
+                            isUserSeeking = false
                         },
                         valueRange = 0f..durMs,
-                        colors = SliderDefaults.colors(
-                            thumbColor = LumioTheme.colors.primary,
-                            activeTrackColor = LumioTheme.colors.primary,
-                            inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
-                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         val currentDisplay = if (isUserSeeking) seekSliderValue.toLong() else uiState.currentPosition.inWholeMilliseconds
@@ -360,9 +456,7 @@ fun LumioAudioPlayer(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 5. Primary Transport Controls: Shuffle, Prev, Hero Play/Pause, Next, Repeat
+                // 2D. Primary Transport Controls (Shuffle, Prev, Hero Play/Pause, Next, 3-State Repeat)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -370,7 +464,12 @@ fun LumioAudioPlayer(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onToggleShuffle) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleShuffle()
+                        },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Shuffle,
                             contentDescription = "Shuffle",
@@ -380,66 +479,80 @@ fun LumioAudioPlayer(
                     }
 
                     IconButton(
-                        onClick = onPlayPrevious,
-                        modifier = Modifier.size(48.dp),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onPlayPrevious()
+                        },
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
                             contentDescription = "Previous Track",
                             tint = LumioTheme.colors.onSurface,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(34.dp),
                         )
                     }
 
                     // Orange Hero Play/Pause Circular Button
                     Box(
                         modifier = Modifier
-                            .size(70.dp)
+                            .size(64.dp)
                             .scale(playPauseScale)
                             .clip(CircleShape)
                             .background(LumioTheme.colors.primary)
                             .shadow(elevation = 6.dp, shape = CircleShape, spotColor = LumioTheme.colors.primary)
-                            .clickable(onClick = onTogglePlayPause),
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onTogglePlayPause()
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (uiState.isPlaying) "Pause" else "Play",
                             tint = Color.White,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(36.dp),
                         )
                     }
 
                     IconButton(
-                        onClick = onPlayNext,
-                        modifier = Modifier.size(48.dp),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onPlayNext()
+                        },
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "Next Track",
                             tint = LumioTheme.colors.onSurface,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(34.dp),
                         )
                     }
 
-                    IconButton(onClick = onToggleRepeat) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleRepeat()
+                        },
+                    ) {
+                        val repeatIcon = if (uiState.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
+                        val repeatTint = if (uiState.repeatMode != RepeatMode.OFF) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant
                         Icon(
-                            imageVector = if (uiState.isRepeatOneEnabled) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            contentDescription = "Repeat",
-                            tint = if (uiState.isRepeatOneEnabled) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            imageVector = repeatIcon,
+                            contentDescription = "Repeat Mode: ${uiState.repeatMode}",
+                            tint = repeatTint,
                             modifier = Modifier.size(24.dp),
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // 6. Secondary Actions Row (Lyrics, Speed, Timer, Queue)
+                // 2E. Secondary Action Pills (Lyrics, Speed, Timer, Equalizer)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SecondaryActionPill(
@@ -449,7 +562,6 @@ fun LumioAudioPlayer(
                         onClick = { onShowSheet(ActiveSheet.LYRICS) },
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     SecondaryActionPill(
                         icon = Icons.Default.Speed,
                         label = "${uiState.playbackSpeed}x",
@@ -457,7 +569,6 @@ fun LumioAudioPlayer(
                         onClick = { onShowSheet(ActiveSheet.SPEED) },
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     val timerLabel = uiState.sleepTimerRemainingMinutes?.let { if (it == -1) "End" else "${it}m" } ?: "Timer"
                     SecondaryActionPill(
                         icon = Icons.Default.Timer,
@@ -466,32 +577,31 @@ fun LumioAudioPlayer(
                         onClick = { onShowSheet(ActiveSheet.SLEEP_TIMER) },
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     SecondaryActionPill(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
-                        label = "Queue",
-                        isActive = false,
-                        onClick = { onShowSheet(ActiveSheet.QUEUE) },
+                        icon = Icons.Default.Tune,
+                        label = "EQ",
+                        isActive = uiState.equalizerState.isEnabled,
+                        onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
                         modifier = Modifier.weight(1f),
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // 7. REAL SYSTEM MEDIA VOLUME SLIDER (Synchronized with Android hardware volume)
+                // 2F. REAL MEDIA VOLUME SLIDER (Synchronized with Android hardware volume)
                 var isUserDraggingVolume by remember { mutableStateOf(false) }
                 var localVolumeValue by remember { mutableFloatStateOf(uiState.systemVolume) }
-
                 val displayedVolume = if (isUserDraggingVolume) localVolumeValue else uiState.systemVolume
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = 24.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = onToggleMute,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleMute()
+                        },
                         modifier = Modifier.size(36.dp),
                     ) {
                         val volumeIcon = when {
@@ -507,7 +617,7 @@ fun LumioAudioPlayer(
                         )
                     }
 
-                    Slider(
+                    LumioThinSlider(
                         value = displayedVolume.coerceIn(0f, 1f),
                         onValueChange = {
                             isUserDraggingVolume = true
@@ -519,18 +629,16 @@ fun LumioAudioPlayer(
                             onSetVolume(localVolumeValue)
                         },
                         valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = LumioTheme.colors.primary,
-                            activeTrackColor = LumioTheme.colors.primary,
-                            inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
-                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 6.dp),
                     )
 
                     IconButton(
-                        onClick = { onSetVolume(1.0f) },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSetVolume(1.0f)
+                        },
                         modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
@@ -542,84 +650,72 @@ fun LumioAudioPlayer(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // 8. Bottom "Up Next" Sheet Peek Card
+            // 3. Compact, Lightweight Up Next Bar (Height reduced significantly, comfortable touch target)
             Surface(
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 color = LumioTheme.colors.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onShowSheet(ActiveSheet.QUEUE) },
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    // Drag handle bar
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.4f)),
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f),
+                        // Refined 36dp Thumbnail
+                        Card(
+                            shape = RoundedCornerShape(8.dp),
+                            colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
+                            modifier = Modifier.size(36.dp),
                         ) {
-                            // Thumbnail
-                            Card(
-                                shape = RoundedCornerShape(10.dp),
-                                colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    val nextUri = nextItem?.uri?.ifBlank { nextItem.path } ?: ""
-                                    if (nextUri.isNotBlank()) {
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(LocalContext.current)
-                                                .data(nextUri)
-                                                .crossfade(true)
-                                                .build(),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Audiotrack,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                val nextUri = nextItem?.uri?.ifBlank { nextItem.path } ?: ""
+                                if (nextUri.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(LocalContext.current)
+                                            .data(nextUri)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Audiotrack,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                             }
+                        }
 
-                            Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
 
-                            Column {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val nextTitle = nextItem?.title ?: "Playing Queue (${queue.size} tracks)"
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "Up Next",
+                                    text = "UP NEXT • ",
                                     style = LumioTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
                                     ),
-                                    color = LumioTheme.colors.onSurfaceVariant,
+                                    color = LumioTheme.colors.primary,
                                 )
-                                val nextTitle = nextItem?.title ?: "Queue (${queue.size} tracks)"
                                 Text(
                                     text = nextTitle,
                                     style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -627,34 +723,37 @@ fun LumioAudioPlayer(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val nextArtist = nextItem?.artist ?: (if (nextItem != null) "Various Artists" else "")
-                                if (nextArtist.isNotBlank()) {
-                                    Text(
-                                        text = nextArtist,
-                                        style = LumioTheme.typography.labelSmall,
-                                        color = LumioTheme.colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            }
+                            val nextArtist = nextItem?.artist ?: (if (nextItem != null) "Various Artists" else "")
+                            if (nextArtist.isNotBlank()) {
+                                Text(
+                                    text = nextArtist,
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
+                    }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                contentDescription = "Open Queue",
-                                tint = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = "Open Queue",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(12.dp),
+                        )
                     }
                 }
             }
@@ -671,14 +770,14 @@ private fun SecondaryActionPill(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (isActive) LumioTheme.colors.primaryContainer else LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.75f),
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -686,9 +785,9 @@ private fun SecondaryActionPill(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (isActive) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),

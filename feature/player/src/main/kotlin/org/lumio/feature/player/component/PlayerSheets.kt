@@ -1,5 +1,12 @@
 package org.lumio.feature.player.component
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,13 +21,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
@@ -677,12 +692,49 @@ private fun MonoInfoRow(label: String, value: String) {
 }
 
 @Composable
+fun MiniPlayingEqualizer(modifier: Modifier = Modifier) {
+    val infiniteTransition = rememberInfiniteTransition(label = "miniEq")
+    val b1 by infiniteTransition.animateFloat(
+        initialValue = 4f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(tween(380, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b1",
+    )
+    val b2 by infiniteTransition.animateFloat(
+        initialValue = 14f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(tween(460, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b2",
+    )
+    val b3 by infiniteTransition.animateFloat(
+        initialValue = 6f,
+        targetValue = 15f,
+        animationSpec = infiniteRepeatable(tween(320, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b3",
+    )
+    Row(
+        modifier = modifier.size(width = 16.dp, height = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Box(modifier = Modifier.width(3.dp).height(b1.dp).clip(RoundedCornerShape(1.dp)).background(LumioTheme.colors.primary))
+        Box(modifier = Modifier.width(3.dp).height(b2.dp).clip(RoundedCornerShape(1.dp)).background(LumioTheme.colors.primary))
+        Box(modifier = Modifier.width(3.dp).height(b3.dp).clip(RoundedCornerShape(1.dp)).background(LumioTheme.colors.primary))
+    }
+}
+
+@Composable
 fun QueueSheet(
     queue: List<MediaItem>,
     currentIndex: Int,
     onTrackSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val initialScrollIndex = remember(currentIndex, queue.size) {
+        (currentIndex - 2).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -694,11 +746,13 @@ fun QueueSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Playing Queue",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Playing Queue",
+                        style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                }
                 Text(
                     text = "${queue.size} tracks",
                     style = LumioTheme.typography.labelSmall,
@@ -723,18 +777,27 @@ fun QueueSheet(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space4),
                 ) {
                     itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { index, item ->
                         val isPlaying = index == currentIndex
+                        val isPlayed = index < currentIndex
+                        val rowAlpha = if (isPlayed) 0.55f else 1.0f
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isPlaying) LumioTheme.colors.primaryContainer.copy(alpha = 0.4f)
+                                    if (isPlaying) LumioTheme.colors.primaryContainer.copy(alpha = 0.35f)
                                     else Color.Transparent,
+                                )
+                                .then(
+                                    if (isPlaying) Modifier.background(
+                                        color = Color.Transparent,
+                                    ) else Modifier
                                 )
                                 .clickable {
                                     onTrackSelect(index)
@@ -746,26 +809,48 @@ fun QueueSheet(
                             Text(
                                 text = "${index + 1}",
                                 style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha),
                                 modifier = Modifier.width(28.dp),
                             )
 
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = LumioTheme.typography.bodyLarge.copy(
-                                        fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Normal,
-                                    ),
-                                    color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = item.title,
+                                        style = LumioTheme.typography.bodyLarge.copy(
+                                            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                        color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurface.copy(alpha = rowAlpha),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isPlaying) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = LumioTheme.colors.primary,
+                                        ) {
+                                            Text(
+                                                text = "PLAYING",
+                                                style = LumioTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.5.sp,
+                                                ),
+                                                color = Color.Black,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
                                 val sub = item.artist ?: item.album
                                 if (!sub.isNullOrBlank()) {
                                     Text(
                                         text = sub,
                                         style = LumioTheme.typography.bodySmall,
-                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -773,15 +858,214 @@ fun QueueSheet(
                             }
 
                             if (isPlaying) {
-                                Icon(
-                                    imageVector = Icons.Default.Audiotrack,
-                                    contentDescription = "Playing",
-                                    tint = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(18.dp),
+                                MiniPlayingEqualizer(modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+        }
+    }
+}
+
+@Composable
+fun EqualizerSheet(
+    equalizerState: org.lumio.core.platform.audio.EqualizerState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onBandLevelChange: (Int, Int) -> Unit,
+    onSelectPreset: (Int) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LumioBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+        ) {
+            // Header: Title + Real-time Power Toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Audio Equalizer",
+                            style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Text(
+                            text = if (equalizerState.isEnabled) "Real-time processing active" else "Processing bypassed",
+                            style = LumioTheme.typography.labelSmall,
+                            color = if (equalizerState.isEnabled) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Switch(
+                    checked = equalizerState.isEnabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = LumioTheme.colors.primary,
+                        uncheckedThumbColor = LumioTheme.colors.onSurfaceVariant,
+                        uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                    ),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+
+            if (!equalizerState.isAvailable) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                ) {
+                    Text(
+                        text = "Equalizer is active during media playback. Start playing audio to adjust frequency bands.",
+                        style = LumioTheme.typography.bodyMedium,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
+            } else {
+                // Presets Carousel
+                if (equalizerState.presets.isNotEmpty()) {
+                    Text(
+                        text = "PRESETS",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                        ),
+                        color = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        item {
+                            val isCustom = equalizerState.currentPresetIndex == -1
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isCustom) LumioTheme.colors.primaryContainer else LumioTheme.colors.surfaceContainerHigh,
+                                border = if (isCustom) BorderStroke(1.dp, LumioTheme.colors.primary) else null,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { /* Already custom */ },
+                            ) {
+                                Text(
+                                    text = "Custom",
+                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isCustom) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+
+                        itemsIndexed(equalizerState.presets) { index, presetName ->
+                            val isSelected = equalizerState.currentPresetIndex == index
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) LumioTheme.colors.primaryContainer else LumioTheme.colors.surfaceContainerHigh,
+                                border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary) else null,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onSelectPreset(index) },
+                            ) {
+                                Text(
+                                    text = presetName,
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    ),
+                                    color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 )
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+                }
+
+                // Frequency Bands Slider List (Mobile friendly, ergonomic, non-conflicting touch targets)
+                Text(
+                    text = "FREQUENCY BANDS",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                    ),
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(equalizerState.bands, key = { it.index }) { band ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = band.formattedFreq,
+                                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = LumioTheme.colors.onSurface,
+                                modifier = Modifier.width(64.dp),
+                            )
+
+                            LumioThinSlider(
+                                value = band.levelMb.toFloat(),
+                                onValueChange = { newVal ->
+                                    onBandLevelChange(band.index, newVal.toInt())
+                                },
+                                valueRange = band.minMb.toFloat()..band.maxMb.toFloat(),
+                                enabled = equalizerState.isEnabled,
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            Text(
+                                text = band.formattedGain,
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.End,
+                                ),
+                                color = if (band.levelMb != 0 && equalizerState.isEnabled) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.width(52.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                // Reset Action
+                Button(
+                    onClick = onReset,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                        contentColor = LumioTheme.colors.primary,
+                    ),
+                ) {
+                    Text(text = "Reset to Flat (0 dB)")
                 }
             }
 

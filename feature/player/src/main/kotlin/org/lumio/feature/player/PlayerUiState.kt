@@ -25,6 +25,7 @@ enum class ActiveSheet {
     MEDIA_INFO,
     QUEUE,
     LYRICS,
+    EQUALIZER,
 }
 
 data class PlayerUiState(
@@ -53,9 +54,11 @@ data class PlayerUiState(
     val currentIndex: Int = 0,
     val isShuffleEnabled: Boolean = false,
     val isRepeatOneEnabled: Boolean = false,
+    val repeatMode: org.lumio.media.playback.api.RepeatMode = org.lumio.media.playback.api.RepeatMode.OFF,
     val isFavorite: Boolean = false,
     val systemVolume: Float = 0.5f,
     val isMuted: Boolean = false,
+    val equalizerState: org.lumio.core.platform.audio.EqualizerState = org.lumio.core.platform.audio.EqualizerState(),
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true

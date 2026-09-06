@@ -86,6 +86,7 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setWatchHistoryEnabled(enabled: Boolean) {}
     override suspend fun setDefaultAudioDelayMs(delayMs: Long) {}
     override suspend fun setAudioNormalization(enabled: Boolean) {}
+    override suspend fun setOnboardingCompleted(completed: Boolean) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -204,8 +205,22 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(viewModel.uiState.value.isShuffleEnabled).isTrue()
 
+        // First toggle: OFF -> ALL
         viewModel.toggleRepeat()
         runCurrent()
+        assertThat(viewModel.uiState.value.repeatMode).isEqualTo(org.lumio.media.playback.api.RepeatMode.ALL)
+        assertThat(viewModel.uiState.value.isRepeatOneEnabled).isFalse()
+
+        // Second toggle: ALL -> ONE
+        viewModel.toggleRepeat()
+        runCurrent()
+        assertThat(viewModel.uiState.value.repeatMode).isEqualTo(org.lumio.media.playback.api.RepeatMode.ONE)
         assertThat(viewModel.uiState.value.isRepeatOneEnabled).isTrue()
+
+        // Third toggle: ONE -> OFF
+        viewModel.toggleRepeat()
+        runCurrent()
+        assertThat(viewModel.uiState.value.repeatMode).isEqualTo(org.lumio.media.playback.api.RepeatMode.OFF)
+        assertThat(viewModel.uiState.value.isRepeatOneEnabled).isFalse()
     }
 }
