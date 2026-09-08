@@ -102,28 +102,29 @@ fun LumioMiniPlayer(
     ) {
         if (mediaItem == null) return@AnimatedVisibility
 
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.space12, vertical = LumioTheme.spacing.space4),
+                .clickable(onClick = onClick),
+            color = LumioTheme.colors.surfaceContainerHigh,
+            tonalElevation = 6.dp,
         ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(16.dp))
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onClick),
-                color = LumioTheme.colors.surfaceContainerHigh,
-                tonalElevation = 4.dp,
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = LumioTheme.spacing.space12, vertical = LumioTheme.spacing.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // Artwork Thumbnail (Squircle)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.HorizontalDivider(
+                    color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f),
+                    thickness = 0.8.dp,
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val uri = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+
+                    // Differentiated Thumbnail: 48x48 Squircle for Audio, 58x34 16:9 for Video
+                    if (mediaItem.isAudio) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -131,7 +132,6 @@ fun LumioMiniPlayer(
                                 .background(LumioTheme.colors.surfaceContainerHighest),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val uri = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
                             if (uri != null) {
                                 AsyncImage(
                                     model = uri,
@@ -140,121 +140,141 @@ fun LumioMiniPlayer(
                                     modifier = Modifier.matchParentSize(),
                                 )
                             }
-                            // Fallback Icon
                             Icon(
-                                imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.Videocam,
+                                imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
                                 tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
                                 modifier = Modifier.size(24.dp),
                             )
                         }
-
-                        Spacer(modifier = Modifier.width(LumioTheme.spacing.space12))
-
-                        // Metadata Column
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = mediaItem.title,
-                                style = LumioTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = LumioTheme.colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val subtitle: String = when {
-                                !mediaItem.artist.isNullOrBlank() -> mediaItem.artist!!
-                                !mediaItem.album.isNullOrBlank() -> mediaItem.album!!
-                                mediaItem.folderName.isNotBlank() -> mediaItem.folderName
-                                else -> if (mediaItem.isAudio) "Audio Track" else "Video"
-                            }
-                            Text(
-                                text = subtitle,
-                                style = LumioTheme.typography.labelSmall,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        // Play/Pause Action
-                        IconButton(
-                            onClick = onPlayPauseClick,
+                    } else {
+                        Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(LumioTheme.colors.primary),
+                                .width(58.dp)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(LumioTheme.colors.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
                         ) {
+                            if (uri != null) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = mediaItem.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
                             Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp),
+                                imageVector = Icons.Default.Videocam,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(20.dp),
                             )
-                        }
-
-                        // Next Track Action
-                        if (onNextClick != null) {
-                            IconButton(
-                                onClick = onNextClick,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipNext,
-                                    contentDescription = "Next Track",
-                                    tint = LumioTheme.colors.onSurface,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-
-                        // Queue / Expand Action
-                        if (onDismissClick != null) {
-                            IconButton(
-                                onClick = onDismissClick,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close player",
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    if (onQueueClick != null) {
-                                        onQueueClick()
-                                    } else {
-                                        onClick()
-                                    }
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = "Open Queue",
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
                         }
                     }
 
-                    // Bottom Edge Accent Progress Bar
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Title & Artist/Metadata
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = mediaItem.title,
+                            style = LumioTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val subtitle: String = when {
+                            !mediaItem.artist.isNullOrBlank() -> mediaItem.artist!!
+                            !mediaItem.album.isNullOrBlank() -> mediaItem.album!!
+                            mediaItem.formattedResolution != null -> "Video • ${mediaItem.formattedResolution}"
+                            mediaItem.folderName.isNotBlank() -> mediaItem.folderName
+                            else -> if (mediaItem.isAudio) "Audio Track" else "Video"
+                        }
+                        Text(
+                            text = subtitle,
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Play/Pause Action
+                    IconButton(
+                        onClick = onPlayPauseClick,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp),
-                        color = LumioTheme.colors.primary,
-                        trackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f),
-                    )
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(LumioTheme.colors.primary),
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    // Next Track Action (for Audio)
+                    if (mediaItem.isAudio && onNextClick != null) {
+                        IconButton(
+                            onClick = onNextClick,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "Next Track",
+                                tint = LumioTheme.colors.onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+
+                    // Dedicated Dismiss / Close Action
+                    if (onDismissClick != null) {
+                        IconButton(
+                            onClick = onDismissClick,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close player",
+                                tint = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else if (onQueueClick != null) {
+                        IconButton(
+                            onClick = onQueueClick,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = "Open Queue",
+                                tint = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
+
+                // Accent Progress Bar
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp),
+                    color = LumioTheme.colors.primary,
+                    trackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.4f),
+                )
             }
         }
     }
