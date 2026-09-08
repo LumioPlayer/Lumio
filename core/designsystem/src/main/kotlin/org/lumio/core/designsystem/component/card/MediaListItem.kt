@@ -55,10 +55,13 @@ private fun formatBytes(bytes: Long): String {
     }
 }
 
+private val dateFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+}
+
 private fun formatDate(timestamp: Long): String {
     if (timestamp <= 0) return ""
-    val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    return sdf.format(Date(timestamp))
+    return dateFormatThreadLocal.get()?.format(Date(timestamp)) ?: ""
 }
 
 /**
