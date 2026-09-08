@@ -81,7 +81,14 @@ object ArtworkColorExtractor {
                 }
                 val embedded = retriever.embeddedPicture
                 if (embedded != null) {
-                    bitmap = BitmapFactory.decodeByteArray(embedded, 0, embedded.size)
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(embedded, 0, embedded.size, opts)
+                    val sample = calculateInSampleSize(opts, 128, 128)
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    bitmap = BitmapFactory.decodeByteArray(embedded, 0, embedded.size, decodeOpts)
                 }
             } catch (_: Exception) {
                 // Continue to Coil
@@ -205,6 +212,20 @@ object ArtworkColorExtractor {
             darkBaseColor = darkBase,
             isLight = luminance > 0.6,
         )
+    }
+
+    private fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
+        val height = options.outHeight
+        val width = options.outWidth
+        var inSampleSize = 1
+        if (height > reqHeight || width > reqWidth) {
+            val halfHeight = height / 2
+            val halfWidth = width / 2
+            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize.coerceAtLeast(1)
     }
 }
 
