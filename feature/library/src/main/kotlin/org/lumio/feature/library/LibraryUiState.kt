@@ -19,6 +19,9 @@ sealed interface HomeUiState {
         val positions: Map<String, PlaybackPosition> = emptyMap(),
         val isScanning: Boolean = false,
         val searchQuery: String = "",
+        val upNextQueue: List<MediaItem> = emptyList(),
+        val currentPlayingIndex: Int = -1,
+        val isPlaying: Boolean = false,
     ) : HomeUiState
 
     data class Error(val message: String) : HomeUiState
