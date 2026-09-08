@@ -211,3 +211,68 @@ Users can toggle their layout preference across both Library and Folders:
 - **Root Cause**: `PlayerViewModel` was launching `startPeriodicPositionSaver()` unconditionally in `init`, running an endless `while(isActive) { delay(5000); saveCurrentPosition() }` loop. When running unit tests with `runTest(testDispatcher)`, the `TestCoroutineScheduler` attempted to drain all delayed virtual time tasks, causing unit tests to spin indefinitely.
 - **Solution**: Modified `PlayerViewModel` to start periodic position saving only when media is actively playing (`state is PlaybackState.Ready && state.isPlaying`) and cancel immediately when paused, stopped, or destroyed (`stopPeriodicPositionSaver()`).
 
+---
+
+## 11. Third Refinement Pass — Performance, Minimalism & UI Precision
+
+### 11.1 Home Screen Scroll Performance & Memory Overhaul
+- **Bitmap Downsampling & `RGB_565` Decoding**:
+  - **Root Cause**: Embedded ID3/APIC artwork was previously decoded using `BitmapFactory.decodeByteArray` at full camera/album resolution (frequently 2000x2000 or 3000x3000 ARGB_8888, allocating 16MB to 36MB per image). During fast scrolling on the Home screen, dozens of allocations triggered severe garbage collector pauses and dropped frames.
+  - **Solution**: Implemented `calculateInSampleSize()` in [`FrameExtractor.kt`](file:///home/nanasi/Desktop/Player/Lumio/data/thumbnail/src/main/kotlin/org/lumio/data/thumbnail/FrameExtractor.kt) and [`ArtworkColorExtractor.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/player/src/main/kotlin/org/lumio/feature/player/util/ArtworkColorExtractor.kt). Bitmaps are decoded using `BitmapFactory.Options.inJustDecodeBounds` targeting thumbnail dimensions (480x270 for video frames, 128x128 for audio artwork) and decoded with 16-bit `Bitmap.Config.RGB_565`. Memory footprint per thumbnail dropped by >90%.
+- **Compose Item Recycling (`contentType`)**:
+  - Added explicit `contentType` parameters across [`MediaRail.kt`](file:///home/nanasi/Desktop/Player/Lumio/core/designsystem/src/main/kotlin/org/lumio/core/designsystem/component/rail/MediaRail.kt), [`HomeScreen.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/HomeScreen.kt), [`LibraryScreen.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/LibraryScreen.kt), and [`FoldersScreen.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/FoldersScreen.kt) for all `LazyColumn`, `LazyRow`, and `LazyVerticalGrid` elements. This enables Compose to recycle item compositions rather than discarding and recreating them on rapid fling.
+- **Text Clipping Elimination**:
+  - Removed extraneous outer `.clip(RoundedCornerShape(12.dp))` from [`MediaCard.kt`](file:///home/nanasi/Desktop/Player/Lumio/core/designsystem/src/main/kotlin/org/lumio/core/designsystem/component/card/MediaCard.kt) and [`FolderCard.kt`](file:///home/nanasi/Desktop/Player/Lumio/core/designsystem/src/main/kotlin/org/lumio/core/designsystem/component/card/FolderCard.kt). Since the internal artwork container already clips to rounded corners, removing the outer clip prevents text truncation and badge clipping at rounded boundaries.
+- **HomeViewModel Reactive Flow Partitioning**:
+  - In [`HomeViewModel.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/HomeViewModel.kt), audio and video tracks are pre-partitioned once when `mediaFlow` emits, rather than re-filtering the entire collection on every playback position update or search query change. Removed redundant `.combine(searchQuery)`.
+
+### 11.2 Calm, Intentional Onboarding Redesign
+- **Removed Fluff & Flashiness**: Eliminated rainbow cards, glowing floating orbs, decorative clutter, and marketing hype.
+- **Minimal 3-Step Pager**:
+  1. *Welcome*: Clear, calm typography introducing Lumio as a fast, private local media player.
+  2. *Theme Selection*: Real-time interactive theme picker with instant preview across **Pure OLED Black**, **Studio Dark**, **Clean Light**, and **System Default**.
+  3. *Media Access*: Honest explanation of why storage access is required, with live permission status checking.
+- **Direct "Skip" Shortcut**: Prominently placed "Skip" button allowing users to jump straight into the application, automatically defaulting to Pure OLED Black.
+- **OnboardingViewModel**: Created [`OnboardingViewModel.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/OnboardingViewModel.kt) to manage theme selection and onboarding completion cleanly through `UserDataRepository`.
+
+### 11.3 Pure OLED Black as True Default
+- **DataStore Default**: Updated `AppearancePreferences.theme` default in [`UserPreferences.kt`](file:///home/nanasi/Desktop/Player/Lumio/data/datastore/src/main/kotlin/org/lumio/data/datastore/model/UserPreferences.kt) and fallback in [`LumioDataStore.kt`](file:///home/nanasi/Desktop/Player/Lumio/data/datastore/src/main/kotlin/org/lumio/data/datastore/LumioDataStore.kt) to `ThemeConfig.BLACK`.
+- **Theme Provider Default**: Changed default parameter of `LumioTheme` in [`Theme.kt`](file:///home/nanasi/Desktop/Player/Lumio/core/designsystem/src/main/kotlin/org/lumio/core/designsystem/theme/Theme.kt) to `ThemeMode.Black`.
+- **Contrast & Token Refinement**: Refined `BlackColorScheme` and `LumioBlackColorPalette` in [`Color.kt`](file:///home/nanasi/Desktop/Player/Lumio/core/designsystem/src/main/kotlin/org/lumio/core/designsystem/theme/Color.kt) with deep `#000000` backgrounds and surfaces, `#1C1C1C` surfaceContainer, `#A0A6B2` secondary text, and `#3E434D` outline.
+
+### 11.4 Home Screen Media-First Hierarchy & Up Next Refinement
+- **Clear Visual Hierarchy**:
+  1. Hero Media Card (instant resume with progress bar)
+  2. Up Next Queue (active playlist with current playback equalizer indicator)
+  3. Continue Watching Rail
+  4. Music & Audio Rail
+  5. Recently Added / Videos Rail
+- **Decluttering**:
+  - Removed duplicate Settings icon from Home top bar (Settings is permanently accessible in the bottom navigation).
+  - Removed cluttered 4-card `QuickCategoryRow`.
+  - Removed redundant "Folders" rail from the Home screen.
+- **Up Next Queue Section**:
+  - Standardized compact 56dp row height.
+  - 38x38dp squircle artwork with fallback audio icon.
+  - Active playing track indicator with animated 3-bar equalizer badge.
+  - Single-tap track switching via `HomeViewModel.playQueueIndex()`.
+
+### 11.5 Music Player Slender Vertical Volume Control
+- **Proven Video Player Gesture Physics**: Adopted the reliable video gesture delta principle (`detectDragGestures` with vertical delta `-dragAmount.y / 240f`, UP increases, DOWN decreases, clamped to `[0f, 1f]`).
+- **Minimalist Volume Bar**: Replaced chunky slider with a sleek `VerticalVolumeProgressBar` in [`LumioAudioPlayer.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/player/src/main/kotlin/org/lumio/feature/player/component/LumioAudioPlayer.kt) (18dp width capsule, 4dp slender vertical track with accent fill, 1.5-second auto-hide).
+
+### 11.6 Micro-Animations & Crossfades
+- **Bottom Navigation Active State Transition**: Added smooth indicator pill width expansion (`animateDpAsState` from 36dp to 52dp) and icon scale animation (`animateFloatAsState` from 1.0f to 1.06f) in [`LumioBottomNavigation.kt`](file:///home/nanasi/Desktop/Player/Lumio/core/designsystem/src/main/kotlin/org/lumio/core/designsystem/component/navigation/LumioBottomNavigation.kt), while keeping row height and label baseline completely rock-solid.
+- **Seamless Media Crossfade**: Audio player album art and track metadata crossfade smoothly when skipping tracks using `AnimatedContent`.
+- **Mini-Player to Full Player Expansion**: Fluid slide and fade transitions between mini-player dock and full-screen player.
+
+### 11.7 Terminology Refactoring ("Folders" -> "Files")
+- Renamed all user-facing terminology across the application from "Folders" to **"Files"**:
+  - Bottom navigation tab label and content description
+  - Screen title in [`FoldersScreen.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/FoldersScreen.kt) ("Files")
+  - Sort dialog title ("Sort Files By")
+  - Empty state text ("No files found")
+  - Library category chip filters in [`LibraryScreen.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/library/src/main/kotlin/org/lumio/feature/library/LibraryScreen.kt) ("Files")
+  - String resource in [`strings.xml`](file:///home/nanasi/Desktop/Player/Lumio/app/src/main/res/values/strings.xml) (`section_folders` -> `Files`)
+
+
