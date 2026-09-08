@@ -140,6 +140,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setViewMode(viewMode: String) {
+        viewModelScope.launch {
+            userDataRepository.setViewMode(viewMode)
+        }
+    }
+
     fun setWatchHistoryEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userDataRepository.setWatchHistoryEnabled(enabled)
