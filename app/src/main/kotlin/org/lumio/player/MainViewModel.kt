@@ -51,6 +51,10 @@ class MainViewModel @Inject constructor(
         playbackEngine.playQueueIndex(index)
     }
 
+    fun dismissMedia() {
+        playbackEngine.stop()
+    }
+
     fun completeOnboarding() {
         viewModelScope.launch {
             userDataRepository.setOnboardingCompleted(true)
