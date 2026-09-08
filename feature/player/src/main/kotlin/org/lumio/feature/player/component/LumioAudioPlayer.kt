@@ -1,7 +1,6 @@
 package org.lumio.feature.player.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -437,54 +436,53 @@ fun LumioAudioPlayer(
                             .align(Alignment.CenterEnd)
                             .padding(end = 4.dp),
                     ) {
-                        AnimatedVisibility(
-                            visible = isVolumeVisible,
-                            enter = fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 2 },
-                            exit = fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it / 2 },
-                        ) {
-                            VerticalVolumeSlider(
-                                volume = uiState.systemVolume,
-                                isMuted = uiState.isMuted,
-                                onVolumeChange = {
-                                    volumeTouchKey = System.currentTimeMillis()
-                                    onSetVolume(it)
-                                },
-                                onToggleMute = {
-                                    volumeTouchKey = System.currentTimeMillis()
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onToggleMute()
-                                },
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = !isVolumeVisible,
-                            enter = fadeIn(tween(150)),
-                            exit = fadeOut(tween(150)),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        isVolumeVisible = true
+                        AnimatedContent(
+                            targetState = isVolumeVisible,
+                            transitionSpec = {
+                                (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 2 }) togetherWith
+                                    (fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it / 2 })
+                            },
+                            label = "VolumeControlsTransition",
+                        ) { visible ->
+                            if (visible) {
+                                VerticalVolumeSlider(
+                                    volume = uiState.systemVolume,
+                                    isMuted = uiState.isMuted,
+                                    onVolumeChange = {
                                         volumeTouchKey = System.currentTimeMillis()
+                                        onSetVolume(it)
                                     },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    val volumeIcon = when {
-                                        uiState.isMuted || uiState.systemVolume <= 0.001f -> Icons.AutoMirrored.Filled.VolumeOff
-                                        uiState.systemVolume < 0.5f -> Icons.AutoMirrored.Filled.VolumeDown
-                                        else -> Icons.AutoMirrored.Filled.VolumeUp
+                                    onToggleMute = {
+                                        volumeTouchKey = System.currentTimeMillis()
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleMute()
+                                    },
+                                )
+                            } else {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            isVolumeVisible = true
+                                            volumeTouchKey = System.currentTimeMillis()
+                                        },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        val volumeIcon = when {
+                                            uiState.isMuted || uiState.systemVolume <= 0.001f -> Icons.AutoMirrored.Filled.VolumeOff
+                                            uiState.systemVolume < 0.5f -> Icons.AutoMirrored.Filled.VolumeDown
+                                            else -> Icons.AutoMirrored.Filled.VolumeUp
+                                        }
+                                        Icon(
+                                            imageVector = volumeIcon,
+                                            contentDescription = "Show Volume Control",
+                                            tint = if (uiState.isMuted) LumioTheme.colors.error else LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
-                                    Icon(
-                                        imageVector = volumeIcon,
-                                        contentDescription = "Show Volume Control",
-                                        tint = if (uiState.isMuted) LumioTheme.colors.error else LumioTheme.colors.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                 }
                             }
                         }
