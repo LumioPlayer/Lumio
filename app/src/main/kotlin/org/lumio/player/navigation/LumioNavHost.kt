@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -116,13 +117,14 @@ fun LumioApp(
                             duration = duration,
                             onPlayPauseClick = viewModel::togglePlayPause,
                             onNextClick = viewModel::playNext,
+                            onDismissClick = viewModel::dismissMedia,
                             onQueueClick = { showMiniPlayerQueue = true },
                             onClick = {
                                 currentMedia?.id?.let { id ->
-                                    navController.navigate(Route.Player(id))
+                                    navController.navigate(Route.Player(id, currentMedia?.isAudio))
                                 }
                             },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
@@ -191,7 +193,7 @@ fun LumioApp(
 
             composable<Route.Home> {
                 HomeRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
                     onSearchClick = { navController.navigate(Route.Search()) },
@@ -207,7 +209,7 @@ fun LumioApp(
                 val route = it.toRoute<Route.Library>()
                 LibraryRoute(
                     initialCategory = route.category ?: "All",
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                 )
             }
@@ -217,14 +219,14 @@ fun LumioApp(
                 FolderRoute(
                     folderId = route.folderId,
                     folderTitle = route.title,
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
 
             composable<Route.Folders> {
                 FoldersRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -258,6 +260,7 @@ fun LumioApp(
                 val route = it.toRoute<Route.Player>()
                 PlayerRoute(
                     mediaItemId = route.mediaItemId,
+                    initialIsAudio = route.isAudio,
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -270,13 +273,13 @@ fun LumioApp(
 
             composable<Route.Favorites> {
                 FavoritesRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                 )
             }
 
             composable<Route.History> {
                 HistoryRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                 )
             }
 
@@ -288,7 +291,7 @@ fun LumioApp(
                 val route = it.toRoute<Route.Search>()
                 SearchRoute(
                     initialQuery = route.initialQuery,
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
