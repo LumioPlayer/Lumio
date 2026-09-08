@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,9 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update { it.copy(playbackState = state) }
                 if (state is PlaybackState.Ready && state.isPlaying) {
                     scheduleControlsHide()
+                    startPeriodicPositionSaver()
+                } else {
+                    stopPeriodicPositionSaver()
                 }
             }
         }
@@ -181,8 +185,6 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
-
-        startPeriodicPositionSaver()
     }
 
     fun loadMedia(mediaItemId: String) {
@@ -440,12 +442,17 @@ class PlayerViewModel @Inject constructor(
 
     private fun startPeriodicPositionSaver() {
         periodicSaveJob?.cancel()
-        periodicSaveJob = viewModelScope.launch {
+        periodicSaveJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(POSITION_SAVE_INTERVAL_MS)
                 saveCurrentPosition()
             }
         }
+    }
+
+    private fun stopPeriodicPositionSaver() {
+        periodicSaveJob?.cancel()
+        periodicSaveJob = null
     }
 
     fun toggleDebugOverlay() {
