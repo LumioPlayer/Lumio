@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -412,51 +413,49 @@ fun LumioAudioPlayer(
                         }
                     }
 
-                    // Dedicated Vertical Volume Gesture Zone on right edge (Slide UP increases, DOWN decreases)
+                    // Dedicated Vertical Volume Gesture Zone (Right portion of album art area)
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .width(56.dp)
+                            .width(110.dp)
                             .height(270.dp)
                             .pointerInput(Unit) {
-                                detectVerticalDragGestures(
+                                detectDragGestures(
                                     onDragStart = {
                                         isVolumeVisible = true
                                         volumeTouchKey = System.currentTimeMillis()
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        isVolumeVisible = true
-                                        volumeTouchKey = System.currentTimeMillis()
-                                        val delta = -dragAmount / 240f
-                                        val newVol = (uiState.systemVolume + delta).coerceIn(0f, 1f)
-                                        onSetVolume(newVol)
-                                    },
                                     onDragEnd = {
                                         volumeTouchKey = System.currentTimeMillis()
                                     },
+                                    onDragCancel = {
+                                        volumeTouchKey = System.currentTimeMillis()
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        if (Math.abs(dragAmount.y) > Math.abs(dragAmount.x)) {
+                                            change.consume()
+                                            isVolumeVisible = true
+                                            volumeTouchKey = System.currentTimeMillis()
+                                            // Matches video player gesture principle: vertical drag delta
+                                            val delta = -dragAmount.y / 240f
+                                            val newVol = (uiState.systemVolume + delta).coerceIn(0f, 1f)
+                                            onSetVolume(newVol)
+                                        }
+                                    },
                                 )
-                            },
+                            }
+                            .padding(end = 12.dp),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isVolumeVisible,
-                            enter = fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it },
-                            exit = fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { it },
+                            enter = fadeIn(tween(150)) + slideInHorizontally(tween(150)) { it / 2 },
+                            exit = fadeOut(tween(250)) + slideOutHorizontally(tween(250)) { it / 2 },
                         ) {
-                            VerticalVolumeSlider(
+                            VerticalVolumeProgressBar(
                                 volume = uiState.systemVolume,
                                 isMuted = uiState.isMuted,
-                                onVolumeChange = {
-                                    volumeTouchKey = System.currentTimeMillis()
-                                    onSetVolume(it)
-                                },
-                                onToggleMute = {
-                                    volumeTouchKey = System.currentTimeMillis()
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onToggleMute()
-                                },
                             )
                         }
                     }
@@ -758,38 +757,29 @@ fun LumioAudioPlayer(
 }
 
 @Composable
-private fun VerticalVolumeSlider(
+private fun VerticalVolumeProgressBar(
     volume: Float,
     isMuted: Boolean,
-    onVolumeChange: (Float) -> Unit,
-    onToggleMute: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
     val effectiveVolume = if (isMuted) 0f else volume.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = effectiveVolume,
+        animationSpec = tween(60),
+        label = "volumeProgressAnim",
+    )
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.94f),
-        shadowElevation = 8.dp,
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Black.copy(alpha = 0.60f),
         modifier = modifier
-            .width(44.dp)
-            .height(210.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        val delta = -dragAmount / 180f
-                        onVolumeChange((volume + delta).coerceIn(0f, 1f))
-                    },
-                )
-            },
+            .width(18.dp)
+            .height(160.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 10.dp),
+                .padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -802,62 +792,26 @@ private fun VerticalVolumeSlider(
                 imageVector = volumeIcon,
                 contentDescription = null,
                 tint = if (isMuted) LumioTheme.colors.error else LumioTheme.colors.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(11.dp),
             )
 
-            // Vertical Track & Indicator
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Slender vertical track
             Box(
                 modifier = Modifier
-                    .width(8.dp)
+                    .width(4.dp)
                     .weight(1f)
-                    .padding(vertical = 6.dp)
                     .clip(CircleShape)
-                    .background(LumioTheme.colors.surfaceContainerLow)
-                    .pointerInput(Unit) {
-                        detectTapGestures { offset ->
-                            val height = size.height
-                            if (height > 0) {
-                                val ratio = (1f - (offset.y / height)).coerceIn(0f, 1f)
-                                onVolumeChange(ratio)
-                            }
-                        }
-                    },
+                    .background(Color.White.copy(alpha = 0.22f)),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fillMaxHeight(fraction = effectiveVolume)
+                        .fillMaxHeight(fraction = animatedProgress)
                         .clip(CircleShape)
-                        .background(if (isMuted) LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f) else LumioTheme.colors.primary),
-                )
-            }
-
-            Text(
-                text = if (isMuted) "0%" else "${(effectiveVolume * 100).toInt()}%",
-                style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                color = LumioTheme.colors.onSurfaceVariant,
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Mute / Unmute Button at bottom
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(if (isMuted) LumioTheme.colors.error.copy(alpha = 0.15f) else Color.Transparent)
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleMute()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeDown,
-                    contentDescription = if (isMuted) "Unmute" else "Mute",
-                    tint = if (isMuted) LumioTheme.colors.error else LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                        .background(if (isMuted) LumioTheme.colors.error else LumioTheme.colors.primary),
                 )
             }
         }
