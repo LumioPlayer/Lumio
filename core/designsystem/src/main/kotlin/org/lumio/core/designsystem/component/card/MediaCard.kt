@@ -58,7 +58,6 @@ fun MediaCard(
     Column(
         modifier = modifier
             .width(format.defaultWidth)
-            .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
                 onClick = { onClick(mediaItem) },
                 onLongClick = onLongClick?.let { { it(mediaItem) } },
