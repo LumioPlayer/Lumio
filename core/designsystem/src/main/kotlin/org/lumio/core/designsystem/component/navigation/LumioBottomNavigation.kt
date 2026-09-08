@@ -1,7 +1,10 @@
 package org.lumio.core.designsystem.component.navigation
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,7 +53,7 @@ enum class LumioNavDestination(
 ) {
     HOME("Home", Icons.Default.Home, "Navigate to Home"),
     LIBRARY("Library", Icons.Default.VideoLibrary, "Navigate to Library"),
-    FOLDERS("Folders", Icons.Default.Folder, "Navigate to Folders"),
+    FOLDERS("Files", Icons.Default.Folder, "Navigate to Files"),
     SEARCH("Search", Icons.Default.Search, "Search Media"),
     FAVORITES("Favorites", Icons.Default.Favorite, "Navigate to Favorites"),
     SETTINGS("Settings", Icons.Default.Settings, "Navigate to Settings"),
@@ -104,8 +107,18 @@ fun LumioBottomNavigation(
                     )
                     val indicatorColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary.copy(alpha = 0.16f) else Color.Transparent,
-                        animationSpec = tween(150),
+                        animationSpec = tween(180),
                         label = "bottomNavIndicatorColor",
+                    )
+                    val indicatorWidth by animateDpAsState(
+                        targetValue = if (selected) 52.dp else 36.dp,
+                        animationSpec = tween(180),
+                        label = "bottomNavIndicatorWidth",
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.06f else 1.0f,
+                        animationSpec = tween(180),
+                        label = "bottomNavIconScale",
                     )
 
                     Box(
@@ -127,7 +140,7 @@ fun LumioBottomNavigation(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(56.dp)
+                                    .width(indicatorWidth)
                                     .height(30.dp)
                                     .clip(RoundedCornerShape(15.dp))
                                     .background(indicatorColor),
@@ -137,7 +150,12 @@ fun LumioBottomNavigation(
                                     imageVector = destination.icon,
                                     contentDescription = destination.contentDescription,
                                     tint = iconColor,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
                                 )
                             }
 
