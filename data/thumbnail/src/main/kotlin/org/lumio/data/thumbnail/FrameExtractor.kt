@@ -33,7 +33,7 @@ class FrameExtractor @Inject constructor(
                     android.util.Size(targetWidth, targetHeight),
                     null,
                 )
-                if (bitmap != null) return@withContext bitmap
+                return@withContext bitmap
             } catch (e: Exception) {
                 // Fallback to retriever below
             }
@@ -51,7 +51,16 @@ class FrameExtractor @Inject constructor(
             // Check for embedded album art (Audio tracks, ID3 tags)
             val embeddedPicture = retriever.embeddedPicture
             if (embeddedPicture != null) {
-                val bitmap = android.graphics.BitmapFactory.decodeByteArray(embeddedPicture, 0, embeddedPicture.size)
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                android.graphics.BitmapFactory.decodeByteArray(embeddedPicture, 0, embeddedPicture.size, opts)
+                val sampleSize = calculateInSampleSize(opts, targetWidth, targetHeight)
+                val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(embeddedPicture, 0, embeddedPicture.size, decodeOpts)
                 if (bitmap != null) return@withContext bitmap
             }
 
@@ -84,5 +93,19 @@ class FrameExtractor @Inject constructor(
                 // Ignored
             }
         }
+    }
+
+    private fun calculateInSampleSize(options: android.graphics.BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
+        val height = options.outHeight
+        val width = options.outWidth
+        var inSampleSize = 1
+        if (height > reqHeight || width > reqWidth) {
+            val halfHeight = height / 2
+            val halfWidth = width / 2
+            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize.coerceAtLeast(1)
     }
 }
