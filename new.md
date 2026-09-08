@@ -154,3 +154,60 @@ Users can toggle their layout preference across both Library and Folders:
 - **Edge Cases & Recommendations**:
   - On devices with thousands of media files, consider adding letter-scrubber fast scroll indices in List mode.
   - In future releases, add an optional home screen widget for playback control.
+
+---
+
+## 10. Second-Pass Engineering, UX Polish & Performance Upgrades
+
+### 10.1 Bottom Navigation Bar Geometry & Typography Stabilization
+- **Fixed Indicator Pill**: Standardized active tab pill geometry strictly to `56dp x 30dp` with `RoundedCornerShape(15.dp)`. Icon centered with explicit `size(20.dp)`.
+- **Text Stability**: Specified `11sp` label font size with an explicit `lineHeight = 13.sp`. This completely eliminates vertical baseline shift and text jump during tab selection animations.
+- **Window Insets**: Maintained edge-to-edge window insets (`WindowInsets.navigationBars`) to ensure touch targets remain comfortable on gesture-nav and 3-button devices.
+
+### 10.2 Audio Player Opening Glitch Elimination
+- **Root Cause**: When tapping an audio track from any screen, `Route.Player` only carried the `mediaItemId`. `PlayerScreen` had to wait for asynchronous MediaStore metadata or ExoPlayer container parsing before determining if the media was audio or video. Consequently, Compose briefly rendered the video player surface before switching to the audio player UI.
+- **Solution**:
+  1. Updated `Route.Player` to carry `val isAudio: Boolean? = null`.
+  2. Updated all navigation call sites (Home, Library, Folders, Favorites, History, Search, MiniPlayer) to pass `item.isAudio`.
+  3. In `PlayerScreen`, synchronously resolve `isAudio` using `initialIsAudio` before composing the layout. Added fallback file extension inspection (`.mp3`, `.m4a`, `.flac`, `.aac`, `.wav`, `.ogg`, `.opus`) if metadata is initially absent.
+  4. Renders a neutral dark background surface while the media engine buffers, completely eliminating the video surface flash.
+
+### 10.3 Dynamic Artwork Palette Multi-Tier Extraction
+- **Root Cause**: Coil bitmap extraction was failing on content URIs when the image loader had not pre-cached the thumbnail.
+- **Solution**: Built a multi-tier fallback pipeline in [`ArtworkColorExtractor.kt`](file:///home/nanasi/Desktop/Player/Lumio/feature/player/src/main/kotlin/org/lumio/feature/player/util/ArtworkColorExtractor.kt):
+  1. **Android Q+ MediaStore Thumbnail**: Uses `contentResolver.loadThumbnail(uri, Size(64, 64), null)` off the main thread.
+  2. **ID3 Embedded Picture**: Uses `MediaMetadataRetriever.embeddedPicture` to parse embedded APIC/ID3 tags directly from local files.
+  3. **Coil ImageLoader**: Fallback execution via `context.imageLoader.execute(request)`.
+  4. **LRU Cache & Instant Hook**: Added `paletteCache` with synchronous cache check (`getCached(uri)`) inside `rememberArtworkPalette` so returning to a song instantly applies the cached gradient without delay.
+
+### 10.4 Music Player Vertical Volume Gesture Overhaul
+- **Dedicated Gesture Strip**: Removed `detectVerticalDragGestures` from the album artwork card to completely eliminate conflicts with screen scrolling and system gesture zones.
+- **Volume Strip Geometry**: Created a dedicated 56dp right-side gesture strip (`width(56.dp).height(270.dp)`).
+- **Hidden by Default**: Removed the permanent circular idle volume button cluttering the album artwork. The volume capsule is hidden until actively manipulated.
+- **Natural Directionality**: Dragging **UP** increases volume; dragging **DOWN** decreases volume.
+- **Auto-Hide & Direct Control**: Capsule animates smoothly into view during gestures and auto-hides after 1.5 seconds of inactivity. Includes direct track sliding and a dedicated bottom mute toggle with haptic feedback.
+
+### 10.5 Mini-Player Dock Redesign
+- **Surface Architecture**: Redesigned from a floating bar into a full-width bottom docked control surface sitting directly above the navigation bar with an `0.8dp` hairline top divider.
+- **Media-Specific Layouts**:
+  - **Audio**: 48x48dp squircle thumbnail (`RoundedCornerShape(8.dp)`).
+  - **Video**: 58x34dp 16:9 widescreen thumbnail (`RoundedCornerShape(6.dp)`).
+- **Dismiss Control**: Integrated a dedicated close button (`Icons.Default.Close`) wired to `MainViewModel.dismissMedia()` (`playbackEngine.stop()`), cleanly stopping playback and dismissing the mini-player dock.
+
+### 10.6 Settings Screen Audit & Default Library Layout
+- **Comprehensive Audit**: Verified every settings section (Playback, Gestures, Audio, Appearance, Privacy, Advanced).
+- **Default Library Layout**: Added a working "Default Library Layout" preference with Grid, Detailed List, and Compact List options.
+- **Data Persistence**: Wired through `SettingsViewModel.setViewMode(viewMode)` to `UserDataRepository.setViewMode` and persisted via `UserPreferences` in DataStore.
+
+### 10.7 Scrolling & List Item Performance Optimization
+- **Allocation Elimination**: Profiling revealed that `MediaListItem.formatDate()` created a new `SimpleDateFormat` on every composable recomposition during fast scrolling.
+- **Solution**: Replaced per-invocation instantiation with a `ThreadLocal<SimpleDateFormat>` cache, eliminating heavy date format allocations and garbage collector pauses during fast flings.
+
+### 10.8 Home Screen Up Next Playback Queue
+- **Integrated Queue**: Embedded an "Up Next" section into `HomeScreen` displaying the active playback queue.
+- **Visual Polish**: Includes 40x40dp thumbnails, an animated equalizer badge indicator for the currently playing item, track title, artist subtitle, and single-tap queue item playback via `HomeViewModel.playQueueIndex()`.
+
+### 10.9 Coroutine Scheduler & Infinite Test Loop Fix
+- **Root Cause**: `PlayerViewModel` was launching `startPeriodicPositionSaver()` unconditionally in `init`, running an endless `while(isActive) { delay(5000); saveCurrentPosition() }` loop. When running unit tests with `runTest(testDispatcher)`, the `TestCoroutineScheduler` attempted to drain all delayed virtual time tasks, causing unit tests to spin indefinitely.
+- **Solution**: Modified `PlayerViewModel` to start periodic position saving only when media is actively playing (`state is PlaybackState.Ready && state.isPlaying`) and cancel immediately when paused, stopped, or destroyed (`stopPeriodicPositionSaver()`).
+
