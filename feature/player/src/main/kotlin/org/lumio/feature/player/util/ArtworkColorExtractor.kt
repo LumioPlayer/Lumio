@@ -2,7 +2,14 @@ package org.lumio.feature.player.util
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
 import android.util.LruCache
+import android.util.Size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,11 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class ArtworkPalette(
     val dominantColor: Color,
@@ -35,37 +43,92 @@ object ArtworkColorExtractor {
         isLight = false,
     )
 
+    fun getCached(uri: String?): ArtworkPalette? {
+        if (uri.isNullOrBlank()) return DefaultPalette
+        return paletteCache.get(uri)
+    }
+
     suspend fun extract(context: Context, uri: String?): ArtworkPalette = withContext(Dispatchers.IO) {
         if (uri.isNullOrBlank()) return@withContext DefaultPalette
 
         paletteCache.get(uri)?.let { return@withContext it }
 
-        try {
-            val loader = ImageLoader(context)
-            val request = ImageRequest.Builder(context)
-                .data(uri)
-                .size(64, 64)
-                .allowHardware(false)
-                .build()
+        var bitmap: Bitmap? = null
 
-            val result = loader.execute(request)
-            if (result is SuccessResult) {
-                val drawable = result.drawable
-                val bitmap = if (drawable is android.graphics.drawable.BitmapDrawable) {
-                    drawable.bitmap
+        val parsedUri = try {
+            if (uri.startsWith("/")) Uri.fromFile(File(uri)) else Uri.parse(uri)
+        } catch (_: Exception) {
+            null
+        }
+
+        // 1. Android Q+ MediaStore thumbnail loader (works seamlessly for audio & video URIs)
+        if (parsedUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                bitmap = context.contentResolver.loadThumbnail(parsedUri, Size(128, 128), null)
+            } catch (_: Exception) {
+                // Fallback to retriever below
+            }
+        }
+
+        // 2. MediaMetadataRetriever embedded picture fallback for ID3 tags, FLAC, M4A
+        if (bitmap == null && parsedUri != null) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (parsedUri.scheme == "file" || parsedUri.scheme == null) {
+                    retriever.setDataSource(parsedUri.path)
                 } else {
-                    val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-                    val canvas = android.graphics.Canvas(bmp)
-                    drawable.setBounds(0, 0, 64, 64)
-                    drawable.draw(canvas)
-                    bmp
+                    retriever.setDataSource(context, parsedUri)
                 }
+                val embedded = retriever.embeddedPicture
+                if (embedded != null) {
+                    bitmap = BitmapFactory.decodeByteArray(embedded, 0, embedded.size)
+                }
+            } catch (_: Exception) {
+                // Continue to Coil
+            } finally {
+                try {
+                    retriever.release()
+                } catch (_: Exception) {
+                    // Ignored
+                }
+            }
+        }
+
+        // 3. Fallback to application Coil imageLoader (handles local images, covers, web URLs)
+        if (bitmap == null) {
+            try {
+                val request = ImageRequest.Builder(context)
+                    .data(uri)
+                    .size(128, 128)
+                    .allowHardware(false)
+                    .build()
+
+                val result = context.imageLoader.execute(request)
+                if (result is SuccessResult) {
+                    val drawable = result.drawable
+                    bitmap = if (drawable is BitmapDrawable) {
+                        drawable.bitmap
+                    } else {
+                        val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bmp)
+                        drawable.setBounds(0, 0, 128, 128)
+                        drawable.draw(canvas)
+                        bmp
+                    }
+                }
+            } catch (_: Exception) {
+                // Fallback gracefully
+            }
+        }
+
+        if (bitmap != null) {
+            try {
                 val palette = extractFromBitmap(bitmap)
                 paletteCache.put(uri, palette)
                 return@withContext palette
+            } catch (_: Exception) {
+                // Fallback to default
             }
-        } catch (e: Exception) {
-            // Fallback gracefully on unreadable images
         }
 
         DefaultPalette
@@ -148,7 +211,9 @@ object ArtworkColorExtractor {
 @Composable
 fun rememberArtworkPalette(artUri: String?): ArtworkPalette {
     val context = LocalContext.current
-    var palette by remember(artUri) { mutableStateOf(ArtworkColorExtractor.DefaultPalette) }
+    var palette by remember(artUri) {
+        mutableStateOf(ArtworkColorExtractor.getCached(artUri) ?: ArtworkColorExtractor.DefaultPalette)
+    }
 
     LaunchedEffect(artUri) {
         palette = ArtworkColorExtractor.extract(context, artUri)
