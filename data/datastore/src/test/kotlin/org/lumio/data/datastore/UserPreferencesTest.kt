@@ -13,7 +13,7 @@ class UserPreferencesTest {
     fun defaultUserPreferences_hasSensibleDefaults() {
         val prefs = UserPreferences()
 
-        assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.DARK)
+        assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.BLACK)
         assertThat(prefs.appearance.dynamicColor).isFalse()
         assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.AUTO)
         assertThat(prefs.gestures.doubleTapSeekSeconds).isEqualTo(10)
