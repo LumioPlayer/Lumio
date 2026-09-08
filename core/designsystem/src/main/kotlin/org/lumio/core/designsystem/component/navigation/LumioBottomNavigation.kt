@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -126,9 +127,9 @@ fun LumioBottomNavigation(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .height(28.dp)
-                                    .padding(horizontal = 12.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .width(56.dp)
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(15.dp))
                                     .background(indicatorColor),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -140,13 +141,14 @@ fun LumioBottomNavigation(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
 
                             Text(
                                 text = destination.title,
                                 style = LumioTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 ),
                                 color = textColor,
                                 maxLines = 1,
