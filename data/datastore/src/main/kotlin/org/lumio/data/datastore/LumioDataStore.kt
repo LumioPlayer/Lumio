@@ -63,7 +63,7 @@ class LumioDataStore @Inject constructor(
     val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         UserPreferences(
             appearance = AppearancePreferences(
-                theme = prefs[Keys.THEME]?.let { ThemeConfig.valueOf(it) } ?: ThemeConfig.DARK,
+                theme = prefs[Keys.THEME]?.let { runCatching { ThemeConfig.valueOf(it) }.getOrNull() } ?: ThemeConfig.BLACK,
                 dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
             ),
             playback = PlaybackPreferences(
