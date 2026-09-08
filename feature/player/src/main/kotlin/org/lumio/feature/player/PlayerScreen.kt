@@ -95,6 +95,7 @@ fun PlayerRoute(
     mediaItemId: String,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    initialIsAudio: Boolean? = null,
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -103,10 +104,26 @@ fun PlayerRoute(
         viewModel.loadMedia(mediaItemId)
     }
 
+    val isAudio = uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
+        val lower = mediaItemId.lowercase()
+        lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
+            lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
+            lower.endsWith(".opus") || lower.contains("/audio/")
+    }
+
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (uiState.mediaItem?.isAudio == true) {
+        if (uiState.mediaItem == null && initialIsAudio == null && !isAudio) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LumioTheme.colors.background),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(color = LumioTheme.colors.primary)
+            }
+        } else if (isAudio) {
             LumioAudioPlayer(
                 uiState = uiState,
                 onBackClick = onBackClick,
