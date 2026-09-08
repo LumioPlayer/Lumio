@@ -33,7 +33,7 @@ sealed interface LibraryUiState {
     data class Success(
         val items: List<MediaItem> = emptyList(),
         val selectedCategory: String = "All",
-        val categories: List<String> = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Folders"),
+        val categories: List<String> = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Files"),
         val folders: List<Folder> = emptyList(),
         val positions: Map<String, PlaybackPosition> = emptyMap(),
     ) : LibraryUiState
