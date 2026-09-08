@@ -96,6 +96,7 @@ fun SettingsRoute(
             onWatchHistoryChange = viewModel::setWatchHistoryEnabled,
             onClearWatchHistory = viewModel::clearWatchHistory,
             onRescanMedia = viewModel::rescanMedia,
+            onViewModeChange = viewModel::setViewMode,
             modifier = Modifier.padding(contentPadding),
         )
     }
@@ -123,6 +124,7 @@ fun SettingsScreen(
     onWatchHistoryChange: (Boolean) -> Unit,
     onClearWatchHistory: () -> Unit,
     onRescanMedia: () -> Unit,
+    onViewModeChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Dialog state holders
@@ -135,6 +137,7 @@ fun SettingsScreen(
     var showSubtitleEncodingDialog by remember { mutableStateOf(false) }
     var showVolumeBoostDialog by remember { mutableStateOf(false) }
     var showDecoderPriorityDialog by remember { mutableStateOf(false) }
+    var showViewModeDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showTelemetryDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -280,6 +283,15 @@ fun SettingsScreen(
                     subtitle = "Save progress and recently watched media locally",
                     checked = prefs.privacy.watchHistoryEnabled,
                     onCheckedChange = onWatchHistoryChange,
+                )
+                SettingsClickableItem(
+                    title = "Default Library Layout",
+                    subtitle = when (prefs.library.viewMode) {
+                        "LIST" -> "Detailed List View (Media Info)"
+                        "COMPACT" -> "Compact List View (High Density)"
+                        else -> "Grid View (Visual Posters)"
+                    },
+                    onClick = { showViewModeDialog = true },
                 )
                 SettingsClickableItem(
                     title = "Clear Watch History",
@@ -499,6 +511,23 @@ fun SettingsScreen(
                 showDecoderPriorityDialog = false
             },
             onDismiss = { showDecoderPriorityDialog = false },
+        )
+    }
+
+    if (showViewModeDialog) {
+        OptionPickerDialog(
+            title = "Choose Library View Mode",
+            options = listOf(
+                "GRID" to "Grid View (Visual Posters)",
+                "LIST" to "Detailed List View (Media Info)",
+                "COMPACT" to "Compact List View (High Density)",
+            ),
+            selectedOption = prefs.library.viewMode,
+            onOptionSelected = {
+                onViewModeChange(it)
+                showViewModeDialog = false
+            },
+            onDismiss = { showViewModeDialog = false },
         )
     }
 
