@@ -139,7 +139,7 @@ fun LibraryScreen(
     var sortOrder by remember { mutableStateOf(LibrarySortOrder.DATE_DESC) }
     var showSortDialog by remember { mutableStateOf(false) }
 
-    val categories = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Folders")
+    val categories = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Files")
 
     val categoryFiltered = remember(items, selectedCategory) {
         when (selectedCategory) {
@@ -270,9 +270,9 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
-        if (selectedCategory == "Folders") {
+        if (selectedCategory == "Files") {
             if (folders.isEmpty()) {
-                EmptyState(title = "No folders found", description = "No media folders were discovered on device.")
+                EmptyState(title = "No files found", description = "No media files were discovered on device.")
             } else {
                 when (viewMode) {
                     "LIST" -> {
@@ -280,7 +280,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = 80.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(folders, key = { it.id }) { folder ->
+                            items(folders, key = { it.id }, contentType = { "folder_item" }) { folder ->
                                 FolderListItem(folder = folder, onClick = onFolderClick)
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -291,7 +291,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = 80.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(folders, key = { it.id }) { folder ->
+                            items(folders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
                                 FolderDetailedListItem(folder = folder, onClick = onFolderClick)
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -304,7 +304,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         ) {
-                            items(folders, key = { it.id }) { folder ->
+                            items(folders, key = { it.id }, contentType = { "folder_card" }) { folder ->
                                 FolderCard(folder = folder, onClick = onFolderClick)
                             }
                         }
@@ -331,7 +331,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = 80.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(filteredItems, key = { it.id }) { item ->
+                            items(filteredItems, key = { it.id }, contentType = { "media_item" }) { item ->
                                 MediaListItem(mediaItem = item, onClick = onMediaClick)
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -342,7 +342,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = 80.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(filteredItems, key = { it.id }) { item ->
+                            items(filteredItems, key = { it.id }, contentType = { "media_detailed_item" }) { item ->
                                 MediaDetailedListItem(mediaItem = item, onClick = onMediaClick)
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -355,7 +355,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         ) {
-                            items(filteredItems, key = { it.id }) { item ->
+                            items(filteredItems, key = { it.id }, contentType = { "media_card" }) { item ->
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = onMediaClick,
