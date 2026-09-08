@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,6 +23,13 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -137,6 +145,7 @@ fun HomeRoute(
         onCategoryClick = onCategoryClick,
         onPlaylistsClick = onPlaylistsClick,
         onFavoritesClick = onFavoritesClick,
+        onQueueItemClick = viewModel::playQueueIndex,
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -158,6 +167,7 @@ fun HomeScreen(
     onCategoryClick: (String) -> Unit = {},
     onPlaylistsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
+    onQueueItemClick: (Int) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -266,7 +276,22 @@ fun HomeScreen(
                             }
                         }
 
-                        // 2. Quick Category Cards
+                        // 2. Up Next Queue (when media queue is actively loaded)
+                        if (uiState.upNextQueue.isNotEmpty()) {
+                            item {
+                                UpNextQueueSection(
+                                    queue = uiState.upNextQueue,
+                                    currentIndex = uiState.currentPlayingIndex,
+                                    isPlaying = uiState.isPlaying,
+                                    onQueueItemClick = { index ->
+                                        onQueueItemClick(index)
+                                        uiState.upNextQueue.getOrNull(index)?.let(onMediaClick)
+                                    },
+                                )
+                            }
+                        }
+
+                        // 3. Quick Category Cards
                         item {
                             QuickCategoryRow(
                                 onCategoryClick = onCategoryClick,
@@ -439,6 +464,129 @@ private fun CategoryCard(
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+private fun UpNextQueueSection(
+    queue: List<MediaItem>,
+    currentIndex: Int,
+    isPlaying: Boolean,
+    onQueueItemClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = LumioTheme.spacing.marginMobile),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Up Next",
+                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+            )
+            Text(
+                text = "${queue.size} item${if (queue.size == 1) "" else "s"}",
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { index, item ->
+                val isCurrent = index == currentIndex
+                Surface(
+                    onClick = { onQueueItemClick(index) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isCurrent) LumioTheme.colors.primary.copy(alpha = 0.12f) else LumioTheme.colors.surfaceContainer,
+                    border = if (isCurrent) androidx.compose.foundation.BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
+                    modifier = Modifier
+                        .width(190.dp)
+                        .height(64.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LumioTheme.colors.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
+                            if (uri != null) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
+                            if (isCurrent && isPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Equalizer,
+                                        contentDescription = "Playing",
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            } else if (uri == null) {
+                                Icon(
+                                    imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.Videocam,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = item.title,
+                                style = LumioTheme.typography.bodySmall.copy(
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (isCurrent) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val subtitle = item.artist ?: item.album ?: if (item.isAudio) "Audio Track" else "Video"
+                            Text(
+                                text = subtitle,
+                                style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
