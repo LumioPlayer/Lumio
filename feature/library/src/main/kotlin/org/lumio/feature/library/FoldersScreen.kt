@@ -373,7 +373,7 @@ fun FoldersScreen(
     if (showSortDialog) {
         AlertDialog(
             onDismissRequest = { showSortDialog = false },
-            title = { Text(text = "Sort Folder By", style = LumioTheme.typography.titleMedium) },
+            title = { Text(text = "Sort Files By", style = LumioTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (order in FolderSortOrder.values()) {
@@ -415,7 +415,7 @@ fun FoldersScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(
-            title = "Folders",
+            title = "Files",
             onBackClick = if (contents.breadcrumbs.size > 1) onNavigateUp else null,
             actions = {
                 // View Mode Toggle Button
@@ -499,8 +499,8 @@ fun FoldersScreen(
 
         if (totalItems == 0) {
             EmptyState(
-                title = "Folder is empty",
-                description = "No subfolders or playable media files found here.",
+                title = "No files found",
+                description = "No playable media files found in this location.",
             )
         } else {
             when (viewMode) {
@@ -510,10 +510,10 @@ fun FoldersScreen(
                         contentPadding = PaddingValues(bottom = 80.dp),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
-                            item {
+                            item(contentType = "section_header") {
                                 SectionHeader(title = "Folders (${contents.subfolders.size})")
                             }
-                            items(contents.subfolders, key = { "f_${it.path}" }) { folder ->
+                            items(contents.subfolders, key = { "f_${it.path}" }, contentType = { "folder_item" }) { folder ->
                                 FolderListItem(
                                     folder = folder,
                                     onClick = { onNavigateTo(it.path) },
@@ -523,10 +523,10 @@ fun FoldersScreen(
                         }
 
                         if (contents.mediaFiles.isNotEmpty()) {
-                            item {
+                            item(contentType = "section_header") {
                                 SectionHeader(title = "Media Files (${contents.mediaFiles.size})")
                             }
-                            items(contents.mediaFiles, key = { "m_${it.path}" }) { item ->
+                            items(contents.mediaFiles, key = { "m_${it.path}" }, contentType = { "media_item" }) { item ->
                                 MediaListItem(
                                     mediaItem = item,
                                     onClick = onMediaClick,
@@ -542,10 +542,10 @@ fun FoldersScreen(
                         contentPadding = PaddingValues(bottom = 80.dp),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
-                            item {
+                            item(contentType = "section_header") {
                                 SectionHeader(title = "Folders (${contents.subfolders.size})")
                             }
-                            items(contents.subfolders, key = { "f_${it.path}" }) { folder ->
+                            items(contents.subfolders, key = { "f_${it.path}" }, contentType = { "folder_detailed_item" }) { folder ->
                                 FolderDetailedListItem(
                                     folder = folder,
                                     onClick = { onNavigateTo(it.path) },
@@ -555,10 +555,10 @@ fun FoldersScreen(
                         }
 
                         if (contents.mediaFiles.isNotEmpty()) {
-                            item {
+                            item(contentType = "section_header") {
                                 SectionHeader(title = "Media Files (${contents.mediaFiles.size})")
                             }
-                            items(contents.mediaFiles, key = { "m_${it.path}" }) { item ->
+                            items(contents.mediaFiles, key = { "m_${it.path}" }, contentType = { "media_detailed_item" }) { item ->
                                 MediaDetailedListItem(
                                     mediaItem = item,
                                     onClick = onMediaClick,
@@ -577,10 +577,10 @@ fun FoldersScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                                 SectionHeader(title = "Folders (${contents.subfolders.size})")
                             }
-                            items(contents.subfolders, key = { "f_${it.path}" }) { folder ->
+                            items(contents.subfolders, key = { "f_${it.path}" }, contentType = { "folder_card" }) { folder ->
                                 FolderCard(
                                     folder = folder,
                                     onClick = { onNavigateTo(it.path) },
@@ -589,10 +589,10 @@ fun FoldersScreen(
                         }
 
                         if (contents.mediaFiles.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                                 SectionHeader(title = "Media Files (${contents.mediaFiles.size})")
                             }
-                            items(contents.mediaFiles, key = { "m_${it.path}" }) { item ->
+                            items(contents.mediaFiles, key = { "m_${it.path}" }, contentType = { "media_card" }) { item ->
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = onMediaClick,
