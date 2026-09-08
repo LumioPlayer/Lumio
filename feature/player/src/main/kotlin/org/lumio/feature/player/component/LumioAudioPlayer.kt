@@ -1,6 +1,7 @@
 package org.lumio.feature.player.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -174,7 +175,7 @@ fun LumioAudioPlayer(
 
     LaunchedEffect(isVolumeVisible, volumeTouchKey) {
         if (isVolumeVisible) {
-            delay(1800)
+            delay(1500)
             isVolumeVisible = false
         }
     }
@@ -381,26 +382,7 @@ fun LumioAudioPlayer(
                                 shape = RoundedCornerShape(24.dp),
                                 spotColor = animatedDominant.copy(alpha = 0.35f),
                             )
-                            .clip(RoundedCornerShape(24.dp))
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onDragStart = {
-                                        isVolumeVisible = true
-                                        volumeTouchKey = System.currentTimeMillis()
-                                    },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        isVolumeVisible = true
-                                        volumeTouchKey = System.currentTimeMillis()
-                                        val delta = -dragAmount / 250f
-                                        val newVol = (uiState.systemVolume + delta).coerceIn(0f, 1f)
-                                        onSetVolume(newVol)
-                                    },
-                                    onDragEnd = {
-                                        volumeTouchKey = System.currentTimeMillis()
-                                    },
-                                )
-                            },
+                            .clip(RoundedCornerShape(24.dp)),
                     ) {
                         AnimatedContent(
                             targetState = item?.id,
@@ -430,61 +412,52 @@ fun LumioAudioPlayer(
                         }
                     }
 
-                    // Sleek Vertical Volume Interaction Overlay / Discreet Activator Pill
+                    // Dedicated Vertical Volume Gesture Zone on right edge (Slide UP increases, DOWN decreases)
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(end = 4.dp),
-                    ) {
-                        AnimatedContent(
-                            targetState = isVolumeVisible,
-                            transitionSpec = {
-                                (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 2 }) togetherWith
-                                    (fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it / 2 })
-                            },
-                            label = "VolumeControlsTransition",
-                        ) { visible ->
-                            if (visible) {
-                                VerticalVolumeSlider(
-                                    volume = uiState.systemVolume,
-                                    isMuted = uiState.isMuted,
-                                    onVolumeChange = {
+                            .width(56.dp)
+                            .height(270.dp)
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        isVolumeVisible = true
                                         volumeTouchKey = System.currentTimeMillis()
-                                        onSetVolume(it)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
-                                    onToggleMute = {
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        isVolumeVisible = true
                                         volumeTouchKey = System.currentTimeMillis()
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onToggleMute()
+                                        val delta = -dragAmount / 240f
+                                        val newVol = (uiState.systemVolume + delta).coerceIn(0f, 1f)
+                                        onSetVolume(newVol)
+                                    },
+                                    onDragEnd = {
+                                        volumeTouchKey = System.currentTimeMillis()
                                     },
                                 )
-                            } else {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            isVolumeVisible = true
-                                            volumeTouchKey = System.currentTimeMillis()
-                                        },
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        val volumeIcon = when {
-                                            uiState.isMuted || uiState.systemVolume <= 0.001f -> Icons.AutoMirrored.Filled.VolumeOff
-                                            uiState.systemVolume < 0.5f -> Icons.AutoMirrored.Filled.VolumeDown
-                                            else -> Icons.AutoMirrored.Filled.VolumeUp
-                                        }
-                                        Icon(
-                                            imageVector = volumeIcon,
-                                            contentDescription = "Show Volume Control",
-                                            tint = if (uiState.isMuted) LumioTheme.colors.error else LumioTheme.colors.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            },
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isVolumeVisible,
+                            enter = fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it },
+                            exit = fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { it },
+                        ) {
+                            VerticalVolumeSlider(
+                                volume = uiState.systemVolume,
+                                isMuted = uiState.isMuted,
+                                onVolumeChange = {
+                                    volumeTouchKey = System.currentTimeMillis()
+                                    onSetVolume(it)
+                                },
+                                onToggleMute = {
+                                    volumeTouchKey = System.currentTimeMillis()
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleMute()
+                                },
+                            )
                         }
                     }
                 }
