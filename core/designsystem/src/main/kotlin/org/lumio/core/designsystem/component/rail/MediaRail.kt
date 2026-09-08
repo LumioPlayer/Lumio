@@ -89,7 +89,7 @@ fun MediaRail(
             contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
         ) {
-            items(items, key = { it.id }) { item ->
+            items(items, key = { it.id }, contentType = { "media_card" }) { item ->
                 MediaCard(
                     mediaItem = item,
                     onClick = onItemClick,
