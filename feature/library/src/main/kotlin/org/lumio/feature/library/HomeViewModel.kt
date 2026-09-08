@@ -19,6 +19,8 @@ import javax.inject.Inject
 private data class MediaData(
     val continueWatching: List<org.lumio.core.model.media.MediaItem>,
     val recentlyAdded: List<org.lumio.core.model.media.MediaItem>,
+    val audioTracks: List<org.lumio.core.model.media.MediaItem>,
+    val videoTracks: List<org.lumio.core.model.media.MediaItem>,
     val folders: List<org.lumio.core.model.media.Folder>,
     val allMedia: List<org.lumio.core.model.media.MediaItem>,
     val positionsMap: Map<String, PlaybackPosition>,
@@ -51,7 +53,17 @@ class HomeViewModel @Inject constructor(
         mediaRepository.getAllMedia(),
         mediaRepository.getAllPlaybackPositions(),
     ) { continueWatching, recentlyAdded, folders, allMedia, positionsMap ->
-        MediaData(continueWatching, recentlyAdded, folders, allMedia, positionsMap)
+        val audio = allMedia.filter { it.isAudio }
+        val video = allMedia.filter { it.isVideo }
+        MediaData(
+            continueWatching = continueWatching,
+            recentlyAdded = recentlyAdded,
+            audioTracks = audio,
+            videoTracks = video,
+            folders = folders,
+            allMedia = allMedia,
+            positionsMap = positionsMap,
+        )
     }
 
     private val playbackFlow = combine(
@@ -65,40 +77,27 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = combine(
         mediaFlow,
         playbackFlow,
-    ) { media, playback ->
+        isScanning,
+    ) { media, playback, scanning ->
         val hero = media.continueWatching.firstOrNull() ?: media.recentlyAdded.firstOrNull() ?: media.allMedia.firstOrNull()
         val heroPosition = hero?.let { media.positionsMap[it.id] }
-        val audio = media.allMedia.filter { it.isAudio }
-        val video = media.allMedia.filter { it.isVideo }
 
         HomeUiState.Success(
             heroItem = hero,
             heroPosition = heroPosition,
             continueWatching = media.continueWatching,
             recentlyAdded = media.recentlyAdded,
-            audioTracks = audio,
-            videoTracks = video,
+            audioTracks = media.audioTracks,
+            videoTracks = media.videoTracks,
             folders = media.folders,
             allVideos = media.allMedia,
             positions = media.positionsMap,
-            isScanning = false,
+            isScanning = scanning,
             searchQuery = "",
             upNextQueue = playback.queue,
             currentPlayingIndex = playback.currIndex,
             isPlaying = playback.isPlaying,
         )
-    }.combine(searchQuery) { state, query ->
-        if (query.isBlank()) {
-            state.copy(searchQuery = "")
-        } else {
-            val filtered = state.allVideos.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist?.contains(query, ignoreCase = true) == true
-            }
-            state.copy(allVideos = filtered, searchQuery = query)
-        }
-    }.combine(isScanning) { state, scanning ->
-        state.copy(isScanning = scanning)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
