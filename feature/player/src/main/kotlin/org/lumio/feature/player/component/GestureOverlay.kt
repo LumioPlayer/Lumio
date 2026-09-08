@@ -58,14 +58,20 @@ fun GestureOverlay(
             }
             .pointerInput(isLocked, anyDragEnabled, volumeGestureEnabled, brightnessGestureEnabled, seekGestureEnabled) {
                 if (!isLocked && anyDragEnabled) {
+                    var accumulatedSeekDeltaMs = 0L
                     detectDragGestures(
-                        onDragStart = { isDragging = true },
+                        onDragStart = {
+                            isDragging = true
+                            accumulatedSeekDeltaMs = 0L
+                        },
                         onDragEnd = {
                             isDragging = false
+                            accumulatedSeekDeltaMs = 0L
                             onDragEnd()
                         },
                         onDragCancel = {
                             isDragging = false
+                            accumulatedSeekDeltaMs = 0L
                             onDragEnd()
                         },
                         onDrag = { change, dragAmount ->
@@ -84,8 +90,8 @@ fun GestureOverlay(
                             } else {
                                 // Horizontal swipe (Seek)
                                 if (seekGestureEnabled) {
-                                    val seekDeltaMs = (dragAmount.x * 100).toLong()
-                                    onSeekDrag(seekDeltaMs)
+                                    accumulatedSeekDeltaMs += (dragAmount.x * 150).toLong()
+                                    onSeekDrag(accumulatedSeekDeltaMs)
                                 }
                             }
                         },

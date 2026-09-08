@@ -1,0 +1,423 @@
+package org.lumio.core.designsystem.component.card
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import org.lumio.core.common.util.TimeFormatter
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.Folder
+import org.lumio.core.model.media.MediaItem
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return ""
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> String.format(Locale.getDefault(), "%.1f GB", gb)
+        mb >= 1.0 -> String.format(Locale.getDefault(), "%.1f MB", mb)
+        kb >= 1.0 -> String.format(Locale.getDefault(), "%.1f KB", kb)
+        else -> "$bytes B"
+    }
+}
+
+private fun formatDate(timestamp: Long): String {
+    if (timestamp <= 0) return ""
+    val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+    return sdf.format(Date(timestamp))
+}
+
+/**
+ * Compact single-row item with small thumbnail, title, subtitle, duration, and trailing action.
+ */
+@Composable
+fun MediaListItem(
+    mediaItem: MediaItem,
+    onClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick(mediaItem) }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Thumbnail Container
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = LumioTheme.colors.surfaceContainerHighest,
+            modifier = Modifier.size(46.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                if (model != null) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = mediaItem.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        // Title & Subtitle
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = mediaItem.title,
+                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            val subtitle = buildString {
+                mediaItem.artist?.let { append(it) }
+                if (mediaItem.durationMs > 0) {
+                    if (isNotEmpty()) append(" • ")
+                    append(TimeFormatter.formatDuration(mediaItem.durationMs))
+                }
+            }.ifBlank {
+                if (mediaItem.isVideo) "Video" else "Audio Track"
+            }
+            Text(
+                text = subtitle,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        if (onMoreClick != null) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Options",
+                    tint = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Detailed expanded row with larger thumbnail, title, artist/album, format badge, file size, date, duration.
+ */
+@Composable
+fun MediaDetailedListItem(
+    mediaItem: MediaItem,
+    onClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick(mediaItem) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Larger Thumbnail
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = LumioTheme.colors.surfaceContainerHighest,
+            modifier = Modifier.size(62.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                if (model != null) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = mediaItem.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+
+                // Format badge (e.g. FLAC, MP3, 1080p, MP4)
+                val formatBadge = when {
+                    !mediaItem.formattedResolution.isNullOrBlank() -> mediaItem.formattedResolution
+                    !mediaItem.container.isNullOrBlank() -> mediaItem.container?.uppercase()
+                    mediaItem.path.contains(".") -> mediaItem.path.substringAfterLast(".").uppercase().take(4)
+                    else -> null
+                }
+                if (formatBadge != null) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(start = 2.dp),
+                    ) {
+                        Text(
+                            text = formatBadge,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = LumioTheme.colors.primary,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            val artistAlbum = buildString {
+                mediaItem.artist?.let { append(it) }
+                if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
+                    append(" • ")
+                }
+                mediaItem.album?.let { append(it) }
+            }.ifBlank {
+                if (mediaItem.isVideo) "Video" else "Audio Track"
+            }
+
+            Text(
+                text = artistAlbum,
+                style = LumioTheme.typography.bodySmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Spacer(modifier = Modifier.height(3.dp))
+
+            // Metadata row: size • date • duration
+            val metaParts = mutableListOf<String>()
+            if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
+            if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
+            if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    text = metaParts.joinToString("  •  "),
+                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = LumioTheme.colors.outline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        if (onMoreClick != null) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Options",
+                    tint = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact single-row folder item.
+ */
+@Composable
+fun FolderListItem(
+    folder: Folder,
+    onClick: (Folder) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick(folder) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = folder.name,
+                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            val subtext = if (folder.itemCount > 0) "${folder.itemCount} items" else "Folder"
+            Text(
+                text = subtext,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+            contentDescription = null,
+            tint = LumioTheme.colors.outline.copy(alpha = 0.6f),
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+/**
+ * Detailed expanded row folder item.
+ */
+@Composable
+fun FolderDetailedListItem(
+    folder: Folder,
+    onClick: (Folder) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick(folder) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.6f),
+            modifier = Modifier.size(54.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = folder.name,
+                style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = folder.path,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            val meta = buildString {
+                if (folder.itemCount > 0) append("${folder.itemCount} items")
+                if (folder.totalSizeBytes > 0) {
+                    if (isNotEmpty()) append("  •  ")
+                    append(formatBytes(folder.totalSizeBytes))
+                }
+            }
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = LumioTheme.colors.outline,
+                )
+            }
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+            contentDescription = null,
+            tint = LumioTheme.colors.outline.copy(alpha = 0.6f),
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}

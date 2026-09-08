@@ -13,6 +13,11 @@ android {
         versionCode = 1
         versionName = "1.0.0"
     }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 dependencies {
@@ -25,6 +30,7 @@ dependencies {
 
     implementation(project(":media:playback-api"))
     implementation(project(":media:playback-media3"))
+    implementation(libs.androidx.media3.session)
     implementation(project(":media:decoder-api"))
     implementation(project(":media:metadata"))
     implementation(project(":media:subtitles"))

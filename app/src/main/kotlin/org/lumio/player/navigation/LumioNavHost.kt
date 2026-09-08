@@ -36,6 +36,7 @@ import org.lumio.feature.diagnostics.DiagnosticsRoute
 import org.lumio.feature.favorites.FavoritesRoute
 import org.lumio.feature.history.HistoryRoute
 import org.lumio.feature.library.FolderRoute
+import org.lumio.feature.library.FoldersRoute
 import org.lumio.feature.library.HomeRoute
 import org.lumio.feature.library.LibraryRoute
 import org.lumio.feature.library.OnboardingScreen
@@ -58,12 +59,19 @@ fun LumioApp(
     val isOnboardingCompleted by viewModel.isOnboardingCompleted.collectAsStateWithLifecycle()
     var showMiniPlayerQueue by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isOnboardingCompleted) {
-        if (isOnboardingCompleted == false && initialMediaUri.isNullOrBlank()) {
-            navController.navigate(Route.Onboarding) {
-                popUpTo(Route.Home) { inclusive = true }
-            }
-        }
+    if (isOnboardingCompleted == null) {
+        androidx.compose.foundation.layout.Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(LumioTheme.colors.background),
+        )
+        return
+    }
+
+    val startDestination: Route = if (isOnboardingCompleted == false && initialMediaUri.isNullOrBlank()) {
+        Route.Onboarding
+    } else {
+        Route.Home
     }
 
     LaunchedEffect(initialMediaUri) {
@@ -84,8 +92,8 @@ fun LumioApp(
 
     val currentDestination = when {
         currentRoute?.contains("Search") == true -> LumioNavDestination.SEARCH
+        currentRoute?.contains("Folders") == true -> LumioNavDestination.FOLDERS
         currentRoute?.contains("Library") == true || currentRoute?.contains("Folder") == true -> LumioNavDestination.LIBRARY
-        currentRoute?.contains("Playlist") == true -> LumioNavDestination.PLAYLISTS
         currentRoute?.contains("Favorites") == true -> LumioNavDestination.FAVORITES
         currentRoute?.contains("Settings") == true -> LumioNavDestination.SETTINGS
         else -> LumioNavDestination.HOME
@@ -130,7 +138,7 @@ fun LumioApp(
                                     launchSingleTop = true
                                     restoreState = true
                                 }
-                                LumioNavDestination.PLAYLISTS -> navController.navigate(Route.Playlist("")) {
+                                LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders) {
                                     popUpTo(Route.Home) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
@@ -159,7 +167,7 @@ fun LumioApp(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Route.Home,
+            startDestination = startDestination,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding()),
@@ -207,6 +215,13 @@ fun LumioApp(
                 FolderRoute(
                     folderId = route.folderId,
                     folderTitle = route.title,
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
+                    onBackClick = { navController.popBackStack() },
+                )
+            }
+
+            composable<Route.Folders> {
+                FoldersRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id)) },
                     onBackClick = { navController.popBackStack() },
                 )

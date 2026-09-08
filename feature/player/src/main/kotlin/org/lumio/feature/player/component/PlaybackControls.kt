@@ -42,11 +42,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -220,10 +222,16 @@ fun PlaybackControls(
                         .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
                 ) {
                     val durationMs = uiState.duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
-                    val currentPosMs = uiState.currentPosition.inWholeMilliseconds.toFloat()
+                    val currentPosMs = uiState.currentPosition.inWholeMilliseconds.toFloat().coerceIn(0f, durationMs)
 
                     var isUserSeeking by remember { mutableStateOf(false) }
                     var seekSliderValue by remember { mutableFloatStateOf(0f) }
+
+                    LaunchedEffect(currentPosMs, isUserSeeking) {
+                        if (!isUserSeeking) {
+                            seekSliderValue = currentPosMs
+                        }
+                    }
 
                     // Timeline Slider & Timestamps
                     Row(
@@ -239,25 +247,22 @@ fun PlaybackControls(
                             color = Color.White,
                         )
 
-                        Slider(
+                        LumioThinSlider(
                             value = if (isUserSeeking) seekSliderValue else currentPosMs,
                             onValueChange = { value ->
                                 isUserSeeking = true
                                 seekSliderValue = value
                             },
                             onValueChangeFinished = {
-                                isUserSeeking = false
                                 onSeekTo(seekSliderValue.toLong().milliseconds)
+                                isUserSeeking = false
                             },
                             valueRange = 0f..durationMs,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = LumioTheme.spacing.space8),
-                            colors = SliderDefaults.colors(
-                                thumbColor = LumioTheme.colors.primary,
-                                activeTrackColor = LumioTheme.colors.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                            ),
+                            activeTrackColor = LumioTheme.colors.primary,
+                            thumbColor = LumioTheme.colors.primary,
                         )
 
                         Text(

@@ -17,6 +17,9 @@ sealed interface Route {
     data class Folder(val folderId: String, val title: String) : Route
 
     @Serializable
+    data object Folders : Route
+
+    @Serializable
     data class Player(val mediaItemId: String) : Route
 
     @Serializable

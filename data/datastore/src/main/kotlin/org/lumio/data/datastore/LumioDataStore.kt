@@ -17,7 +17,7 @@ import org.lumio.data.datastore.model.AdvancedPreferences
 import org.lumio.data.datastore.model.AppearancePreferences
 import org.lumio.data.datastore.model.AudioPreferences
 import org.lumio.data.datastore.model.DecoderPriority
-import org.lumio.data.datastore.model.GesturePreferences
+import org.lumio.data.datastore.model.LibraryPreferences
 import org.lumio.data.datastore.model.PlaybackPreferences
 import org.lumio.data.datastore.model.PrivacyPreferences
 import org.lumio.data.datastore.model.SubtitlePreferences
@@ -56,6 +56,7 @@ class LumioDataStore @Inject constructor(
         val CRASH_REPORTING_OPT_IN = booleanPreferencesKey("privacy_crash_reporting")
         val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
         val WATCH_HISTORY_ENABLED = booleanPreferencesKey("privacy_watch_history")
+        val VIEW_MODE = stringPreferencesKey("library_view_mode")
     }
 
     val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -97,8 +98,15 @@ class LumioDataStore @Inject constructor(
                 decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { DecoderPriority.valueOf(it) } ?: DecoderPriority.AUTO,
                 debugOverlayEnabled = prefs[Keys.DEBUG_OVERLAY] ?: false,
             ),
+            library = LibraryPreferences(
+                viewMode = prefs[Keys.VIEW_MODE] ?: "GRID",
+            ),
             isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
+    }
+
+    suspend fun setViewMode(viewMode: String) {
+        context.dataStore.edit { it[Keys.VIEW_MODE] = viewMode }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

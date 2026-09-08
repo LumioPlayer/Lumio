@@ -1,23 +1,46 @@
 package org.lumio.core.designsystem.component.navigation
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import org.lumio.core.designsystem.theme.LumioTheme
-
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.lumio.core.designsystem.theme.LumioTheme
 
 enum class LumioNavDestination(
     val title: String,
@@ -26,7 +49,7 @@ enum class LumioNavDestination(
 ) {
     HOME("Home", Icons.Default.Home, "Navigate to Home"),
     LIBRARY("Library", Icons.Default.VideoLibrary, "Navigate to Library"),
-    PLAYLISTS("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay, "Navigate to Playlists"),
+    FOLDERS("Folders", Icons.Default.Folder, "Navigate to Folders"),
     SEARCH("Search", Icons.Default.Search, "Search Media"),
     FAVORITES("Favorites", Icons.Default.Favorite, "Navigate to Favorites"),
     SETTINGS("Settings", Icons.Default.Settings, "Navigate to Settings"),
@@ -35,7 +58,7 @@ enum class LumioNavDestination(
 val DefaultBottomNavDestinations = listOf(
     LumioNavDestination.HOME,
     LumioNavDestination.LIBRARY,
-    LumioNavDestination.PLAYLISTS,
+    LumioNavDestination.FOLDERS,
     LumioNavDestination.FAVORITES,
     LumioNavDestination.SETTINGS,
 )
@@ -47,39 +70,91 @@ fun LumioBottomNavigation(
     modifier: Modifier = Modifier,
     destinations: List<LumioNavDestination> = DefaultBottomNavDestinations,
 ) {
-    NavigationBar(
-        modifier = modifier,
-        containerColor = LumioTheme.colors.surfaceContainer,
-        contentColor = LumioTheme.colors.onSurface,
-        tonalElevation = 3.dp,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = LumioTheme.colors.surfaceContainer,
+        tonalElevation = 2.dp,
     ) {
-        destinations.forEach { destination ->
-            val selected = destination == currentDestination
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onNavigateToDestination(destination) },
-                icon = {
-                    Icon(
-                        imageVector = destination.icon,
-                        contentDescription = destination.contentDescription,
-                    )
-                },
-                label = {
-                    Text(
-                        text = destination.title,
-                        style = LumioTheme.typography.labelSmall.copy(
-                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
-                        ),
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = LumioTheme.colors.primary,
-                    selectedTextColor = LumioTheme.colors.primary,
-                    indicatorColor = LumioTheme.colors.primary.copy(alpha = 0.18f),
-                    unselectedIconColor = LumioTheme.colors.onSurfaceVariant,
-                    unselectedTextColor = LumioTheme.colors.onSurfaceVariant,
-                ),
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider(
+                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f),
+                thickness = 0.8.dp,
             )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                destinations.forEach { destination ->
+                    val selected = destination == currentDestination
+                    val iconColor by animateColorAsState(
+                        targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        animationSpec = tween(150),
+                        label = "bottomNavIconColor",
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        animationSpec = tween(150),
+                        label = "bottomNavTextColor",
+                    )
+                    val indicatorColor by animateColorAsState(
+                        targetValue = if (selected) LumioTheme.colors.primary.copy(alpha = 0.16f) else Color.Transparent,
+                        animationSpec = tween(150),
+                        label = "bottomNavIndicatorColor",
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onNavigateToDestination(destination) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .padding(horizontal = 12.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(indicatorColor),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = destination.icon,
+                                    contentDescription = destination.contentDescription,
+                                    tint = iconColor,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            Text(
+                                text = destination.title,
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = textColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

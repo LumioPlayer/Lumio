@@ -94,4 +94,8 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setOnboardingCompleted(completed: Boolean) {
         dataStore.setOnboardingCompleted(completed)
     }
+
+    override suspend fun setViewMode(viewMode: String) {
+        dataStore.setViewMode(viewMode)
+    }
 }

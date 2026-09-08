@@ -37,8 +37,20 @@ import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material3.HorizontalDivider
+import org.lumio.core.designsystem.component.card.MediaListItem
+import org.lumio.core.designsystem.component.card.MediaDetailedListItem
+import org.lumio.core.designsystem.component.card.FolderListItem
+import org.lumio.core.designsystem.component.card.FolderDetailedListItem
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
+import org.lumio.data.repository.UserDataRepository
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -54,6 +66,7 @@ import javax.inject.Inject
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
+    private val userDataRepository: UserDataRepository,
 ) : ViewModel() {
     val items: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia().stateIn(
         scope = viewModelScope,
@@ -65,6 +78,19 @@ class LibraryViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
+    val viewMode: StateFlow<String> = userDataRepository.userPreferences
+        .map { it.libraryPreferences.viewMode }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = "GRID",
+        )
+
+    fun setViewMode(mode: String) {
+        viewModelScope.launch {
+            userDataRepository.setViewMode(mode)
+        }
+    }
 }
 
 @Composable
@@ -77,10 +103,13 @@ fun LibraryRoute(
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
 
     LibraryScreen(
         items = items,
         folders = folders,
+        viewMode = viewMode,
+        onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         initialCategory = initialCategory,
@@ -103,6 +132,8 @@ fun LibraryScreen(
     onFolderClick: (Folder) -> Unit,
     modifier: Modifier = Modifier,
     initialCategory: String = "All",
+    viewMode: String = "GRID",
+    onViewModeChange: (String) -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(initialCategory) }
     var sortOrder by remember { mutableStateOf(LibrarySortOrder.DATE_DESC) }
@@ -177,6 +208,34 @@ fun LibraryScreen(
         LumioTopBar(
             title = "Library",
             actions = {
+                // View Mode Toggle Button
+                IconButton(
+                    onClick = {
+                        val nextMode = when (viewMode) {
+                            "GRID" -> "LIST"
+                            "LIST" -> "DETAILED"
+                            else -> "GRID"
+                        }
+                        onViewModeChange(nextMode)
+                    },
+                ) {
+                    val icon = when (viewMode) {
+                        "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                        "DETAILED" -> Icons.Default.ViewStream
+                        else -> Icons.Default.GridView
+                    }
+                    val description = when (viewMode) {
+                        "LIST" -> "View Mode: List"
+                        "DETAILED" -> "View Mode: Detailed"
+                        else -> "View Mode: Grid"
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = description,
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+
                 IconButton(onClick = { showSortDialog = true }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Sort,
@@ -215,14 +274,40 @@ fun LibraryScreen(
             if (folders.isEmpty()) {
                 EmptyState(title = "No folders found", description = "No media folders were discovered on device.")
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
-                    contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
-                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                ) {
-                    items(folders, key = { it.id }) { folder ->
-                        FolderCard(folder = folder, onClick = onFolderClick)
+                when (viewMode) {
+                    "LIST" -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 80.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                FolderListItem(folder = folder, onClick = onFolderClick)
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    "DETAILED" -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 80.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                FolderDetailedListItem(folder = folder, onClick = onFolderClick)
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(150.dp),
+                            contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                FolderCard(folder = folder, onClick = onFolderClick)
+                            }
+                        }
                     }
                 }
             }
@@ -240,18 +325,44 @@ fun LibraryScreen(
                 }
                 EmptyState(title = emptyTitle, description = emptyDesc)
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(160.dp),
-                    contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
-                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                ) {
-                    items(filteredItems, key = { it.id }) { item ->
-                        MediaCard(
-                            mediaItem = item,
-                            onClick = onMediaClick,
-                            format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
-                        )
+                when (viewMode) {
+                    "LIST" -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 80.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(filteredItems, key = { it.id }) { item ->
+                                MediaListItem(mediaItem = item, onClick = onMediaClick)
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    "DETAILED" -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 80.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(filteredItems, key = { it.id }) { item ->
+                                MediaDetailedListItem(mediaItem = item, onClick = onMediaClick)
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(160.dp),
+                            contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                        ) {
+                            items(filteredItems, key = { it.id }) { item ->
+                                MediaCard(
+                                    mediaItem = item,
+                                    onClick = onMediaClick,
+                                    format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -79,6 +79,11 @@ data class AdvancedPreferences(
 )
 
 @Serializable
+data class LibraryPreferences(
+    val viewMode: String = "GRID",
+)
+
+@Serializable
 data class UserPreferences(
     val playback: PlaybackPreferences = PlaybackPreferences(),
     val video: VideoPreferences = VideoPreferences(),
@@ -88,5 +93,6 @@ data class UserPreferences(
     val appearance: AppearancePreferences = AppearancePreferences(),
     val privacy: PrivacyPreferences = PrivacyPreferences(),
     val advanced: AdvancedPreferences = AdvancedPreferences(),
+    val library: LibraryPreferences = LibraryPreferences(),
     val isOnboardingCompleted: Boolean = false,
 )

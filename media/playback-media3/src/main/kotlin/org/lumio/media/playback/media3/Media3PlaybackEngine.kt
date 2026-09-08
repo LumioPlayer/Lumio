@@ -58,6 +58,9 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val scope = CoroutineScope(mainDispatcher + Job())
     private var positionTickerJob: Job? = null
+    @Volatile
+    private var isSeeking = false
+    private var lastSeekTimestamp = 0L
 
     private val trackSelector = DefaultTrackSelector(context)
 
@@ -106,6 +109,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
             .build()
             .apply {
                 addListener(playerListener)
@@ -215,6 +219,23 @@ class Media3PlaybackEngine @Inject constructor(
             }
         }
 
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            updatePlaybackState()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val posMs = newPosition.positionMs.coerceAtLeast(0L)
+            _position.value = posMs.milliseconds
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                isSeeking = false
+            }
+            updatePlaybackState()
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updatePlaybackState()
             if (isPlaying) {
@@ -238,51 +259,61 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
-    override suspend fun load(uri: String, startPosition: Duration) {
-        scope.launch {
-            _state.value = PlaybackState.Buffering
-            val mediaItem = ExoMediaItem.fromUri(uri)
-            player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
-            player.prepare()
-        }
+    override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
+        _state.value = PlaybackState.Buffering
+        val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
+        val mediaItem = ExoMediaItem.fromUri(effectiveUri)
+        player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
+        player.prepare()
     }
 
     override suspend fun load(
         item: org.lumio.core.model.media.MediaItem,
         queue: List<org.lumio.core.model.media.MediaItem>,
         startPosition: Duration,
-    ) {
-        scope.launch {
-            _currentMedia.value = item
-            _queue.value = queue
-            val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
-            _currentIndex.value = idx
-            _state.value = PlaybackState.Buffering
-
-            val effectiveUri = item.uri.ifBlank { item.path }
-            val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
-                .setTitle(item.title)
-            if (!item.artist.isNullOrBlank()) metadataBuilder.setArtist(item.artist)
-            if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
-            val artUri = item.uri.ifBlank { item.path }
-            if (artUri.isNotBlank()) {
-                try {
-                    metadataBuilder.setArtworkUri(android.net.Uri.parse(artUri))
-                } catch (e: Exception) {}
-            }
-
-            val exoMediaItem = ExoMediaItem.Builder()
-                .setUri(effectiveUri)
-                .setMediaMetadata(metadataBuilder.build())
-                .build()
-
-            player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
-            player.prepare()
+    ) = kotlinx.coroutines.withContext(mainDispatcher) {
+        _currentMedia.value = item
+        _queue.value = queue
+        val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        _currentIndex.value = idx
+        _state.value = PlaybackState.Buffering
+        if (item.durationMs > 0L) {
+            _duration.value = item.durationMs.milliseconds
         }
+
+        val effectiveUri = item.uri.ifBlank { item.path }
+        val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(item.title)
+        if (!item.artist.isNullOrBlank()) metadataBuilder.setArtist(item.artist)
+        if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
+        val artUri = item.uri.ifBlank { item.path }
+        if (artUri.isNotBlank()) {
+            try {
+                metadataBuilder.setArtworkUri(android.net.Uri.parse(artUri))
+            } catch (e: Exception) {}
+        }
+
+        val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
+            "file://$effectiveUri"
+        } else {
+            effectiveUri
+        }
+
+        val exoMediaItem = ExoMediaItem.Builder()
+            .setUri(uriToUse)
+            .setMediaMetadata(metadataBuilder.build())
+            .build()
+
+        player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+        player.prepare()
     }
 
     override fun play() {
         ensurePlaybackServiceStarted()
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0L)
+            player.prepare()
+        }
         player.play()
     }
 
@@ -291,8 +322,15 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun seekTo(position: Duration) {
-        player.seekTo(position.inWholeMilliseconds)
+        isSeeking = true
+        lastSeekTimestamp = System.currentTimeMillis()
         _position.value = position
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(position.inWholeMilliseconds)
+            player.prepare()
+        } else {
+            player.seekTo(position.inWholeMilliseconds)
+        }
     }
 
     override fun playNext() {
@@ -460,8 +498,12 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun updatePlaybackState() {
-        val durationMs = player.duration.coerceAtLeast(0L)
-        _duration.value = durationMs.milliseconds
+        val rawDur = player.duration
+        if (rawDur > 0L && rawDur != C.TIME_UNSET) {
+            _duration.value = rawDur.milliseconds
+        } else if (_duration.value == Duration.ZERO && (_currentMedia.value?.durationMs ?: 0L) > 0L) {
+            _duration.value = (_currentMedia.value?.durationMs ?: 0L).milliseconds
+        }
 
         val newState = when (player.playbackState) {
             Player.STATE_IDLE -> PlaybackState.Idle
@@ -556,7 +598,11 @@ class Media3PlaybackEngine @Inject constructor(
         positionTickerJob?.cancel()
         positionTickerJob = scope.launch {
             while (isActive) {
-                _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
+                val now = System.currentTimeMillis()
+                if (!isSeeking || (now - lastSeekTimestamp > 1200L)) {
+                    isSeeking = false
+                    _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
+                }
                 _bufferedPosition.value = player.bufferedPosition.coerceAtLeast(0L).milliseconds
                 delay(POSITION_TICK_MS)
             }

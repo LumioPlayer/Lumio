@@ -1,3 +1,5 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package org.lumio.feature.player
 
 import android.view.ViewGroup
@@ -100,6 +102,8 @@ fun PlayerRoute(
         viewModel.loadMedia(mediaItemId)
     }
 
+    var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
+
     Box(modifier = modifier.fillMaxSize()) {
         if (uiState.mediaItem?.isAudio == true) {
             LumioAudioPlayer(
@@ -142,8 +146,9 @@ fun PlayerRoute(
                     val current = uiState.volumePercent ?: 0.5f
                     viewModel.onVolumeChanged((current + delta).coerceIn(0f, 1f))
                 },
-                onSeekDrag = { deltaMs ->
-                    val newPos = (uiState.currentPosition.inWholeMilliseconds + deltaMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
+                onSeekDrag = { totalDeltaMs ->
+                    val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
+                    val newPos = (startPos + totalDeltaMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
                     viewModel.onSeekPreview(newPos.milliseconds)
                 },
                 onDragEnd = {
@@ -151,6 +156,7 @@ fun PlayerRoute(
                     viewModel.onBrightnessChanged(null)
                     viewModel.onVolumeChanged(null)
                     viewModel.onSeekPreview(null)
+                    dragStartPosMs = null
                 },
                 onToggleDebugOverlay = viewModel::toggleDebugOverlay,
             )

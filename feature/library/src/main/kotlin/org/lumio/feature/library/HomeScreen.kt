@@ -99,10 +99,27 @@ fun HomeRoute(
         }
     }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val currentPerm = PermissionUtils.hasMediaPermission(context)
+                if (currentPerm != hasPermission) {
+                    hasPermission = currentPerm
+                    if (currentPerm) {
+                        viewModel.rescan()
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     LaunchedEffect(Unit) {
-        if (!PermissionUtils.hasMediaPermission(context)) {
-            permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
-        } else {
+        if (PermissionUtils.hasMediaPermission(context)) {
             hasPermission = true
             viewModel.rescan()
         }
