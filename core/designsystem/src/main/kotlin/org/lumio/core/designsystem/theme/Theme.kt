@@ -51,7 +51,7 @@ private val BlackColorScheme = darkColorScheme(
     onPrimaryContainer = LumioOnPrimaryContainer,
     secondary = LumioSecondary,
     onSecondary = LumioOnSecondary,
-    secondaryContainer = LumioSecondaryContainer,
+    secondaryContainer = Color(0xFF1E1E1E),
     tertiary = LumioTertiary,
     onTertiary = LumioOnTertiary,
     tertiaryContainer = LumioTertiaryContainer,
@@ -59,10 +59,10 @@ private val BlackColorScheme = darkColorScheme(
     onBackground = LumioOnSurface,
     surface = LumioTrueBlack,
     onSurface = LumioOnSurface,
-    surfaceVariant = LumioSurfaceContainerHighest,
-    onSurfaceVariant = LumioOnSurfaceVariant,
-    outline = LumioOutline,
-    outlineVariant = LumioOutlineVariant,
+    surfaceVariant = Color(0xFF1C1C1C),
+    onSurfaceVariant = Color(0xFFA0A6B2),
+    outline = Color(0xFF3E434D),
+    outlineVariant = Color(0xFF22252C),
     error = LumioError,
     onError = LumioOnError,
     errorContainer = LumioErrorContainer,
@@ -96,7 +96,7 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
 
 @Composable
 fun LumioTheme(
-    themeMode: ThemeMode = ThemeMode.Dark,
+    themeMode: ThemeMode = ThemeMode.Black,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
