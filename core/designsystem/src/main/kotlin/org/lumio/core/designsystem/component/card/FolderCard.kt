@@ -36,7 +36,6 @@ fun FolderCard(
     Column(
         modifier = modifier
             .width(160.dp)
-            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick(folder) },
     ) {
         Box(
