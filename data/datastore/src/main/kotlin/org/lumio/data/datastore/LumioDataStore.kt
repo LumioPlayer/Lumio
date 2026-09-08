@@ -17,6 +17,7 @@ import org.lumio.data.datastore.model.AdvancedPreferences
 import org.lumio.data.datastore.model.AppearancePreferences
 import org.lumio.data.datastore.model.AudioPreferences
 import org.lumio.data.datastore.model.DecoderPriority
+import org.lumio.data.datastore.model.GesturePreferences
 import org.lumio.data.datastore.model.LibraryPreferences
 import org.lumio.data.datastore.model.PlaybackPreferences
 import org.lumio.data.datastore.model.PrivacyPreferences
