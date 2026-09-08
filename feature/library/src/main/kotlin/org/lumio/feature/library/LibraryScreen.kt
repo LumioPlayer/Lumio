@@ -79,7 +79,7 @@ class LibraryViewModel @Inject constructor(
         initialValue = emptyList(),
     )
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
-        .map { it.libraryPreferences.viewMode }
+        .map { it.library.viewMode }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),

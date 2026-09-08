@@ -9,6 +9,7 @@ android {
 dependencies {
     implementation(project(":core:platform"))
     implementation(project(":data:repository"))
+    implementation(project(":data:datastore"))
     implementation(project(":media:playback-api"))
 
     testImplementation(libs.junit)

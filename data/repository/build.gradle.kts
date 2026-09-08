@@ -14,7 +14,7 @@ dependencies {
     implementation(project(":core:logging"))
 
     implementation(project(":data:database"))
-    implementation(project(":data:datastore"))
+    api(project(":data:datastore"))
     implementation(project(":data:media-store"))
     implementation(project(":data:thumbnail"))
 

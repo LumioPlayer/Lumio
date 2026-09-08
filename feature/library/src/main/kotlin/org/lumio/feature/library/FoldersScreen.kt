@@ -117,7 +117,7 @@ class FoldersViewModel @Inject constructor(
     private val sortOrderFlow = MutableStateFlow(FolderSortOrder.NAME_ASC)
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
-        .map { it.libraryPreferences.viewMode }
+        .map { it.library.viewMode }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -416,17 +416,7 @@ fun FoldersScreen(
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(
             title = "Folders",
-            navigationIcon = {
-                if (contents.breadcrumbs.size > 1) {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Navigate Up",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
-                }
-            },
+            onBackClick = if (contents.breadcrumbs.size > 1) onNavigateUp else null,
             actions = {
                 // View Mode Toggle Button
                 IconButton(
