@@ -3,23 +3,19 @@ name: Lumio CI
 on:
   push:
     branches: [ main, develop ]
-    tags:
-      - 'v*'
   pull_request:
     branches: [ main, develop ]
-  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: write
-
 jobs:
   build-apk:
     name: Build & Release Play Debug APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -44,46 +40,25 @@ jobs:
           mkdir -p release-assets
           cp app/build/outputs/apk/play/debug/app-play-debug.apk release-assets/Lumio-debug.apk
 
-      - name: Upload Debug APK Artifact
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: lumio-play-debug
           path: release-assets/Lumio-debug.apk
 
-      - name: Publish to GitHub Releases
-        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG_NAME="${{ github.ref_name }}"
-            TITLE="Lumio ${TAG_NAME}"
-            EXTRA_FLAGS="--latest"
-          else
-            TAG_NAME="latest"
-            TITLE="Lumio Latest Build"
-            EXTRA_FLAGS="--prerelease --latest"
-          fi
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Lumio Latest Build"
+          body: |
+            ### Lumio Android Media Player
+            Automated release build from latest commit on `main`.
 
-          echo "Publishing release for tag: $TAG_NAME"
-
-          # Delete existing release and tag if it exists (for rolling 'latest' release)
-          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
-            echo "Deleting existing release and tag for $TAG_NAME..."
-            gh release delete "$TAG_NAME" --yes --cleanup-tag || true
-          fi
-
-          cat << 'EOF' > release_notes.md
-### Lumio Android Media Player
-Automated release build from latest commit.
-
-#### How to install:
-1. Download **Lumio-debug.apk** below.
-2. Open the downloaded APK to install on your Android device.
-EOF
-
-          gh release create "$TAG_NAME" release-assets/Lumio-debug.apk \
-            --title "$TITLE" \
-            --notes-file release_notes.md \
-            --target "${{ github.sha }}" \
-            $EXTRA_FLAGS
+            #### How to install:
+            1. Download **Lumio-debug.apk** below.
+            2. Open the downloaded APK on your Android device to install.
+          prerelease: true
+          make_latest: true
+          files: release-assets/Lumio-debug.apk
