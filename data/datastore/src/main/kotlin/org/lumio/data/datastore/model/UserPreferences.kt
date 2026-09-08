@@ -61,7 +61,7 @@ data class GesturePreferences(
 
 @Serializable
 data class AppearancePreferences(
-    val theme: ThemeConfig = ThemeConfig.DARK,
+    val theme: ThemeConfig = ThemeConfig.BLACK,
     val dynamicColor: Boolean = false,
 )
 
