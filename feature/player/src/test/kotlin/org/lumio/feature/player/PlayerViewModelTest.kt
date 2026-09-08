@@ -87,6 +87,7 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setDefaultAudioDelayMs(delayMs: Long) {}
     override suspend fun setAudioNormalization(enabled: Boolean) {}
     override suspend fun setOnboardingCompleted(completed: Boolean) {}
+    override suspend fun setViewMode(viewMode: String) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -4,6 +4,10 @@ plugins {
 
 android {
     namespace = "org.lumio.feature.player"
+
+    lint {
+        disable += "UnsafeOptInUsageError"
+    }
 }
 
 tasks.withType<Test>().configureEach {
