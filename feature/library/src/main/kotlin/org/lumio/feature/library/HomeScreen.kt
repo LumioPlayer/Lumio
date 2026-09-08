@@ -195,13 +195,6 @@ fun HomeScreen(
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
-                IconButton(onClick = onSettingsClick) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
             },
         )
 
@@ -234,7 +227,7 @@ fun HomeScreen(
                         ) {
                             CircularProgressIndicator(color = LumioTheme.colors.primary)
                             Text(
-                                text = "Scanning device for videos...",
+                                text = "Scanning device for media...",
                                 style = LumioTheme.typography.bodyLarge,
                                 color = LumioTheme.colors.onSurfaceVariant,
                             )
@@ -243,14 +236,14 @@ fun HomeScreen(
                 } else if (!hasPermission && uiState.allVideos.isEmpty()) {
                     EmptyState(
                         title = "Storage Permission Needed",
-                        description = "Lumio requires permission to read videos from your device storage to build your media library.",
+                        description = "Lumio requires permission to read media from your device storage to build your media library.",
                         actionLabel = "Grant Permission",
                         onActionClick = onRequestPermission,
                     )
                 } else if (uiState.allVideos.isEmpty()) {
                     EmptyState(
-                        title = "No videos found",
-                        description = "Lumio automatically scans your device for videos. Tap below to refresh.",
+                        title = "No media found",
+                        description = "Lumio automatically scans your device for media files. Tap below to refresh.",
                         actionLabel = "Scan Device",
                         onActionClick = onRefresh,
                     )
@@ -260,9 +253,9 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space24),
                         contentPadding = PaddingValues(bottom = LumioTheme.spacing.space24),
                     ) {
-                        // 1. Hero Showcase
+                        // 1. Featured Hero Media (Continue Watching / Recent Hero)
                         uiState.heroItem?.let { hero ->
-                            item {
+                            item(key = "hero_${hero.id}", contentType = "hero") {
                                 Box(
                                     modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile),
                                 ) {
@@ -276,9 +269,9 @@ fun HomeScreen(
                             }
                         }
 
-                        // 2. Up Next Queue (when media queue is actively loaded)
+                        // 2. Up Next Queue (Active playback queue)
                         if (uiState.upNextQueue.isNotEmpty()) {
-                            item {
+                            item(key = "up_next_queue", contentType = "up_next") {
                                 UpNextQueueSection(
                                     queue = uiState.upNextQueue,
                                     currentIndex = uiState.currentPlayingIndex,
@@ -291,18 +284,9 @@ fun HomeScreen(
                             }
                         }
 
-                        // 3. Quick Category Cards
-                        item {
-                            QuickCategoryRow(
-                                onCategoryClick = onCategoryClick,
-                                onPlaylistsClick = onPlaylistsClick,
-                                onFavoritesClick = onFavoritesClick,
-                            )
-                        }
-
-                        // 3. Continue Watching Rail
+                        // 3. Continue Watching Rail (In-progress media)
                         if (uiState.continueWatching.isNotEmpty()) {
-                            item {
+                            item(key = "continue_watching_rail", contentType = "rail") {
                                 MediaRail(
                                     title = "Continue Watching",
                                     items = uiState.continueWatching,
@@ -316,7 +300,7 @@ fun HomeScreen(
 
                         // 4. Music & Audio Rail
                         if (uiState.audioTracks.isNotEmpty()) {
-                            item {
+                            item(key = "audio_tracks_rail", contentType = "rail") {
                                 MediaRail(
                                     title = "Music & Audio",
                                     items = uiState.audioTracks,
@@ -328,12 +312,32 @@ fun HomeScreen(
                             }
                         }
 
-                        // 5. Videos Rail
-                        if (uiState.videoTracks.isNotEmpty()) {
-                            item {
+                        // 5. Recently Added Rail
+                        if (uiState.recentlyAdded.isNotEmpty()) {
+                            item(key = "recently_added_rail", contentType = "rail") {
+                                MediaRail(
+                                    title = "Recently Added",
+                                    items = uiState.recentlyAdded,
+                                    onItemClick = onMediaClick,
+                                    onSeeAllClick = { onCategoryClick("All") },
+                                    positions = uiState.positions,
+                                    format = CardFormat.LANDSCAPE,
+                                )
+                            }
+                        }
+
+                        // 6. Videos Rail (if distinct from continue watching)
+                        val distinctVideos = if (uiState.continueWatching.isNotEmpty()) {
+                            val cwIds = uiState.continueWatching.map { it.id }.toSet()
+                            uiState.videoTracks.filter { it.id !in cwIds }
+                        } else {
+                            uiState.videoTracks
+                        }
+                        if (distinctVideos.isNotEmpty() && distinctVideos != uiState.recentlyAdded) {
+                            item(key = "videos_rail", contentType = "rail") {
                                 MediaRail(
                                     title = "Videos",
-                                    items = uiState.videoTracks,
+                                    items = distinctVideos,
                                     onItemClick = onMediaClick,
                                     onSeeAllClick = { onCategoryClick("Videos") },
                                     positions = uiState.positions,
@@ -341,129 +345,9 @@ fun HomeScreen(
                                 )
                             }
                         }
-
-                        // 6. Recently Added Rail
-                        if (uiState.recentlyAdded.isNotEmpty()) {
-                            item {
-                                MediaRail(
-                                    title = "Recently Added",
-                                    items = uiState.recentlyAdded,
-                                    onItemClick = onMediaClick,
-                                    onSeeAllClick = { onCategoryClick("All") },
-                                    positions = uiState.positions,
-                                    format = CardFormat.POSTER,
-                                )
-                            }
-                        }
-
-                        // 7. Folders Rail
-                        if (uiState.folders.isNotEmpty()) {
-                            item {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "Folders",
-                                        style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = LumioTheme.colors.onSurface,
-                                        modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile),
-                                    )
-                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
-                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    ) {
-                                        items(uiState.folders, key = { it.id }) { folder ->
-                                            FolderCard(folder = folder, onClick = onFolderClick)
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickCategoryRow(
-    onCategoryClick: (String) -> Unit,
-    onPlaylistsClick: () -> Unit,
-    onFavoritesClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = LumioTheme.spacing.marginMobile),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CategoryCard(
-            title = "Audio",
-            icon = Icons.Default.MusicNote,
-            onClick = { onCategoryClick("Audio") },
-            modifier = Modifier.weight(1f),
-        )
-        CategoryCard(
-            title = "Videos",
-            icon = Icons.Default.Videocam,
-            onClick = { onCategoryClick("Videos") },
-            modifier = Modifier.weight(1f),
-        )
-        CategoryCard(
-            title = "Playlists",
-            icon = Icons.AutoMirrored.Filled.QueueMusic,
-            onClick = onPlaylistsClick,
-            modifier = Modifier.weight(1f),
-        )
-        CategoryCard(
-            title = "Favorites",
-            icon = Icons.Default.Favorite,
-            onClick = onFavoritesClick,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun CategoryCard(
-    title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = LumioTheme.colors.surfaceContainer,
-        modifier = modifier.height(84.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(LumioTheme.colors.primary.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = title,
-                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
-                maxLines = 1,
-            )
         }
     }
 }
@@ -503,26 +387,30 @@ private fun UpNextQueueSection(
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { index, item ->
+            itemsIndexed(
+                queue,
+                key = { index, item -> "${item.id}_$index" },
+                contentType = { _, _ -> "up_next_item" },
+            ) { index, item ->
                 val isCurrent = index == currentIndex
                 Surface(
                     onClick = { onQueueItemClick(index) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = if (isCurrent) LumioTheme.colors.primary.copy(alpha = 0.12f) else LumioTheme.colors.surfaceContainer,
-                    border = if (isCurrent) androidx.compose.foundation.BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
+                    border = if (isCurrent) androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
-                        .width(190.dp)
-                        .height(64.dp),
+                        .width(200.dp)
+                        .height(56.dp),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(LumioTheme.colors.surfaceContainerHighest),
                             contentAlignment = Alignment.Center,
@@ -547,7 +435,7 @@ private fun UpNextQueueSection(
                                         imageVector = Icons.Default.Equalizer,
                                         contentDescription = "Playing",
                                         tint = LumioTheme.colors.primary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             } else if (uri == null) {
@@ -555,7 +443,7 @@ private fun UpNextQueueSection(
                                     imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.Videocam,
                                     contentDescription = null,
                                     tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -569,7 +457,7 @@ private fun UpNextQueueSection(
                             Text(
                                 text = item.title,
                                 style = LumioTheme.typography.bodySmall.copy(
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                                 ),
                                 color = if (isCurrent) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                                 maxLines = 1,
