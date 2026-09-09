@@ -101,8 +101,7 @@ fun HistoryScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
+            .fillMaxSize(),
     ) {
         LumioTopBar(
             title = "Watch History",
