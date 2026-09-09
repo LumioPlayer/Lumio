@@ -340,74 +340,22 @@ fun LumioAudioPlayer(
             ) {
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 2A. Coordinated Album Art Card with Ambient Glow & Right-side Vertical Volume Bar
-                Box(
+                // 2A. Coordinated Album Art Card with Ambient Glow & Outside Right-side Vertical Volume Bar
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Ambient radial glow behind artwork
+                    // Left balancing spacer so artwork remains horizontally centered on screen
+                    Spacer(modifier = Modifier.width(32.dp))
+
+                    // Artwork Container with Ambient Glow & Gesture Zone
                     Box(
                         modifier = Modifier
-                            .sizeIn(maxWidth = 270.dp, maxHeight = 270.dp)
-                            .aspectRatio(1f)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        animatedDominant.copy(alpha = 0.35f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            ),
-                    )
-
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                        colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
-                        modifier = Modifier
-                            .sizeIn(maxWidth = 270.dp, maxHeight = 270.dp)
-                            .aspectRatio(1f)
-                            .shadow(
-                                elevation = 12.dp,
-                                shape = RoundedCornerShape(24.dp),
-                                spotColor = animatedDominant.copy(alpha = 0.35f),
-                            )
-                            .clip(RoundedCornerShape(24.dp)),
-                    ) {
-                        AnimatedContent(
-                            targetState = item?.id,
-                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-                            label = "artworkTransition",
-                        ) { _ ->
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                if (artUri.isNotBlank()) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(artUri)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = item?.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.MusicNote,
-                                        contentDescription = null,
-                                        tint = LumioTheme.colors.primary.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(80.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Dedicated Vertical Volume Gesture Zone & Right-side Vertical Volume Bar
-                    Box(
-                        modifier = Modifier
-                            .sizeIn(maxWidth = 270.dp, maxHeight = 270.dp)
+                            .weight(1f, fill = false)
+                            .sizeIn(maxWidth = 260.dp, maxHeight = 260.dp)
                             .aspectRatio(1f)
                             .pointerInput(Unit) {
                                 detectDragGestures(
@@ -438,13 +386,76 @@ fun LumioAudioPlayer(
                                     },
                                 )
                             },
-                        contentAlignment = Alignment.CenterEnd,
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Ambient radial glow behind artwork
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            animatedDominant.copy(alpha = 0.35f),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                            colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .shadow(
+                                    elevation = 12.dp,
+                                    shape = RoundedCornerShape(24.dp),
+                                    spotColor = animatedDominant.copy(alpha = 0.35f),
+                                )
+                                .clip(RoundedCornerShape(24.dp)),
+                        ) {
+                            AnimatedContent(
+                                targetState = item?.id,
+                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                                label = "artworkTransition",
+                            ) { _ ->
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    if (artUri.isNotBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(LocalContext.current)
+                                                .data(artUri)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = item?.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary.copy(alpha = 0.45f),
+                                            modifier = Modifier.size(80.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Outside Right-side Vertical Volume Bar
+                    Box(
+                        modifier = Modifier
+                            .width(32.dp)
+                            .height(260.dp),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isVolumeVisible,
                             enter = fadeIn(tween(150)) + slideInHorizontally(tween(150)) { it / 2 },
                             exit = fadeOut(tween(250)) + slideOutHorizontally(tween(250)) { it / 2 },
-                            modifier = Modifier.padding(end = 12.dp),
+                            modifier = Modifier.padding(start = 8.dp),
                         ) {
                             VerticalVolumeProgressBar(
                                 volume = if (isDraggingVolume) localVolume else uiState.systemVolume,
