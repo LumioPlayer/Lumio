@@ -38,6 +38,7 @@ class PlayerViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
     private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
     private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
+    private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -47,6 +48,7 @@ class PlayerViewModel @Inject constructor(
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var lyricsJob: Job? = null
     private var currentMediaItem: MediaItem? = null
 
     init {
@@ -108,10 +110,21 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            playbackEngine.currentMedia.collect { item ->
+            combine(
+                playbackEngine.currentMedia,
+                mediaRepository.getFavorites(),
+            ) { item, favs ->
+                item to (item != null && favs.any { f -> f.id == item.id })
+            }.collect { (item, isFav) ->
                 if (item != null) {
+                    val prevItem = currentMediaItem
                     currentMediaItem = item
-                    _uiState.update { it.copy(mediaItem = item) }
+                    _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
+                    if (prevItem?.id != item.id) {
+                        loadLyricsFor(item)
+                    }
+                } else {
+                    _uiState.update { it.copy(isFavorite = false, lyrics = null, isLoadingLyrics = false) }
                 }
             }
         }
@@ -169,13 +182,6 @@ class PlayerViewModel @Inject constructor(
             }
         }
 
-        viewModelScope.launch {
-            mediaRepository.getFavorites().collect { favs ->
-                val currId = _uiState.value.mediaItem?.id
-                _uiState.update { it.copy(isFavorite = favs.any { f -> f.id == currId }) }
-            }
-        }
-
         volumeController?.let { vc ->
             viewModelScope.launch {
                 vc.volumeFraction.collect { vol ->
@@ -214,6 +220,7 @@ class PlayerViewModel @Inject constructor(
             if (current != null && current.id == mediaItemId) {
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current) }
+                loadLyricsFor(current)
                 return@launch
             }
 
@@ -496,7 +503,11 @@ class PlayerViewModel @Inject constructor(
 
         val item = currentMediaItem ?: return
         val pos = _uiState.value.currentPosition
-        val dur = _uiState.value.duration
+        val dur = if (_uiState.value.duration > Duration.ZERO) {
+            _uiState.value.duration
+        } else {
+            item.durationMs.milliseconds
+        }
         if (dur > Duration.ZERO) {
             mediaRepository.savePlaybackPosition(
                 PlaybackPosition(
@@ -533,6 +544,36 @@ class PlayerViewModel @Inject constructor(
         val item = _uiState.value.mediaItem ?: return
         viewModelScope.launch {
             mediaRepository.toggleFavorite(item.id)
+        }
+    }
+
+    private fun loadLyricsFor(item: MediaItem) {
+        lyricsJob?.cancel()
+        if (!item.isAudio) {
+            _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false) }
+            return
+        }
+        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = true) }
+        lyricsJob = viewModelScope.launch {
+            try {
+                val lyrics = lrclibLyricsProvider?.getLyrics(
+                    title = item.title,
+                    artist = item.artist,
+                    album = item.album,
+                    durationMs = item.durationMs,
+                )
+                _uiState.update { it.copy(lyrics = lyrics, isLoadingLyrics = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false) }
+            }
+        }
+    }
+
+    fun stopVideo() {
+        viewModelScope.launch {
+            saveCurrentPosition()
+            playbackEngine.stop()
+            _uiState.update { it.copy(mediaItem = null) }
         }
     }
 
