@@ -1,6 +1,8 @@
 package org.lumio.core.designsystem.component.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -96,8 +98,14 @@ fun LumioMiniPlayer(
 ) {
     AnimatedVisibility(
         visible = mediaItem != null,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+        enter = slideInVertically(
+            initialOffsetY = { it },
+            animationSpec = tween(240, easing = FastOutSlowInEasing),
+        ) + fadeIn(animationSpec = tween(200)),
+        exit = slideOutVertically(
+            targetOffsetY = { it },
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+        ) + fadeOut(animationSpec = tween(180)),
         modifier = modifier,
     ) {
         if (mediaItem == null) return@AnimatedVisibility
