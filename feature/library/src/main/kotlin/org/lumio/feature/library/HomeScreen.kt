@@ -54,6 +54,7 @@ import org.lumio.core.designsystem.component.card.HeroMedia
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.rail.MediaRail
 import org.lumio.core.designsystem.component.state.EmptyState
+import org.lumio.core.designsystem.component.state.HomeSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
@@ -200,12 +201,7 @@ fun HomeScreen(
 
         when (uiState) {
             HomeUiState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = LumioTheme.colors.primary)
-                }
+                HomeSkeleton()
             }
             is HomeUiState.Error -> {
                 EmptyState(
@@ -217,20 +213,32 @@ fun HomeScreen(
             }
             is HomeUiState.Success -> {
                 if (uiState.isScanning && uiState.allVideos.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        HomeSkeleton()
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 32.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.92f),
+                            tonalElevation = 6.dp,
                         ) {
-                            CircularProgressIndicator(color = LumioTheme.colors.primary)
-                            Text(
-                                text = "Scanning device for media...",
-                                style = LumioTheme.typography.bodyLarge,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LumioTheme.colors.primary,
+                                )
+                                Text(
+                                    text = "Scanning device for media...",
+                                    style = LumioTheme.typography.bodySmall,
+                                    color = LumioTheme.colors.onSurface,
+                                )
+                            }
                         }
                     }
                 } else if (!hasPermission && uiState.allVideos.isEmpty()) {

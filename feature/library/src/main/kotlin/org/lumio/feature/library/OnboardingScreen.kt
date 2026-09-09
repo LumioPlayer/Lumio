@@ -127,11 +127,7 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LumioLogo(
-                        size = 28.dp,
-                        primaryColor = LumioTheme.colors.primary,
-                        accentColor = LumioTheme.colors.primary,
-                    )
+                    LumioLogo(size = 30.dp)
                     Text(
                         text = "LUMIO",
                         style = LumioTheme.typography.titleSmall.copy(
