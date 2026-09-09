@@ -79,7 +79,7 @@ fun PlaybackControls(
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
-        visible = uiState.isControlsVisible || uiState.isLocked,
+        visible = uiState.isControlsVisible && !uiState.isLocked,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier.fillMaxSize(),
@@ -309,6 +309,19 @@ fun PlaybackControls(
                                 imageVector = Icons.Default.AspectRatio,
                                 contentDescription = "Aspect Ratio",
                                 tint = if (uiState.resizeMode != VideoResizeMode.FIT) LumioTheme.colors.primary else Color.White,
+                            )
+                        }
+
+                        IconButton(onClick = { onShowSheet(ActiveSheet.DECODER) }) {
+                            val decoderText = when (uiState.decoderPriority) {
+                                org.lumio.core.model.playback.DecoderPriority.AUTO -> "AUTO"
+                                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW"
+                                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
+                            }
+                            Text(
+                                text = decoderText,
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (uiState.decoderPriority != org.lumio.core.model.playback.DecoderPriority.AUTO) LumioTheme.colors.primary else Color.White,
                             )
                         }
 

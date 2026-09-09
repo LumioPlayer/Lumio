@@ -219,11 +219,11 @@ fun LumioAudioPlayer(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 1. Top Bar: Collapse Button, Centered Bigger Logo, Favorite, Player Actions Menu
+            // 1. Top Bar: Collapse Button, Centered Bigger Logo, Player Actions Menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -236,106 +236,84 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                // Centered prominent Lumio Fox Logo
-                LumioLogo(
-                    size = 34.dp,
-                    primaryColor = LumioTheme.colors.primary,
-                    accentColor = LumioTheme.colors.primary,
-                )
+                // Centered prominent Lumio Cassette Monster Logo
+                LumioLogo(size = 32.dp)
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleFavorite()
-                        },
-                    ) {
+                Box {
+                    IconButton(onClick = { showActionMenu = true }) {
                         Icon(
-                            imageVector = if (uiState.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (uiState.isFavorite) "Favorited" else "Favorite",
-                            tint = if (uiState.isFavorite) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .scale(favoriteScale),
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Player Actions",
+                            tint = LumioTheme.colors.onSurface,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
 
-                    Box {
-                        IconButton(onClick = { showActionMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Player Actions",
-                                tint = LumioTheme.colors.onSurface,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = showActionMenu,
-                            onDismissRequest = { showActionMenu = false },
-                            modifier = Modifier.background(LumioTheme.colors.surfaceContainerHigh),
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
-                                },
-                                onClick = {
-                                    showActionMenu = false
-                                    onShowSheet(ActiveSheet.EQUALIZER)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Lyrics", color = LumioTheme.colors.onSurface) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Mic, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                                },
-                                onClick = {
-                                    showActionMenu = false
-                                    onShowSheet(ActiveSheet.LYRICS)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Audio Tracks", color = LumioTheme.colors.onSurface) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Audiotrack, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                                },
-                                onClick = {
-                                    showActionMenu = false
-                                    onShowSheet(ActiveSheet.AUDIO_TRACKS)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Playback Speed", color = LumioTheme.colors.onSurface) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Speed, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                                },
-                                onClick = {
-                                    showActionMenu = false
-                                    onShowSheet(ActiveSheet.SPEED)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sleep Timer", color = LumioTheme.colors.onSurface) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Timer, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                                },
-                                onClick = {
-                                    showActionMenu = false
-                                    onShowSheet(ActiveSheet.SLEEP_TIMER)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Media Information", color = LumioTheme.colors.onSurface) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                                },
-                                onClick = {
-                                    showActionMenu = false
-                                    onShowSheet(ActiveSheet.MEDIA_INFO)
-                                },
-                            )
-                        }
+                    DropdownMenu(
+                        expanded = showActionMenu,
+                        onDismissRequest = { showActionMenu = false },
+                        modifier = Modifier.background(LumioTheme.colors.surfaceContainerHigh),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.EQUALIZER)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Lyrics", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Mic, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.LYRICS)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Audio Tracks", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Audiotrack, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.AUDIO_TRACKS)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Playback Speed", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Speed, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.SPEED)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sleep Timer", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Timer, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.SLEEP_TIMER)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Media Information", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.MEDIA_INFO)
+                            },
+                        )
                     }
                 }
             }
@@ -349,11 +327,13 @@ fun LumioAudioPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
+                Spacer(modifier = Modifier.height(14.dp))
+
                 // 2A. Coordinated Album Art Card with Ambient Glow & Right-side Vertical Volume Bar
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // Ambient radial glow behind artwork
@@ -554,47 +534,35 @@ fun LumioAudioPlayer(
                     }
                 }
 
-                // 2D. Primary Transport Controls (Shuffle, Prev, Hero Play/Pause, Next, 3-State Repeat)
+                // 2D. Primary Transport Controls: Previous → Play/Pause → Next
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleShuffle()
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (uiState.isShuffleEnabled) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onPlayPrevious()
                         },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(52.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
                             contentDescription = "Previous Track",
                             tint = LumioTheme.colors.onSurface,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(36.dp),
                         )
                     }
 
-                    // Orange Hero Play/Pause Circular Button
+                    Spacer(modifier = Modifier.width(32.dp))
+
+                    // Hero Play/Pause Circular Button
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(68.dp)
                             .scale(playPauseScale)
                             .clip(CircleShape)
                             .background(LumioTheme.colors.primary)
@@ -608,31 +576,80 @@ fun LumioAudioPlayer(
                         Icon(
                             imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp),
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(38.dp),
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(32.dp))
 
                     IconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onPlayNext()
                         },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(52.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "Next Track",
                             tint = LumioTheme.colors.onSurface,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 2E. Secondary Controls: Favorite | Shuffle | Repeat (Subordinate row)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Favorite button
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite()
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (uiState.isFavorite) "Favorited" else "Favorite",
+                            tint = if (uiState.isFavorite) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .scale(favoriteScale),
                         )
                     }
 
+                    // Shuffle button
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleShuffle()
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (uiState.isShuffleEnabled) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+
+                    // Repeat button
                     IconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onToggleRepeat()
                         },
+                        modifier = Modifier.size(40.dp),
                     ) {
                         val repeatIcon = if (uiState.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
                         val repeatTint = if (uiState.repeatMode != RepeatMode.OFF) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant
@@ -640,7 +657,7 @@ fun LumioAudioPlayer(
                             imageVector = repeatIcon,
                             contentDescription = "Repeat Mode: ${uiState.repeatMode}",
                             tint = repeatTint,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }

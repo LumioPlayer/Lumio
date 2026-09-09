@@ -185,6 +185,23 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
+
+        viewModelScope.launch {
+            playbackEngine.decoderPriority.collect { priority ->
+                _uiState.update { it.copy(decoderPriority = priority) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.videoDimensions.collect { (w, h, rot) ->
+                _uiState.update { it.copy(videoWidth = w, videoHeight = h, videoRotation = rot) }
+            }
+        }
+
+        viewModelScope.launch {
+            val initialPrefs = userDataRepository.userPreferences.first()
+            playbackEngine.setDecoderPriority(initialPrefs.advanced.decoderPriority)
+        }
     }
 
     fun loadMedia(mediaItemId: String) {
@@ -312,6 +329,14 @@ class PlayerViewModel @Inject constructor(
 
     fun selectSubtitleTrack(trackId: String?) {
         playbackEngine.selectSubtitleTrack(trackId)
+    }
+
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
+        _uiState.update { it.copy(decoderPriority = priority) }
+        playbackEngine.setDecoderPriority(priority)
+        viewModelScope.launch {
+            userDataRepository.setDecoderPriority(priority)
+        }
     }
 
     fun toggleControlsVisibility() {

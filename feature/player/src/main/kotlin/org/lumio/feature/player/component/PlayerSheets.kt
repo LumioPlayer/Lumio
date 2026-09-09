@@ -1138,3 +1138,92 @@ fun LyricsSheet(
         }
     }
 }
+
+@Composable
+fun DecoderSheet(
+    currentPriority: org.lumio.core.model.playback.DecoderPriority,
+    onPrioritySelect: (org.lumio.core.model.playback.DecoderPriority) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val options = listOf(
+        Triple(
+            org.lumio.core.model.playback.DecoderPriority.AUTO,
+            "Auto (Recommended)",
+            "Hardware decoding with automatic software fallback on errors",
+        ),
+        Triple(
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
+            "Hardware",
+            "Force hardware acceleration; uses device SoC MediaCodec decoders",
+        ),
+        Triple(
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE,
+            "Software",
+            "Force CPU software decoding; maximum compatibility for challenging streams",
+        ),
+    )
+
+    LumioBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+        ) {
+            Text(
+                text = "Decoder Selection",
+                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+            )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8)) {
+                items(options) { (priority, title, description) ->
+                    val isSelected = priority == currentPriority
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable {
+                                onPrioritySelect(priority)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp, vertical = LumioTheme.spacing.space8),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = LumioTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = description,
+                                style = LumioTheme.typography.labelSmall,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = LumioTheme.colors.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+        }
+    }
+}
+

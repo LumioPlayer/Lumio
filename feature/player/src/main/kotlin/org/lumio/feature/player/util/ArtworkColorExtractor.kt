@@ -147,13 +147,9 @@ object ArtworkColorExtractor {
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
 
-        var totalR = 0L
-        var totalG = 0L
-        var totalB = 0L
+        val histogram = IntArray(32768)
         var validPixelCount = 0
-
-        var maxSat = -1f
-        var vibrantColor = 0
+        var monochromePixelCount = 0
 
         val hsv = FloatArray(3)
 
@@ -165,52 +161,111 @@ object ArtworkColorExtractor {
             val g = (pixel ushr 8) and 0xFF
             val b = pixel and 0xFF
 
-            android.graphics.Color.colorToHSV(pixel, hsv)
+            // Check if monochromatic
+            val maxDiff = maxOf(Math.abs(r - g), Math.abs(r - b), Math.abs(g - b))
+            if (maxDiff < 14) {
+                monochromePixelCount++
+            }
+
+            // 5-bit quantization
+            val r5 = r ushr 3
+            val g5 = g ushr 3
+            val b5 = b ushr 3
+            val binKey = (r5 shl 10) or (g5 shl 5) or b5
+
+            histogram[binKey]++
+            validPixelCount++
+        }
+
+        if (validPixelCount == 0) return DefaultPalette
+
+        // Monochromatic / Grayscale detection: >85% of pixels have near-zero saturation
+        val isMonochrome = (monochromePixelCount.toFloat() / validPixelCount.toFloat()) > 0.85f
+
+        if (isMonochrome) {
+            val slateAccent = Color(0xFF8FA8BF)
+            val slateSecondary = Color(0xFF677B8C)
+            val darkBase = Color(0xFF101317)
+            return ArtworkPalette(
+                dominantColor = slateAccent,
+                secondaryColor = slateSecondary,
+                darkBaseColor = darkBase,
+                isLight = false,
+            )
+        }
+
+        var highestScore = -1f
+        var bestBinKey = -1
+        var dominantBinKey = -1
+        var maxCount = -1
+
+        for (binKey in 0 until 32768) {
+            val count = histogram[binKey]
+            if (count == 0) continue
+
+            val r5 = (binKey ushr 10) and 0x1F
+            val g5 = (binKey ushr 5) and 0x1F
+            val b5 = binKey and 0x1F
+
+            val r = (r5 shl 3) or (r5 ushr 2)
+            val g = (g5 shl 3) or (g5 ushr 2)
+            val b = (b5 shl 3) or (b5 ushr 2)
+
+            android.graphics.Color.RGBToHSV(r, g, b, hsv)
             val sat = hsv[1]
             val value = hsv[2]
 
-            // Ignore extreme near-black and blown-out highlights for dominant colorful tone
-            if (value > 0.15f && value < 0.92f && sat > 0.10f) {
-                totalR += r
-                totalG += g
-                totalB += b
-                validPixelCount++
+            // Track dominant non-extreme color
+            if (value in 0.12f..0.92f && count > maxCount) {
+                maxCount = count
+                dominantBinKey = binKey
+            }
 
-                if (sat > maxSat) {
-                    maxSat = sat
-                    vibrantColor = pixel
+            // Saturation scoring: penalize extreme darks/whites and favor vivid mid-tones
+            if (value in 0.20f..0.90f && sat > 0.15f) {
+                val satWeight = sat * sat
+                val valueSweetSpot = 1f - Math.abs(value - 0.55f)
+                val score = count.toFloat() * (0.3f + satWeight * 0.7f) * valueSweetSpot
+                if (score > highestScore) {
+                    highestScore = score
+                    bestBinKey = binKey
                 }
             }
         }
 
-        val dominant = if (validPixelCount > 0) {
-            val avgR = (totalR / validPixelCount).toInt().coerceIn(0, 255)
-            val avgG = (totalG / validPixelCount).toInt().coerceIn(0, 255)
-            val avgB = (totalB / validPixelCount).toInt().coerceIn(0, 255)
-            Color(avgR, avgG, avgB)
-        } else {
-            DefaultPalette.dominantColor
-        }
+        val chosenVibrantBin = if (bestBinKey != -1) bestBinKey else dominantBinKey.takeIf { it != -1 } ?: 0
+        val chosenDominantBin = if (dominantBinKey != -1) dominantBinKey else chosenVibrantBin
 
-        val vibrant = if (maxSat > 0.15f) {
-            Color(vibrantColor)
-        } else {
-            dominant
-        }
+        val domR5 = (chosenDominantBin ushr 10) and 0x1F
+        val domG5 = (chosenDominantBin ushr 5) and 0x1F
+        val domB5 = chosenDominantBin and 0x1F
+        val domR = (domR5 shl 3) or (domR5 ushr 2)
+        val domG = (domG5 shl 3) or (domG5 ushr 2)
+        val domB = (domB5 shl 3) or (domB5 ushr 2)
 
-        // Generate deep ambient base color by heavily darkening the dominant tone
-        val baseR = (dominant.red * 255 * 0.18f).toInt().coerceIn(10, 30)
-        val baseG = (dominant.green * 255 * 0.18f).toInt().coerceIn(12, 35)
-        val baseB = (dominant.blue * 255 * 0.18f).toInt().coerceIn(16, 45)
+        val vibR5 = (chosenVibrantBin ushr 10) and 0x1F
+        val vibG5 = (chosenVibrantBin ushr 5) and 0x1F
+        val vibB5 = chosenVibrantBin and 0x1F
+        val vibR = (vibR5 shl 3) or (vibR5 ushr 2)
+        val vibG = (vibG5 shl 3) or (vibG5 ushr 2)
+        val vibB = (vibB5 shl 3) or (vibB5 ushr 2)
+
+        val dominant = Color(domR, domG, domB)
+        val vibrant = Color(vibR, vibG, vibB)
+
+        // Contrast-safe ambient base: deeply tinted near-black keeping the dominant hue
+        val baseR = (dominant.red * 255f * 0.12f).toInt().coerceIn(10, 26)
+        val baseG = (dominant.green * 255f * 0.12f).toInt().coerceIn(12, 28)
+        val baseB = (dominant.blue * 255f * 0.12f).toInt().coerceIn(14, 32)
         val darkBase = Color(baseR, baseG, baseB)
 
-        val luminance = (0.299 * dominant.red + 0.587 * dominant.green + 0.114 * dominant.blue)
+        val luminance = 0.299f * dominant.red + 0.587f * dominant.green + 0.114f * dominant.blue
 
         return ArtworkPalette(
             dominantColor = dominant,
             secondaryColor = vibrant,
             darkBaseColor = darkBase,
-            isLight = luminance > 0.6,
+            isLight = luminance > 0.65f,
         )
     }
 
