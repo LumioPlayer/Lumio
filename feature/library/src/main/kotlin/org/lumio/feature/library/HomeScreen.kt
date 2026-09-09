@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -41,7 +42,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -156,6 +160,7 @@ fun HomeRoute(
         onPlaylistsClick = onPlaylistsClick,
         onFavoritesClick = onFavoritesClick,
         onQueueItemClick = viewModel::playQueueIndex,
+        onDismissContinueWatching = viewModel::dismissContinueWatching,
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -178,6 +183,7 @@ fun HomeScreen(
     onPlaylistsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
     onQueueItemClick: (Int) -> Unit = {},
+    onDismissContinueWatching: (MediaItem) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -287,14 +293,64 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        // 1. Compact Continue Watching Card (Active progress)
+                        // 1. Compact Continue Watching Card (Active progress) with Swipe-to-Dismiss
                         if (continueItem != null && continuePos != null && continuePos.positionMs > 0L) {
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "compact_continue") {
-                                CompactContinueCard(
-                                    mediaItem = continueItem,
-                                    position = continuePos,
-                                    onClick = onMediaClick,
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "compact_continue_${continueItem.id}") {
+                                val dismissState = rememberSwipeToDismissBoxState(
+                                    confirmValueChange = { value ->
+                                        if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
+                                            onDismissContinueWatching(continueItem)
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    },
                                 )
+
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    enableDismissFromStartToEnd = true,
+                                    enableDismissFromEndToStart = true,
+                                    backgroundContent = {
+                                        val alignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                                            Alignment.CenterStart
+                                        } else {
+                                            Alignment.CenterEnd
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(LumioTheme.colors.surfaceContainerHighest)
+                                                .padding(horizontal = 20.dp),
+                                            contentAlignment = alignment,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Dismiss",
+                                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                                Text(
+                                                    text = "Dismiss",
+                                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = LumioTheme.colors.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    CompactContinueCard(
+                                        mediaItem = continueItem,
+                                        position = continuePos,
+                                        onClick = onMediaClick,
+                                    )
+                                }
                             }
                         }
 
