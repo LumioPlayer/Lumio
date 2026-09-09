@@ -70,6 +70,15 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var _mediaSession: androidx.media3.session.MediaSession? = null
 
+    @Volatile
+    private var currentVideoOutput: Any? = null
+
+    private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
+    override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
+
+    private val _videoDimensions = MutableStateFlow(Triple(0, 0, 0))
+    override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = _videoDimensions.asStateFlow()
+
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
             if (_player == null) {
@@ -85,9 +94,29 @@ class Media3PlaybackEngine @Inject constructor(
             }
         }
 
+    private fun createMediaCodecSelector(priority: org.lumio.core.model.playback.DecoderPriority): androidx.media3.exoplayer.mediacodec.MediaCodecSelector {
+        val defaultSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+        return androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val decoders = defaultSelector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            when (priority) {
+                org.lumio.core.model.playback.DecoderPriority.AUTO -> decoders
+                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> {
+                    val hw = decoders.filter { it.hardwareAccelerated }
+                    if (hw.isNotEmpty()) hw else decoders
+                }
+                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
+                    val sw = decoders.filter { it.softwareOnly || !it.hardwareAccelerated }
+                    if (sw.isNotEmpty()) sw else decoders
+                }
+            }
+        }
+    }
+
     private fun createPlayer(): ExoPlayer {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(createMediaCodecSelector(_decoderPriority.value))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -109,7 +138,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
             .build()
             .apply {
                 addListener(playerListener)
@@ -247,6 +276,10 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onTracksChanged(tracks: Tracks) {
             updateTracks(tracks)
+        }
+
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            _videoDimensions.value = Triple(videoSize.width, videoSize.height, videoSize.unappliedRotationDegrees)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -465,6 +498,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun attachVideoOutput(output: Any) {
+        currentVideoOutput = output
         when (output) {
             is PlayerView -> {
                 output.player = player
@@ -477,7 +511,41 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun detachVideoOutput() {
+        currentVideoOutput = null
         _player?.clearVideoSurface()
+    }
+
+    override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
+        if (_decoderPriority.value == priority && _player != null) return
+        _decoderPriority.value = priority
+        scope.launch(mainDispatcher) {
+            val oldPlayer = _player
+            if (oldPlayer != null) {
+                val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
+                val wasPlaying = oldPlayer.isPlaying
+                val currentItem = _currentMedia.value
+                val currentQueue = _queue.value
+                val audioTrackId = _tracks.value.selectedAudioTrackId
+                val subTrackId = _tracks.value.selectedSubtitleTrackId
+                val output = currentVideoOutput
+
+                stopPositionTicker()
+                oldPlayer.removeListener(playerListener)
+                oldPlayer.clearVideoSurface()
+                oldPlayer.release()
+                _player = null
+
+                val newPlayer = player
+                output?.let { attachVideoOutput(it) }
+
+                if (currentItem != null) {
+                    load(currentItem, currentQueue, currentPos)
+                    if (audioTrackId != null) selectAudioTrack(audioTrackId)
+                    if (subTrackId != null) selectSubtitleTrack(subTrackId)
+                    if (wasPlaying) play()
+                }
+            }
+        }
     }
 
     override fun release() {
