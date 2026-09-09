@@ -421,7 +421,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setSystemVolume(fraction: Float) {
-        volumeController?.setVolume(fraction)
+        val clamped = fraction.coerceIn(0f, 1f)
+        _uiState.update { it.copy(systemVolume = clamped, isMuted = clamped <= 0.001f) }
+        volumeController?.setVolume(clamped)
     }
 
     fun toggleMute() {
