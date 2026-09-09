@@ -99,6 +99,10 @@ class DefaultMediaRepository @Inject constructor(
         )
     }
 
+    override suspend fun clearPlaybackPosition(mediaItemId: String) = withContext(ioDispatcher) {
+        playbackPositionDao.deletePosition(mediaItemId)
+    }
+
     override suspend fun toggleFavorite(mediaItemId: String) = withContext(ioDispatcher) {
         val isFav = favoriteDao.isFavorite(mediaItemId).first()
         if (isFav) {
