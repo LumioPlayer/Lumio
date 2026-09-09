@@ -35,10 +35,19 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.filled.PlayArrow
+import org.lumio.core.model.playback.PlaybackPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -256,232 +265,185 @@ fun HomeScreen(
                         onActionClick = onRefresh,
                     )
                 } else {
-                    LazyColumn(
+                    var selectedFilter by remember { mutableStateOf("All") }
+                    val continueItem = uiState.continueWatching.firstOrNull() ?: uiState.heroItem
+                    val continuePos = continueItem?.let { uiState.positions[it.id] }
+
+                    val filteredMedia = when (selectedFilter) {
+                        "Videos" -> uiState.videoTracks
+                        "Audio" -> uiState.audioTracks
+                        else -> uiState.recentlyAdded.ifEmpty { uiState.allVideos }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(160.dp),
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = 4.dp,
+                            bottom = 120.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space24),
-                        contentPadding = PaddingValues(bottom = LumioTheme.spacing.space24),
                     ) {
-                        // 1. Featured Hero Media (Continue Watching / Recent Hero)
-                        uiState.heroItem?.let { hero ->
-                            item(key = "hero_${hero.id}", contentType = "hero") {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile),
-                                ) {
-                                    HeroMedia(
-                                        mediaItem = hero,
-                                        position = uiState.heroPosition,
-                                        onResumeClick = onMediaClick,
-                                        onDetailsClick = onMediaDetailsClick,
+                        // 1. Compact Continue Watching Card (Active progress)
+                        if (continueItem != null && continuePos != null && continuePos.positionMs > 0L) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "compact_continue") {
+                                CompactContinueCard(
+                                    mediaItem = continueItem,
+                                    position = continuePos,
+                                    onClick = onMediaClick,
+                                )
+                            }
+                        }
+
+                        // 2. Minimalist Filter Chips Row
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "filter_chips") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf("All", "Videos", "Audio").forEach { filter ->
+                                    val isSelected = filter == selectedFilter
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { selectedFilter = filter },
+                                        label = { Text(filter) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = LumioTheme.colors.primary,
+                                            selectedLabelColor = LumioTheme.colors.onPrimary,
+                                            containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                            labelColor = LumioTheme.colors.onSurface,
+                                        ),
                                     )
                                 }
                             }
                         }
 
-                        // 2. Up Next Queue (Active playback queue)
-                        if (uiState.upNextQueue.isNotEmpty()) {
-                            item(key = "up_next_queue", contentType = "up_next") {
-                                UpNextQueueSection(
-                                    queue = uiState.upNextQueue,
-                                    currentIndex = uiState.currentPlayingIndex,
-                                    isPlaying = uiState.isPlaying,
-                                    onQueueItemClick = { index ->
-                                        onQueueItemClick(index)
-                                        uiState.upNextQueue.getOrNull(index)?.let(onMediaClick)
-                                    },
-                                )
-                            }
-                        }
-
-                        // 3. Continue Watching Rail (In-progress media)
-                        if (uiState.continueWatching.isNotEmpty()) {
-                            item(key = "continue_watching_rail", contentType = "rail") {
-                                MediaRail(
-                                    title = "Continue Watching",
-                                    items = uiState.continueWatching,
-                                    onItemClick = onMediaClick,
-                                    onSeeAllClick = { onCategoryClick("Videos") },
-                                    positions = uiState.positions,
-                                    format = CardFormat.LANDSCAPE,
-                                )
-                            }
-                        }
-
-                        // 4. Music & Audio Rail
-                        if (uiState.audioTracks.isNotEmpty()) {
-                            item(key = "audio_tracks_rail", contentType = "rail") {
-                                MediaRail(
-                                    title = "Music & Audio",
-                                    items = uiState.audioTracks,
-                                    onItemClick = onMediaClick,
-                                    onSeeAllClick = { onCategoryClick("Audio") },
-                                    positions = uiState.positions,
-                                    format = CardFormat.SQUARE,
-                                )
-                            }
-                        }
-
-                        // 5. Recently Added Rail
-                        if (uiState.recentlyAdded.isNotEmpty()) {
-                            item(key = "recently_added_rail", contentType = "rail") {
-                                MediaRail(
-                                    title = "Recently Added",
-                                    items = uiState.recentlyAdded,
-                                    onItemClick = onMediaClick,
-                                    onSeeAllClick = { onCategoryClick("All") },
-                                    positions = uiState.positions,
-                                    format = CardFormat.LANDSCAPE,
-                                )
-                            }
-                        }
-
-                        // 6. Videos Rail (if distinct from continue watching)
-                        val distinctVideos = if (uiState.continueWatching.isNotEmpty()) {
-                            val cwIds = uiState.continueWatching.map { it.id }.toSet()
-                            uiState.videoTracks.filter { it.id !in cwIds }
-                        } else {
-                            uiState.videoTracks
-                        }
-                        if (distinctVideos.isNotEmpty() && distinctVideos != uiState.recentlyAdded) {
-                            item(key = "videos_rail", contentType = "rail") {
-                                MediaRail(
-                                    title = "Videos",
-                                    items = distinctVideos,
-                                    onItemClick = onMediaClick,
-                                    onSeeAllClick = { onCategoryClick("Videos") },
-                                    positions = uiState.positions,
-                                    format = CardFormat.LANDSCAPE,
-                                )
-                            }
-                        }
+                        // 3. Responsive Media Grid
+                        items(filteredMedia, key = { it.id }) { item ->
+                            val format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE
+                            MediaCard(
+                                mediaItem = item,
+                                onClick = onMediaClick,
+                                position = uiState.positions[item.id],
+                                format = format,
+                            )
                     }
                 }
             }
         }
     }
 }
+}
 
 @Composable
-private fun UpNextQueueSection(
-    queue: List<MediaItem>,
-    currentIndex: Int,
-    isPlaying: Boolean,
-    onQueueItemClick: (Int) -> Unit,
+private fun CompactContinueCard(
+    mediaItem: MediaItem,
+    position: PlaybackPosition?,
+    onClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = LumioTheme.spacing.marginMobile),
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    Surface(
+        onClick = { onClick(mediaItem) },
+        shape = RoundedCornerShape(16.dp),
+        color = LumioTheme.colors.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "Up Next",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
-            )
-            Text(
-                text = "${queue.size} item${if (queue.size == 1) "" else "s"}",
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            itemsIndexed(
-                queue,
-                key = { index, item -> "${item.id}_$index" },
-                contentType = { _, _ -> "up_next_item" },
-            ) { index, item ->
-                val isCurrent = index == currentIndex
-                Surface(
-                    onClick = { onQueueItemClick(index) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isCurrent) LumioTheme.colors.primary.copy(alpha = 0.12f) else LumioTheme.colors.surfaceContainer,
-                    border = if (isCurrent) androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)) else null,
-                    modifier = Modifier
-                        .width(200.dp)
-                        .height(56.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LumioTheme.colors.surfaceContainerHighest),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
-                            if (uri != null) {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = item.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.matchParentSize(),
-                                )
-                            }
-                            if (isCurrent && isPlaying) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.45f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Equalizer,
-                                        contentDescription = "Playing",
-                                        tint = LumioTheme.colors.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            } else if (uri == null) {
-                                Icon(
-                                    imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.Videocam,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = LumioTheme.typography.bodySmall.copy(
-                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = if (isCurrent) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val subtitle = item.artist ?: item.album ?: if (item.isAudio) "Audio Track" else "Video"
-                            Text(
-                                text = subtitle,
-                                style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+            Box(
+                modifier = Modifier
+                    .size(width = 110.dp, height = 66.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LumioTheme.colors.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                val uri = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                if (uri != null) {
+                    AsyncImage(
+                        model = uri,
+                        contentDescription = mediaItem.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Resume",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(4.dp),
+                )
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter),
+                        color = LumioTheme.colors.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = LumioTheme.colors.primary.copy(alpha = 0.15f),
+                ) {
+                    Text(
+                        text = "CONTINUE",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = LumioTheme.colors.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                val posText = position?.let {
+                    val current = org.lumio.core.platform.util.TimeFormatter.formatDuration(it.positionMs)
+                    val total = org.lumio.core.platform.util.TimeFormatter.formatDuration(it.durationMs)
+                    "$current / $total"
+                } ?: mediaItem.formattedResolution ?: if (mediaItem.isAudio) "Audio" else "Video"
+
+                Text(
+                    text = posText,
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
