@@ -12,6 +12,7 @@ interface MediaRepository {
     fun getMediaItem(id: String): Flow<MediaItem?>
     fun getMediaUri(id: String): Flow<String?>
     fun getContinueWatching(): Flow<List<MediaItem>>
+    fun getWatchHistory(): Flow<List<MediaItem>>
     fun getRecentlyAdded(): Flow<List<MediaItem>>
     fun getFolders(): Flow<List<Folder>>
     fun getMediaByFolder(folderId: String): Flow<List<MediaItem>>
