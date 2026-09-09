@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.lumio.core.designsystem.theme.LumioAmber
+import org.lumio.core.designsystem.theme.LumioSlateDark
 import org.lumio.core.designsystem.theme.LumioTheme
 
 /**
@@ -37,7 +37,7 @@ fun LumioLogo(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     primaryColor: Color = LumioTheme.colors.primary,
-    accentColor: Color = LumioAmber,
+    accentColor: Color = LumioSlateDark,
     isMonochrome: Boolean = false,
 ) {
     Box(
