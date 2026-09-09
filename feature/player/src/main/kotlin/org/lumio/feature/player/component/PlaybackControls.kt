@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,66 +149,108 @@ fun PlaybackControls(
             // Center Transport Controls (Hidden if locked)
             if (!uiState.isLocked) {
                 val seekSec = uiState.doubleTapSeekSeconds
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space32),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = { onSeekBy((-seekSec).seconds) },
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f)),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FastRewind,
-                            contentDescription = "Rewind ${seekSec}s",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp),
-                        )
-                    }
+                var buttonFeedback by remember { mutableStateOf<String?>(null) }
+                val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(LumioTheme.colors.primaryContainer),
-                        contentAlignment = Alignment.Center,
+                Box(
+                    modifier = Modifier.align(Alignment.Center),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space32),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (uiState.isBuffering) {
-                            CircularProgressIndicator(
-                                color = LumioTheme.colors.onPrimaryContainer,
-                                modifier = Modifier.size(36.dp),
+                        IconButton(
+                            onClick = {
+                                onSeekBy((-seekSec).seconds)
+                                buttonFeedback = "-${seekSec}s"
+                                coroutineScope.launch {
+                                    kotlinx.coroutines.delay(700L)
+                                    buttonFeedback = null
+                                }
+                            },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.5f)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FastRewind,
+                                contentDescription = "Rewind ${seekSec}s",
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp),
                             )
-                        } else {
-                            IconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                Icon(
-                                    imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                                    tint = LumioTheme.colors.onPrimaryContainer,
-                                    modifier = Modifier.size(44.dp),
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(CircleShape)
+                                .background(LumioTheme.colors.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (uiState.isBuffering) {
+                                CircularProgressIndicator(
+                                    color = LumioTheme.colors.onPrimaryContainer,
+                                    modifier = Modifier.size(36.dp),
                                 )
+                            } else {
+                                IconButton(
+                                    onClick = onTogglePlayPause,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                                        tint = LumioTheme.colors.onPrimaryContainer,
+                                        modifier = Modifier.size(44.dp),
+                                    )
+                                }
                             }
+                        }
+
+                        IconButton(
+                            onClick = {
+                                onSeekBy(seekSec.seconds)
+                                buttonFeedback = "+${seekSec}s"
+                                coroutineScope.launch {
+                                    kotlinx.coroutines.delay(700L)
+                                    buttonFeedback = null
+                                }
+                            },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.5f)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FastForward,
+                                contentDescription = "Forward ${seekSec}s",
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp),
+                            )
                         }
                     }
 
-                    IconButton(
-                        onClick = { onSeekBy(seekSec.seconds) },
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f)),
+                    // Transport Button Feedback Pill
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = buttonFeedback != null,
+                        enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100)),
+                        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150)),
+                        modifier = Modifier.padding(bottom = 90.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.FastForward,
-                            contentDescription = "Forward ${seekSec}s",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp),
-                        )
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.85f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = buttonFeedback ?: "",
+                                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -230,6 +273,43 @@ fun PlaybackControls(
                     LaunchedEffect(currentPosMs, isUserSeeking) {
                         if (!isUserSeeking) {
                             seekSliderValue = currentPosMs
+                        }
+                    }
+
+                    // Scrubbing preview pill above timeline
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isUserSeeking,
+                        enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100), initialScale = 0.9f),
+                        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.9f),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.85f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val targetMs = seekSliderValue.toLong()
+                                val diffMs = targetMs - uiState.currentPosition.inWholeMilliseconds
+                                val diffSec = diffMs / 1000L
+                                Text(
+                                    text = TimeFormatter.formatDuration(targetMs),
+                                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                )
+                                if (diffSec != 0L) {
+                                    Text(
+                                        text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LumioTheme.colors.primary,
+                                    )
+                                }
+                            }
                         }
                     }
 
