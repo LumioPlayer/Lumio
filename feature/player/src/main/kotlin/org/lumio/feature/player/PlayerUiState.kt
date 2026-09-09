@@ -66,6 +66,7 @@ data class PlayerUiState(
     val videoRotation: Int? = null,
     val lyrics: org.lumio.feature.player.model.Lyrics? = null,
     val isLoadingLyrics: Boolean = false,
+    val isLyricsOffline: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
