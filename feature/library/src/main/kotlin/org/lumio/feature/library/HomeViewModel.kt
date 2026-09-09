@@ -74,18 +74,22 @@ class HomeViewModel @Inject constructor(
         PlaybackData(queue, currIndex, isPlaying)
     }
 
+    private val dismissedContinueIds = MutableStateFlow<Set<String>>(emptySet())
+
     val uiState: StateFlow<HomeUiState> = combine(
         mediaFlow,
         playbackFlow,
         isScanning,
-    ) { media, playback, scanning ->
-        val hero = media.continueWatching.firstOrNull() ?: media.recentlyAdded.firstOrNull() ?: media.allMedia.firstOrNull()
+        dismissedContinueIds,
+    ) { media, playback, scanning, dismissedIds ->
+        val activeContinue = media.continueWatching.filter { it.id !in dismissedIds }
+        val hero = activeContinue.firstOrNull() ?: media.recentlyAdded.firstOrNull() ?: media.allMedia.firstOrNull()
         val heroPosition = hero?.let { media.positionsMap[it.id] }
 
         HomeUiState.Success(
             heroItem = hero,
             heroPosition = heroPosition,
-            continueWatching = media.continueWatching,
+            continueWatching = activeContinue,
             recentlyAdded = media.recentlyAdded,
             audioTracks = media.audioTracks,
             videoTracks = media.videoTracks,
@@ -103,6 +107,13 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.Eagerly,
         initialValue = HomeUiState.Loading,
     )
+
+    fun dismissContinueWatching(mediaItem: org.lumio.core.model.media.MediaItem) {
+        dismissedContinueIds.value = dismissedContinueIds.value + mediaItem.id
+        viewModelScope.launch {
+            mediaRepository.clearPlaybackPosition(mediaItem.id)
+        }
+    }
 
     fun playQueueIndex(index: Int) {
         playbackEngine?.playQueueIndex(index)
