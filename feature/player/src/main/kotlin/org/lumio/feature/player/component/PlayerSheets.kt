@@ -32,7 +32,9 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
@@ -1108,6 +1110,7 @@ fun EqualizerSheet(
 fun LyricsSheet(
     uiState: PlayerUiState,
     onSeekTo: (Duration) -> Unit,
+    onRetry: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val lyrics = uiState.lyrics
@@ -1259,6 +1262,59 @@ fun LyricsSheet(
                                 style = LumioTheme.typography.bodyLarge,
                                 color = LumioTheme.colors.onSurface,
                             )
+                        }
+                    }
+                }
+                uiState.isLyricsOffline -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WifiOff,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "No Internet Connection",
+                                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                            Text(
+                                text = "Please connect to the internet to load synchronized lyrics",
+                                style = LumioTheme.typography.bodySmall,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = onRetry,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LumioTheme.colors.surfaceContainerHighest,
+                                    contentColor = LumioTheme.colors.primary,
+                                ),
+                                shape = RoundedCornerShape(20.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Retry",
+                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
                         }
                     }
                 }
