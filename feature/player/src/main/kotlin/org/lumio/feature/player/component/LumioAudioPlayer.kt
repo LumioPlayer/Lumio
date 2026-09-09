@@ -174,10 +174,18 @@ fun LumioAudioPlayer(
     )
 
     var isVolumeVisible by remember { mutableStateOf(false) }
+    var isDraggingVolume by remember { mutableStateOf(false) }
+    var localVolume by remember { mutableFloatStateOf(uiState.systemVolume) }
     var volumeTouchKey by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(isVolumeVisible, volumeTouchKey) {
-        if (isVolumeVisible) {
+    LaunchedEffect(uiState.systemVolume) {
+        if (!isDraggingVolume) {
+            localVolume = uiState.systemVolume
+        }
+    }
+
+    LaunchedEffect(isVolumeVisible, volumeTouchKey, isDraggingVolume) {
+        if (isVolumeVisible && !isDraggingVolume) {
             delay(1500)
             isVolumeVisible = false
         }
@@ -395,23 +403,26 @@ fun LumioAudioPlayer(
                         }
                     }
 
-                    // Dedicated Vertical Volume Gesture Zone (Right portion of album art area)
+                    // Dedicated Vertical Volume Gesture Zone & Right-side Vertical Volume Bar
                     Box(
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(110.dp)
-                            .height(270.dp)
+                            .sizeIn(maxWidth = 270.dp, maxHeight = 270.dp)
+                            .aspectRatio(1f)
                             .pointerInput(Unit) {
                                 detectDragGestures(
                                     onDragStart = {
+                                        isDraggingVolume = true
                                         isVolumeVisible = true
+                                        localVolume = uiState.systemVolume
                                         volumeTouchKey = System.currentTimeMillis()
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
+                                        isDraggingVolume = false
                                         volumeTouchKey = System.currentTimeMillis()
                                     },
                                     onDragCancel = {
+                                        isDraggingVolume = false
                                         volumeTouchKey = System.currentTimeMillis()
                                     },
                                     onDrag = { change, dragAmount ->
@@ -419,25 +430,24 @@ fun LumioAudioPlayer(
                                             change.consume()
                                             isVolumeVisible = true
                                             volumeTouchKey = System.currentTimeMillis()
-                                            // Matches video player gesture principle: vertical drag delta
-                                            val delta = -dragAmount.y / 240f
-                                            val newVol = (uiState.systemVolume + delta).coerceIn(0f, 1f)
-                                            onSetVolume(newVol)
+                                            val delta = -dragAmount.y / 200f
+                                            localVolume = (localVolume + delta).coerceIn(0f, 1f)
+                                            onSetVolume(localVolume)
                                         }
                                     },
                                 )
-                            }
-                            .padding(end = 12.dp),
+                            },
                         contentAlignment = Alignment.CenterEnd,
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isVolumeVisible,
                             enter = fadeIn(tween(150)) + slideInHorizontally(tween(150)) { it / 2 },
                             exit = fadeOut(tween(250)) + slideOutHorizontally(tween(250)) { it / 2 },
+                            modifier = Modifier.padding(end = 12.dp),
                         ) {
                             VerticalVolumeProgressBar(
-                                volume = uiState.systemVolume,
-                                isMuted = uiState.isMuted,
+                                volume = if (isDraggingVolume) localVolume else uiState.systemVolume,
+                                isMuted = if (isDraggingVolume) (localVolume <= 0.001f) else uiState.isMuted,
                             )
                         }
                     }
