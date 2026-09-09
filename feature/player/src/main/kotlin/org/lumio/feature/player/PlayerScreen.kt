@@ -252,6 +252,7 @@ fun PlayerRoute(
                 LyricsSheet(
                     uiState = uiState,
                     onSeekTo = viewModel::seekTo,
+                    onRetry = viewModel::retryLyrics,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
