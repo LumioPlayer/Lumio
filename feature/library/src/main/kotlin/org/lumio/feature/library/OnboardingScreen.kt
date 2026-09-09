@@ -271,7 +271,8 @@ private fun OnboardingWelcomePage() {
             modifier = Modifier
                 .size(160.dp)
                 .clip(RoundedCornerShape(32.dp))
-                .background(Color.Black),
+                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)), RoundedCornerShape(32.dp))
+                .background(LumioTheme.colors.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
@@ -316,9 +317,10 @@ private fun OnboardingThemePage(
     ) {
         Box(
             modifier = Modifier
-                .size(88.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black),
+                .size(96.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)), RoundedCornerShape(22.dp))
+                .background(LumioTheme.colors.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
@@ -482,9 +484,10 @@ private fun OnboardingPermissionPage(
     ) {
         Box(
             modifier = Modifier
-                .size(130.dp)
+                .size(136.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color.Black),
+                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)), RoundedCornerShape(28.dp))
+                .background(LumioTheme.colors.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
