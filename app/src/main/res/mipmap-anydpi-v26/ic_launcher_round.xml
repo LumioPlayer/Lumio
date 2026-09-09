@@ -4,19 +4,19 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#0E1217"
+        android:fillColor="#111317"
         android:pathData="M54,0 A54,54 0 1,0 54,108 A54,54 0 1,0 54,0 Z" />
     <!-- Left Horn -->
     <path
-        android:fillColor="#FF7A22"
+        android:fillColor="#425C73"
         android:pathData="M32,42 L23,23 C26,19 36,21 40,38 Z" />
     <!-- Right Horn -->
     <path
-        android:fillColor="#FF7A22"
+        android:fillColor="#425C73"
         android:pathData="M76,42 L85,23 C82,19 72,21 68,38 Z" />
     <!-- Monster Head / Cassette Body -->
     <path
-        android:fillColor="#FF7A22"
+        android:fillColor="#8FA8BF"
         android:pathData="M34,36 H74 C81.7,36 88,42.3 88,50 V66 C88,73.7 81.7,80 74,80 H34 C26.3,80 20,73.7 20,66 V50 C20,42.3 26.3,36 34,36 Z" />
     <!-- Left Eye -->
     <path
