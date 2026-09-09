@@ -547,24 +547,40 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun retryLyrics() {
+        val item = _uiState.value.mediaItem
+        if (item != null) {
+            loadLyricsFor(item)
+        }
+    }
+
     private fun loadLyricsFor(item: MediaItem) {
         lyricsJob?.cancel()
         if (!item.isAudio) {
-            _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false) }
+            _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
             return
         }
-        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = true) }
+        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = true, isLyricsOffline = false) }
         lyricsJob = viewModelScope.launch {
             try {
-                val lyrics = lrclibLyricsProvider?.getLyrics(
+                when (val result = lrclibLyricsProvider?.getLyrics(
                     title = item.title,
                     artist = item.artist,
                     album = item.album,
                     durationMs = item.durationMs,
-                )
-                _uiState.update { it.copy(lyrics = lyrics, isLoadingLyrics = false) }
+                )) {
+                    is org.lumio.feature.player.model.LyricsResult.Success -> {
+                        _uiState.update { it.copy(lyrics = result.lyrics, isLoadingLyrics = false, isLyricsOffline = false) }
+                    }
+                    org.lumio.feature.player.model.LyricsResult.Offline -> {
+                        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = true) }
+                    }
+                    else -> {
+                        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+                    }
+                }
             } catch (e: Exception) {
-                _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false) }
+                _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
             }
         }
     }
