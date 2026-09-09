@@ -202,7 +202,32 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Home> {
+            composable<Route.Home>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
                 HomeRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
@@ -216,7 +241,32 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Library> {
+            composable<Route.Library>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
                 val route = it.toRoute<Route.Library>()
                 LibraryRoute(
                     initialCategory = route.category ?: "All",
@@ -310,11 +360,11 @@ fun LumioApp(
                 },
                 popExitTransition = {
                     slideOutVertically(
-                        targetOffsetY = { it / 2 },
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetOffsetY = { it },
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
                     ) + scaleOut(
-                        targetScale = 0.92f,
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetScale = 0.90f,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
                     ) + fadeOut(animationSpec = tween(180))
                 },
             ) {
@@ -332,7 +382,32 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Favorites> {
+            composable<Route.Favorites>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
                 FavoritesRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                 )

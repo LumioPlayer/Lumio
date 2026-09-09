@@ -136,19 +136,28 @@ class FoldersViewModel @Inject constructor(
         initialValue = FolderSortOrder.NAME_ASC,
     )
 
+    companion object {
+        private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, FolderContents>()
+    }
+
     val folderContents: StateFlow<FolderContents> = currentPathFlow.flatMapLatest { currentPath ->
         val normalizedCurrent = normalizePath(currentPath)
         val breadcrumbs = buildBreadcrumbs(normalizedCurrent, defaultRootPath)
+        val cached = memoryCache[normalizedCurrent]
         flow {
-            emit(
-                FolderContents(
-                    currentPath = normalizedCurrent,
-                    breadcrumbs = breadcrumbs,
-                    subfolders = emptyList(),
-                    mediaFiles = emptyList(),
-                    isLoading = true,
+            if (cached != null) {
+                emit(cached.copy(breadcrumbs = breadcrumbs, isLoading = false))
+            } else {
+                emit(
+                    FolderContents(
+                        currentPath = normalizedCurrent,
+                        breadcrumbs = breadcrumbs,
+                        subfolders = emptyList(),
+                        mediaFiles = emptyList(),
+                        isLoading = true,
+                    )
                 )
-            )
+            }
 
             combine(
                 mediaRepository.getAllMedia(),
@@ -252,20 +261,22 @@ class FoldersViewModel @Inject constructor(
                         FolderSortOrder.TYPE -> filesInCurrentDir.sortedWith(compareBy({ !it.isVideo }, { it.title.lowercase() }))
                     }
 
-                    FolderContents(
+                    val result = FolderContents(
                         currentPath = normalizedCurrent,
                         breadcrumbs = breadcrumbs,
                         subfolders = sortedFolders,
                         mediaFiles = sortedFiles,
                         isLoading = false,
                     )
+                    memoryCache[normalizedCurrent] = result
+                    result
                 }
             }.collect { emit(it) }
         }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = FolderContents(
+        initialValue = memoryCache[defaultRootPath]?.copy(isLoading = false) ?: FolderContents(
             currentPath = defaultRootPath,
             breadcrumbs = listOf(Breadcrumb("Internal Storage", defaultRootPath)),
             subfolders = emptyList(),
