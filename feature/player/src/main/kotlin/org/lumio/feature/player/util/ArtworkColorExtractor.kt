@@ -133,7 +133,7 @@ object ArtworkColorExtractor {
                 val palette = extractFromBitmap(bitmap)
                 paletteCache.put(uri, palette)
                 return@withContext palette
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // Fallback to default
             }
         }
@@ -141,11 +141,31 @@ object ArtworkColorExtractor {
         DefaultPalette
     }
 
-    private fun extractFromBitmap(bitmap: Bitmap): ArtworkPalette {
-        val width = bitmap.width
-        val height = bitmap.height
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    private fun extractFromBitmap(rawBitmap: Bitmap): ArtworkPalette {
+        val safeBitmap = try {
+            val softwareBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && rawBitmap.config == Bitmap.Config.HARDWARE) {
+                rawBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return DefaultPalette
+            } else {
+                rawBitmap
+            }
+            if (softwareBitmap.width > 128 || softwareBitmap.height > 128) {
+                Bitmap.createScaledBitmap(softwareBitmap, 128, 128, true)
+            } else {
+                softwareBitmap
+            }
+        } catch (_: Throwable) {
+            return DefaultPalette
+        }
+
+        val width = safeBitmap.width
+        val height = safeBitmap.height
+        val pixels = try {
+            val p = IntArray(width * height)
+            safeBitmap.getPixels(p, 0, width, 0, 0, width, height)
+            p
+        } catch (_: Throwable) {
+            return DefaultPalette
+        }
 
         val histogram = IntArray(32768)
         var validPixelCount = 0

@@ -186,11 +186,7 @@ class Media3PlaybackEngine @Inject constructor(
     private fun ensurePlaybackServiceStarted() {
         try {
             val serviceIntent = Intent(context, LumioPlaybackService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(serviceIntent)
-            } else {
-                context.startService(serviceIntent)
-            }
+            context.startService(serviceIntent)
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to start LumioPlaybackService: ${e.message}")
         }

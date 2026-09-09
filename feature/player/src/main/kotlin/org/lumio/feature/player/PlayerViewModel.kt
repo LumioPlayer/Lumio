@@ -153,7 +153,11 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.audioSessionId.collect { sessionId ->
-                equalizerController?.attachAudioSession(sessionId)
+                try {
+                    equalizerController?.attachAudioSession(sessionId)
+                } catch (t: Throwable) {
+                    android.util.Log.w("PlayerViewModel", "Failed to attach audio session $sessionId: ${t.message}")
+                }
             }
         }
 
