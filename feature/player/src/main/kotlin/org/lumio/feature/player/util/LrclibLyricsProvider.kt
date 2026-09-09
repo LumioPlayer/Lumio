@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.lumio.feature.player.model.LyricLine
 import org.lumio.feature.player.model.Lyrics
+import org.lumio.feature.player.model.LyricsResult
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -21,7 +22,7 @@ import javax.inject.Singleton
 @Singleton
 class LrclibLyricsProvider @Inject constructor() {
 
-    private val cache = ConcurrentHashMap<String, Lyrics?>()
+    private val cache = ConcurrentHashMap<String, Lyrics>()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     suspend fun getLyrics(
@@ -29,16 +30,19 @@ class LrclibLyricsProvider @Inject constructor() {
         artist: String?,
         album: String? = null,
         durationMs: Long = 0L,
-    ): Lyrics? = withContext(Dispatchers.IO) {
-        if (title.isBlank()) return@withContext null
+    ): LyricsResult = withContext(Dispatchers.IO) {
+        if (title.isBlank()) return@withContext LyricsResult.NotFound
         val cacheKey = "${cleanTitle(title)}|${artist.orEmpty()}"
-        if (cache.containsKey(cacheKey)) {
-            return@withContext cache[cacheKey]
+        val cached = cache[cacheKey]
+        if (cached != null) {
+            return@withContext LyricsResult.Success(cached)
         }
 
-        val lyrics = fetchFromApi(title, artist, album, durationMs)
-        cache[cacheKey] = lyrics
-        lyrics
+        val result = fetchFromApi(title, artist, album, durationMs)
+        if (result is LyricsResult.Success) {
+            cache[cacheKey] = result.lyrics
+        }
+        result
     }
 
     private fun cleanTitle(raw: String): String {
@@ -54,54 +58,69 @@ class LrclibLyricsProvider @Inject constructor() {
         rawArtist: String?,
         rawAlbum: String?,
         durationMs: Long,
-    ): Lyrics? {
+    ): LyricsResult {
         val title = cleanTitle(rawTitle)
         val artist = rawArtist?.trim().orEmpty()
         val durationSec = if (durationMs > 0) (durationMs / 1000).toInt() else null
+        var encounteredOffline = false
 
         // 1. Try /api/get if artist is present
         if (artist.isNotBlank()) {
             val queryParams = mutableListOf(
                 "track_name=${URLEncoder.encode(title, "UTF-8")}",
-                "artist_name=${URLEncoder.encode(artist, "UTF-8")}"
+                "artist_name=${URLEncoder.encode(artist, "UTF-8")}",
             )
-            rawAlbum?.takeIf { it.isNotBlank() }?.let {
-                queryParams.add("album_name=${URLEncoder.encode(it, "UTF-8")}")
+            if (!rawAlbum.isNullOrBlank()) {
+                queryParams.add("album_name=${URLEncoder.encode(rawAlbum.trim(), "UTF-8")}")
             }
             if (durationSec != null && durationSec > 0) {
                 queryParams.add("duration=$durationSec")
             }
 
             val url = "https://lrclib.net/api/get?${queryParams.joinToString("&")}"
-            val response = executeGet(url)
-            if (response != null) {
-                val parsed = parseLyricsResponse(response, title, artist)
-                if (parsed != null) return parsed
+            when (val result = executeGet(url)) {
+                is HttpResult.Success -> {
+                    val parsed = parseLyricsResponse(result.body, title, artist)
+                    if (parsed != null) return LyricsResult.Success(parsed)
+                }
+                is HttpResult.Error -> {
+                    if (result.isOffline) encounteredOffline = true
+                }
             }
         }
 
         // 2. Fallback to /api/search?q=...
         val searchQ = if (artist.isNotBlank()) "$artist $title" else title
         val searchUrl = "https://lrclib.net/api/search?q=${URLEncoder.encode(searchQ, "UTF-8")}"
-        val searchResponse = executeGet(searchUrl) ?: return null
-
-        try {
-            val jsonArray = json.parseToJsonElement(searchResponse).jsonArray
-            for (element in jsonArray) {
-                val obj = element.jsonObject
-                val parsed = parseLyricsObject(obj, title, artist)
-                if (parsed != null && (parsed.lines.isNotEmpty() || !parsed.plainLyrics.isNullOrBlank())) {
-                    return parsed
+        when (val searchResult = executeGet(searchUrl)) {
+            is HttpResult.Success -> {
+                try {
+                    val jsonArray = json.parseToJsonElement(searchResult.body).jsonArray
+                    for (element in jsonArray) {
+                        val obj = element.jsonObject
+                        val parsed = parseLyricsObject(obj, title, artist)
+                        if (parsed != null && (parsed.lines.isNotEmpty() || !parsed.plainLyrics.isNullOrBlank())) {
+                            return LyricsResult.Success(parsed)
+                        }
+                    }
+                } catch (e: Exception) {
+                    // Ignore parse failures
                 }
             }
-        } catch (e: Exception) {
-            // Ignore parse failures
+            is HttpResult.Error -> {
+                if (searchResult.isOffline) encounteredOffline = true
+            }
         }
 
-        return null
+        return if (encounteredOffline) LyricsResult.Offline else LyricsResult.NotFound
     }
 
-    private fun executeGet(urlString: String): String? {
+    private sealed interface HttpResult {
+        data class Success(val body: String) : HttpResult
+        data class Error(val isOffline: Boolean) : HttpResult
+    }
+
+    private fun executeGet(urlString: String): HttpResult {
         return try {
             val url = URL(urlString)
             val conn = url.openConnection() as HttpURLConnection
@@ -113,12 +132,21 @@ class LrclibLyricsProvider @Inject constructor() {
 
             val code = conn.responseCode
             if (code in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                HttpResult.Success(body)
             } else {
-                null
+                HttpResult.Error(isOffline = false)
             }
+        } catch (e: java.net.UnknownHostException) {
+            HttpResult.Error(isOffline = true)
+        } catch (e: java.net.ConnectException) {
+            HttpResult.Error(isOffline = true)
+        } catch (e: java.net.SocketTimeoutException) {
+            HttpResult.Error(isOffline = true)
+        } catch (e: java.io.IOException) {
+            HttpResult.Error(isOffline = true)
         } catch (e: Exception) {
-            null
+            HttpResult.Error(isOffline = false)
         }
     }
 
