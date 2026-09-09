@@ -14,3 +14,10 @@ data class Lyrics(
     val plainLyrics: String? = null,
     val isSynced: Boolean = false,
 )
+
+sealed interface LyricsResult {
+    data class Success(val lyrics: Lyrics) : LyricsResult
+    data object NotFound : LyricsResult
+    data object Offline : LyricsResult
+}
+
