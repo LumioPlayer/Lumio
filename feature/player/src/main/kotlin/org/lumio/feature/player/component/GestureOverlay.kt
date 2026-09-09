@@ -37,6 +37,60 @@ fun GestureOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .pointerInput(isLocked, anyDragEnabled, volumeGestureEnabled, brightnessGestureEnabled, seekGestureEnabled) {
+                if (!isLocked && anyDragEnabled) {
+                    var accumulatedSeekDeltaMs = 0L
+                    var dragDirectionLocked: Int = 0 // 0 = uncommitted, 1 = vertical, 2 = horizontal
+                    detectDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                            accumulatedSeekDeltaMs = 0L
+                            dragDirectionLocked = 0
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            accumulatedSeekDeltaMs = 0L
+                            dragDirectionLocked = 0
+                            onDragEnd()
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            accumulatedSeekDeltaMs = 0L
+                            dragDirectionLocked = 0
+                            onDragEnd()
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val screenWidth = size.width
+                            val startX = change.position.x - dragAmount.x
+
+                            if (dragDirectionLocked == 0) {
+                                if (Math.abs(dragAmount.y) > Math.abs(dragAmount.x) * 1.1f) {
+                                    dragDirectionLocked = 1
+                                } else if (Math.abs(dragAmount.x) > Math.abs(dragAmount.y) * 1.1f) {
+                                    dragDirectionLocked = 2
+                                }
+                            }
+
+                            if (dragDirectionLocked == 1) {
+                                // Vertical swipe (Brightness on left, Volume on right)
+                                val delta = -dragAmount.y / size.height
+                                if (startX < screenWidth * 0.5f) {
+                                    if (brightnessGestureEnabled) onBrightnessDrag(delta)
+                                } else {
+                                    if (volumeGestureEnabled) onVolumeDrag(delta)
+                                }
+                            } else if (dragDirectionLocked == 2) {
+                                // Horizontal swipe (Seek)
+                                if (seekGestureEnabled) {
+                                    accumulatedSeekDeltaMs += (dragAmount.x * 120).toLong()
+                                    onSeekDrag(accumulatedSeekDeltaMs)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
             .pointerInput(isLocked, doubleTapSeekSeconds) {
                 if (isLocked) {
                     detectTapGestures(
@@ -51,48 +105,6 @@ fun GestureOverlay(
                                 onDoubleTapSeek((-doubleTapSeekSeconds).seconds)
                             } else if (offset.x > screenWidth * 0.6f) {
                                 onDoubleTapSeek(doubleTapSeekSeconds.seconds)
-                            }
-                        },
-                    )
-                }
-            }
-            .pointerInput(isLocked, anyDragEnabled, volumeGestureEnabled, brightnessGestureEnabled, seekGestureEnabled) {
-                if (!isLocked && anyDragEnabled) {
-                    var accumulatedSeekDeltaMs = 0L
-                    detectDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            accumulatedSeekDeltaMs = 0L
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                            accumulatedSeekDeltaMs = 0L
-                            onDragEnd()
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            accumulatedSeekDeltaMs = 0L
-                            onDragEnd()
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            val screenWidth = size.width
-                            val startX = change.position.x - dragAmount.x
-
-                            if (Math.abs(dragAmount.y) > Math.abs(dragAmount.x)) {
-                                // Vertical swipe (Brightness on left, Volume on right)
-                                val delta = -dragAmount.y / size.height
-                                if (startX < screenWidth * 0.5f) {
-                                    if (brightnessGestureEnabled) onBrightnessDrag(delta)
-                                } else {
-                                    if (volumeGestureEnabled) onVolumeDrag(delta)
-                                }
-                            } else {
-                                // Horizontal swipe (Seek)
-                                if (seekGestureEnabled) {
-                                    accumulatedSeekDeltaMs += (dragAmount.x * 150).toLong()
-                                    onSeekDrag(accumulatedSeekDeltaMs)
-                                }
                             }
                         },
                     )

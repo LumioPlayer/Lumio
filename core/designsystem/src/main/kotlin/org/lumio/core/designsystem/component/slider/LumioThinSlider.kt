@@ -4,8 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,47 +69,35 @@ fun LumioThinSlider(
             .height(44.dp)
             .pointerInput(enabled, valueRange) {
                 if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = { offset ->
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        val startFrac = (down.position.x / widthPx).coerceIn(0f, 1f)
                         isDragging = true
-                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        dragProgress = frac
-                        val newValue = valueRange.start + (frac * rangeSpan)
-                        onValueChange(newValue)
-                        val success = tryAwaitRelease()
-                        isDragging = false
-                        if (success) {
-                            onValueChangeFinished?.invoke()
+                        dragProgress = startFrac
+                        val initialVal = valueRange.start + (startFrac * rangeSpan)
+                        onValueChange(initialVal)
+                        down.consume()
+
+                        val currentPointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == currentPointerId }
+                            if (change == null || change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                change?.consume()
+                                isDragging = false
+                                onValueChangeFinished?.invoke()
+                                break
+                            }
+                            val currentFrac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            dragProgress = currentFrac
+                            val updatedVal = valueRange.start + (currentFrac * rangeSpan)
+                            onValueChange(updatedVal)
+                            change.consume()
                         }
-                    },
-                )
-            }
-            .pointerInput(enabled, valueRange) {
-                if (!enabled) return@pointerInput
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        dragProgress = frac
-                        val newValue = valueRange.start + (frac * rangeSpan)
-                        onValueChange(newValue)
-                    },
-                    onDragEnd = {
-                        isDragging = false
-                        onValueChangeFinished?.invoke()
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        onValueChangeFinished?.invoke()
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        dragProgress = frac
-                        val newValue = valueRange.start + (frac * rangeSpan)
-                        onValueChange(newValue)
-                    },
-                )
+                    }
+                }
             },
         contentAlignment = Alignment.Center,
     ) {

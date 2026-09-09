@@ -38,6 +38,7 @@ class PlayerViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
     private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
     private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
+    private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -47,6 +48,7 @@ class PlayerViewModel @Inject constructor(
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var lyricsJob: Job? = null
     private var currentMediaItem: MediaItem? = null
 
     init {
@@ -108,10 +110,21 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            playbackEngine.currentMedia.collect { item ->
+            combine(
+                playbackEngine.currentMedia,
+                mediaRepository.getFavorites(),
+            ) { item, favs ->
+                item to (item != null && favs.any { f -> f.id == item.id })
+            }.collect { (item, isFav) ->
                 if (item != null) {
+                    val prevItem = currentMediaItem
                     currentMediaItem = item
-                    _uiState.update { it.copy(mediaItem = item) }
+                    _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
+                    if (prevItem?.id != item.id) {
+                        loadLyricsFor(item)
+                    }
+                } else {
+                    _uiState.update { it.copy(isFavorite = false, lyrics = null, isLoadingLyrics = false) }
                 }
             }
         }
@@ -153,7 +166,11 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.audioSessionId.collect { sessionId ->
-                equalizerController?.attachAudioSession(sessionId)
+                try {
+                    equalizerController?.attachAudioSession(sessionId)
+                } catch (t: Throwable) {
+                    android.util.Log.w("PlayerViewModel", "Failed to attach audio session $sessionId: ${t.message}")
+                }
             }
         }
 
@@ -162,13 +179,6 @@ class PlayerViewModel @Inject constructor(
                 eq.state.collect { eqState ->
                     _uiState.update { it.copy(equalizerState = eqState) }
                 }
-            }
-        }
-
-        viewModelScope.launch {
-            mediaRepository.getFavorites().collect { favs ->
-                val currId = _uiState.value.mediaItem?.id
-                _uiState.update { it.copy(isFavorite = favs.any { f -> f.id == currId }) }
             }
         }
 
@@ -185,6 +195,23 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
+
+        viewModelScope.launch {
+            playbackEngine.decoderPriority.collect { priority ->
+                _uiState.update { it.copy(decoderPriority = priority) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.videoDimensions.collect { (w, h, rot) ->
+                _uiState.update { it.copy(videoWidth = w, videoHeight = h, videoRotation = rot) }
+            }
+        }
+
+        viewModelScope.launch {
+            val initialPrefs = userDataRepository.userPreferences.first()
+            playbackEngine.setDecoderPriority(initialPrefs.advanced.decoderPriority)
+        }
     }
 
     fun loadMedia(mediaItemId: String) {
@@ -193,6 +220,7 @@ class PlayerViewModel @Inject constructor(
             if (current != null && current.id == mediaItemId) {
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current) }
+                loadLyricsFor(current)
                 return@launch
             }
 
@@ -314,6 +342,14 @@ class PlayerViewModel @Inject constructor(
         playbackEngine.selectSubtitleTrack(trackId)
     }
 
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
+        _uiState.update { it.copy(decoderPriority = priority) }
+        playbackEngine.setDecoderPriority(priority)
+        viewModelScope.launch {
+            userDataRepository.setDecoderPriority(priority)
+        }
+    }
+
     fun toggleControlsVisibility() {
         if (_uiState.value.isLocked) return
         val newVisibility = !_uiState.value.isControlsVisible
@@ -392,7 +428,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setSystemVolume(fraction: Float) {
-        volumeController?.setVolume(fraction)
+        val clamped = fraction.coerceIn(0f, 1f)
+        _uiState.update { it.copy(systemVolume = clamped, isMuted = clamped <= 0.001f) }
+        volumeController?.setVolume(clamped)
     }
 
     fun toggleMute() {
@@ -465,7 +503,11 @@ class PlayerViewModel @Inject constructor(
 
         val item = currentMediaItem ?: return
         val pos = _uiState.value.currentPosition
-        val dur = _uiState.value.duration
+        val dur = if (_uiState.value.duration > Duration.ZERO) {
+            _uiState.value.duration
+        } else {
+            item.durationMs.milliseconds
+        }
         if (dur > Duration.ZERO) {
             mediaRepository.savePlaybackPosition(
                 PlaybackPosition(
@@ -502,6 +544,52 @@ class PlayerViewModel @Inject constructor(
         val item = _uiState.value.mediaItem ?: return
         viewModelScope.launch {
             mediaRepository.toggleFavorite(item.id)
+        }
+    }
+
+    fun retryLyrics() {
+        val item = _uiState.value.mediaItem
+        if (item != null) {
+            loadLyricsFor(item)
+        }
+    }
+
+    private fun loadLyricsFor(item: MediaItem) {
+        lyricsJob?.cancel()
+        if (!item.isAudio) {
+            _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+            return
+        }
+        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = true, isLyricsOffline = false) }
+        lyricsJob = viewModelScope.launch {
+            try {
+                when (val result = lrclibLyricsProvider?.getLyrics(
+                    title = item.title,
+                    artist = item.artist,
+                    album = item.album,
+                    durationMs = item.durationMs,
+                )) {
+                    is org.lumio.feature.player.model.LyricsResult.Success -> {
+                        _uiState.update { it.copy(lyrics = result.lyrics, isLoadingLyrics = false, isLyricsOffline = false) }
+                    }
+                    org.lumio.feature.player.model.LyricsResult.Offline -> {
+                        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = true) }
+                    }
+                    else -> {
+                        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+            }
+        }
+    }
+
+    fun stopVideo() {
+        viewModelScope.launch {
+            saveCurrentPosition()
+            playbackEngine.stop()
+            _uiState.update { it.copy(mediaItem = null) }
         }
     }
 

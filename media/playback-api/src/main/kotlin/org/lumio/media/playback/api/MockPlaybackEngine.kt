@@ -54,6 +54,12 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableAudioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = mutableAudioSessionId.asStateFlow()
 
+    val mutableDecoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
+    override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = mutableDecoderPriority.asStateFlow()
+
+    val mutableVideoDimensions = MutableStateFlow(Triple(0, 0, 0))
+    override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = mutableVideoDimensions.asStateFlow()
+
     var lastLoadedUri: String? = null
         private set
     var playbackSpeed: Float = 1.0f
@@ -64,6 +70,11 @@ class MockPlaybackEngine : PlaybackEngine {
         private set
     var isReleased: Boolean = false
         private set
+
+    override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
+        mutableDecoderPriority.value = priority
+    }
+
 
     override suspend fun load(uri: String, startPosition: Duration) {
         lastLoadedUri = uri

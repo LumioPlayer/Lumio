@@ -10,26 +10,34 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.lumio.core.designsystem.theme.LumioAmber
+import org.lumio.core.designsystem.theme.LumioSlateDark
 import org.lumio.core.designsystem.theme.LumioTheme
 
 /**
- * Lumio Brand Logo: Minimalist geometric fox silhouette enveloping a play triangle.
- * Based on the Lumio brand specification and logo design.
+ * Lumio Brand Logo: Minimalist flaticon mascot - the cute Cassette Monster.
+ * Features a retro cassette tape cartridge body, playful monster horns,
+ * expressive shining spool eyes, a happy smile with a tiny fang, and
+ * a bottom media play triangle.
  */
 @Composable
 fun LumioLogo(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     primaryColor: Color = LumioTheme.colors.primary,
-    accentColor: Color = LumioAmber,
+    accentColor: Color = LumioSlateDark,
     isMonochrome: Boolean = false,
 ) {
     Box(
@@ -37,16 +45,17 @@ fun LumioLogo(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(size)) {
-            drawLumioFox(
-                primaryColor = if (isMonochrome) primaryColor else accentColor,
-                triangleColor = if (isMonochrome) primaryColor else accentColor,
+            drawLumioCassetteMonster(
+                primaryColor = primaryColor,
+                accentColor = if (isMonochrome) primaryColor else accentColor,
+                isMonochrome = isMonochrome,
             )
         }
     }
 }
 
 /**
- * Lumio Brand Header containing Fox icon + "Lumio" logotype.
+ * Lumio Brand Header containing cute Cassette Monster icon + "Lumio" logotype.
  */
 @Composable
 fun LumioBrandHeader(
@@ -71,65 +80,78 @@ fun LumioBrandHeader(
     }
 }
 
-private fun DrawScope.drawLumioFox(
+private fun DrawScope.drawLumioCassetteMonster(
     primaryColor: Color,
-    triangleColor: Color,
+    accentColor: Color,
+    isMonochrome: Boolean,
 ) {
     val w = size.width
     val h = size.height
+    val hornColor = if (isMonochrome) primaryColor else accentColor
 
-    // 1. Geometric Fox Head & Body Arc
-    val foxPath = Path().apply {
-        // Start at top ear tip
-        moveTo(w * 0.46f, h * 0.08f)
-        // Back of ear down to head
-        lineTo(w * 0.36f, h * 0.22f)
-        // Forehead down into arched back
-        cubicTo(
-            w * 0.16f, h * 0.36f,
-            w * 0.10f, h * 0.58f,
-            w * 0.28f, h * 0.82f,
-        )
-        // Tail/body arc bottom curve tapering inward
-        cubicTo(
-            w * 0.38f, h * 0.94f,
-            w * 0.44f, h * 0.94f,
-            w * 0.48f, h * 0.86f,
-        )
-        // Inside arc tracing upward around the play triangle
-        cubicTo(
-            w * 0.28f, h * 0.68f,
-            w * 0.32f, h * 0.44f,
-            w * 0.58f, h * 0.38f,
-        )
-        // Snout top ridge extending rightward
-        lineTo(w * 0.88f, h * 0.48f)
-        // Tip of snout
-        cubicTo(
-            w * 0.94f, h * 0.50f,
-            w * 0.94f, h * 0.54f,
-            w * 0.86f, h * 0.56f,
-        )
-        // Jaw / cheek returning back
-        cubicTo(
-            w * 0.72f, h * 0.60f,
-            w * 0.60f, h * 0.52f,
-            w * 0.52f, h * 0.42f,
-        )
-        // Front ear ridge up to ear tip
-        lineTo(w * 0.46f, h * 0.08f)
+    // 1. Sleek Minimalist Monster Horns
+    val leftHorn = Path().apply {
+        moveTo(w * 0.30f, h * 0.38f)
+        lineTo(w * 0.21f, h * 0.16f)
+        cubicTo(w * 0.24f, h * 0.11f, w * 0.34f, h * 0.13f, w * 0.41f, h * 0.30f)
         close()
     }
+    drawPath(path = leftHorn, color = hornColor)
 
-    drawPath(path = foxPath, color = primaryColor)
-
-    // 2. Play Triangle nestled in the belly of the fox
-    val playTriangle = Path().apply {
-        moveTo(w * 0.42f, h * 0.54f)
-        lineTo(w * 0.42f, h * 0.82f)
-        lineTo(w * 0.72f, h * 0.68f)
+    val rightHorn = Path().apply {
+        moveTo(w * 0.70f, h * 0.38f)
+        lineTo(w * 0.79f, h * 0.16f)
+        cubicTo(w * 0.76f, h * 0.11f, w * 0.66f, h * 0.13f, w * 0.59f, h * 0.30f)
         close()
     }
+    drawPath(path = rightHorn, color = hornColor)
 
-    drawPath(path = playTriangle, color = triangleColor)
+    // 2. Bold Rounded Squircle Head / Cassette Body
+    val bodyLeft = w * 0.14f
+    val bodyTop = h * 0.28f
+    val bodyWidth = w * 0.72f
+    val bodyHeight = h * 0.60f
+    val cornerRadius = w * 0.18f
+
+    drawRoundRect(
+        color = primaryColor,
+        topLeft = Offset(bodyLeft, bodyTop),
+        size = Size(bodyWidth, bodyHeight),
+        cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+    )
+
+    // 3. Two Bold Circular Monster Spool Eyes
+    val eyeColor = Color(0xFF0E1217)
+    val eyeRadius = w * 0.10f
+    val eyeY = h * 0.52f
+    val leftEyeCenter = Offset(w * 0.38f, eyeY)
+    val rightEyeCenter = Offset(w * 0.62f, eyeY)
+
+    drawCircle(color = eyeColor, radius = eyeRadius, center = leftEyeCenter)
+    drawCircle(color = eyeColor, radius = eyeRadius, center = rightEyeCenter)
+
+    // 4. Crisp White Eye Catchlights
+    val catchlightRadius = eyeRadius * 0.36f
+    drawCircle(
+        color = Color.White,
+        radius = catchlightRadius,
+        center = Offset(leftEyeCenter.x + eyeRadius * 0.22f, leftEyeCenter.y - eyeRadius * 0.22f),
+    )
+    drawCircle(
+        color = Color.White,
+        radius = catchlightRadius,
+        center = Offset(rightEyeCenter.x + eyeRadius * 0.22f, rightEyeCenter.y - eyeRadius * 0.22f),
+    )
+
+    // 5. Play Mark Smile / Media Symbol (Center)
+    val playPath = Path().apply {
+        val cx = w * 0.50f
+        val cy = h * 0.71f
+        val s = w * 0.065f
+        moveTo(cx - s * 0.8f, cy - s)
+        lineTo(cx + s * 1.1f, cy)
+        lineTo(cx - s * 0.8f, cy + s)
+        close()
+    }
+    drawPath(path = playPath, color = Color.White)
 }
