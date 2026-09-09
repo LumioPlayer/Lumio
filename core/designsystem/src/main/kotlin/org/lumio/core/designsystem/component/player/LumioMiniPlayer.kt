@@ -36,6 +36,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,19 +100,25 @@ fun LumioMiniPlayer(
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
 ) {
+    var lastActiveItem by remember { mutableStateOf<MediaItem?>(mediaItem) }
+    if (mediaItem != null) {
+        lastActiveItem = mediaItem
+    }
+    val currentDisplayItem = mediaItem ?: lastActiveItem
+
     AnimatedVisibility(
         visible = mediaItem != null,
         enter = slideInVertically(
             initialOffsetY = { it },
-            animationSpec = tween(240, easing = FastOutSlowInEasing),
+            animationSpec = tween(260, easing = FastOutSlowInEasing),
         ) + fadeIn(animationSpec = tween(200)),
         exit = slideOutVertically(
             targetOffsetY = { it },
-            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            animationSpec = tween(240, easing = FastOutSlowInEasing),
         ) + fadeOut(animationSpec = tween(180)),
         modifier = modifier,
     ) {
-        if (mediaItem == null) return@AnimatedVisibility
+        val item = currentDisplayItem ?: return@AnimatedVisibility
 
         Surface(
             modifier = Modifier
@@ -129,10 +139,10 @@ fun LumioMiniPlayer(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val uri = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                    val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
 
                     // Differentiated Thumbnail: 48x48 Squircle for Audio, 58x34 16:9 for Video
-                    if (mediaItem.isAudio) {
+                    if (item.isAudio) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -143,7 +153,7 @@ fun LumioMiniPlayer(
                             if (uri != null) {
                                 AsyncImage(
                                     model = uri,
-                                    contentDescription = mediaItem.title,
+                                    contentDescription = item.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.matchParentSize(),
                                 )
@@ -167,7 +177,7 @@ fun LumioMiniPlayer(
                             if (uri != null) {
                                 AsyncImage(
                                     model = uri,
-                                    contentDescription = mediaItem.title,
+                                    contentDescription = item.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.matchParentSize(),
                                 )
@@ -189,7 +199,7 @@ fun LumioMiniPlayer(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = mediaItem.title,
+                            text = item.title,
                             style = LumioTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                             ),
@@ -198,11 +208,11 @@ fun LumioMiniPlayer(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val subtitle: String = when {
-                            !mediaItem.artist.isNullOrBlank() -> mediaItem.artist!!
-                            !mediaItem.album.isNullOrBlank() -> mediaItem.album!!
-                            mediaItem.formattedResolution != null -> "Video • ${mediaItem.formattedResolution}"
-                            mediaItem.folderName.isNotBlank() -> mediaItem.folderName
-                            else -> if (mediaItem.isAudio) "Audio Track" else "Video"
+                            !item.artist.isNullOrBlank() -> item.artist!!
+                            !item.album.isNullOrBlank() -> item.album!!
+                            item.formattedResolution != null -> "Video • ${item.formattedResolution}"
+                            item.folderName.isNotBlank() -> item.folderName
+                            else -> if (item.isAudio) "Audio Track" else "Video"
                         }
                         Text(
                             text = subtitle,
@@ -232,7 +242,7 @@ fun LumioMiniPlayer(
                     }
 
                     // Next Track Action (for Audio)
-                    if (mediaItem.isAudio && onNextClick != null) {
+                    if (item.isAudio && onNextClick != null) {
                         IconButton(
                             onClick = onNextClick,
                             modifier = Modifier.size(36.dp),
