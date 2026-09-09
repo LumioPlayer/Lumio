@@ -20,6 +20,7 @@ interface MediaRepository {
     fun getPlaybackPosition(mediaItemId: String): Flow<PlaybackPosition?>
     fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>>
     suspend fun savePlaybackPosition(position: PlaybackPosition)
+    suspend fun clearPlaybackPosition(mediaItemId: String)
     suspend fun toggleFavorite(mediaItemId: String)
     suspend fun rescanMedia()
     suspend fun clearWatchHistory()
