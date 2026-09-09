@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -60,6 +61,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
@@ -806,12 +816,32 @@ fun QueueSheet(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "${index + 1}",
-                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha),
-                                modifier = Modifier.width(28.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = LumioTheme.colors.surfaceContainerHighest,
+                                modifier = Modifier.size(42.dp),
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    val model = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
+                                    if (model != null) {
+                                        AsyncImage(
+                                            model = model,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1076,65 +1106,194 @@ fun EqualizerSheet(
 
 @Composable
 fun LyricsSheet(
-    mediaItem: MediaItem?,
+    uiState: PlayerUiState,
+    onSeekTo: (Duration) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lyrics = uiState.lyrics
+    val lines = lyrics?.lines ?: emptyList()
+    val isSynced = lyrics?.isSynced == true && lines.isNotEmpty()
+    val currentPosMs = uiState.currentPosition.inWholeMilliseconds
+
+    val activeIndex = if (isSynced) {
+        lines.indexOfLast { it.timestampMs <= currentPosMs }
+    } else -1
+
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) {
+            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+        }
+    }
+
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = "Lyrics",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
-                modifier = Modifier.align(Alignment.Start),
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Icon(
-                imageVector = Icons.Default.Audiotrack,
-                contentDescription = null,
-                tint = LumioTheme.colors.primary.copy(alpha = 0.4f),
-                modifier = Modifier.size(48.dp),
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = mediaItem?.title ?: "Track",
-                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = LumioTheme.colors.onSurface,
-                textAlign = TextAlign.Center,
-            )
-
-            Text(
-                text = mediaItem?.artist ?: "Unknown Artist",
-                style = LumioTheme.typography.bodyMedium,
-                color = LumioTheme.colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = LumioTheme.colors.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "No synchronized lyrics file found for this track.\nPlace an .lrc file in the same folder with the same name to see synced lyrics.",
-                    style = LumioTheme.typography.bodyMedium,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(20.dp),
-                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = "Lyrics",
+                        style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                    uiState.mediaItem?.let { item ->
+                        val sub = item.artist ?: item.album
+                        if (!sub.isNullOrBlank()) {
+                            Text(
+                                text = "${item.title} • $sub",
+                                style = LumioTheme.typography.labelSmall,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (isSynced) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = LumioTheme.colors.primary.copy(alpha = 0.15f),
+                    ) {
+                        Text(
+                            text = "SYNCED",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                            ),
+                            color = LumioTheme.colors.primary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+
+            when {
+                uiState.isLoadingLyrics -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(32.dp),
+                                color = LumioTheme.colors.primary,
+                                strokeWidth = 2.5.dp,
+                            )
+                            Text(
+                                text = "Searching lyrics...",
+                                style = LumioTheme.typography.bodyMedium,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                isSynced -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        itemsIndexed(lines) { index, line ->
+                            val isActive = index == activeIndex
+                            val isPast = index < activeIndex
+                            val textColor by animateColorAsState(
+                                targetValue = if (isActive) LumioTheme.colors.primary else if (isPast) LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f) else LumioTheme.colors.onSurface.copy(alpha = 0.8f),
+                                label = "lyricTextColor",
+                            )
+
+                            Text(
+                                text = line.text.ifBlank { "♪" },
+                                style = if (isActive) {
+                                    LumioTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp,
+                                        lineHeight = 26.sp,
+                                    )
+                                } else {
+                                    LumioTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 16.sp,
+                                        lineHeight = 22.sp,
+                                    )
+                                },
+                                color = textColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        onSeekTo(line.timestampMs.milliseconds)
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                !lyrics?.plainLyrics.isNullOrBlank() -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(lyrics!!.plainLyrics!!.lines()) { textLine ->
+                            Text(
+                                text = textLine,
+                                style = LumioTheme.typography.bodyLarge,
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.Audiotrack,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary.copy(alpha = 0.35f),
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "No lyrics found",
+                                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "No synchronized or plain lyrics available",
+                                style = LumioTheme.typography.bodySmall,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
         }
     }
 }
