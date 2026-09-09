@@ -4,6 +4,7 @@
 package org.lumio.feature.player
 
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -116,6 +117,15 @@ fun PlayerRoute(
             lower.endsWith(".opus") || lower.contains("/audio/")
     }
 
+    val handleBack = {
+        if (!isAudio) {
+            viewModel.stopVideo()
+        }
+        onBackClick()
+    }
+
+    BackHandler(onBack = handleBack)
+
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -146,7 +156,7 @@ fun PlayerRoute(
         } else {
             PlayerScreen(
                 uiState = uiState,
-                onBackClick = onBackClick,
+                onBackClick = handleBack,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSeekTo = viewModel::seekTo,
                 onSeekBy = viewModel::seekBy,
@@ -240,7 +250,8 @@ fun PlayerRoute(
             }
             ActiveSheet.LYRICS -> {
                 LyricsSheet(
-                    mediaItem = uiState.mediaItem,
+                    uiState = uiState,
+                    onSeekTo = viewModel::seekTo,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
