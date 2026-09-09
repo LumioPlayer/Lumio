@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -261,25 +263,26 @@ private fun OnboardingWelcomePage() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(96.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(LumioTheme.colors.surfaceContainer),
+                .size(160.dp)
+                .clip(RoundedCornerShape(32.dp))
+                .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            LumioLogo(
-                size = 56.dp,
-                primaryColor = LumioTheme.colors.primary,
-                accentColor = LumioTheme.colors.primary,
+            AsyncImage(
+                model = R.drawable.mascot_onboarding_welcome,
+                contentDescription = "Lumio Monster Mascot",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         Text(
             text = "Your Media, Refined",
@@ -288,7 +291,7 @@ private fun OnboardingWelcomePage() {
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Text(
             text = "A high-performance local media player engineered for precision audio fidelity and fluid cinematic video playback. Free of ads, tracking, and cloud dependencies.",
@@ -311,14 +314,22 @@ private fun OnboardingThemePage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = Icons.Default.Palette,
-            contentDescription = null,
-            tint = LumioTheme.colors.primary,
-            modifier = Modifier.size(36.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = R.drawable.mascot_onboarding_theme,
+                contentDescription = "Appearance Mascot",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = "Appearance",
@@ -327,7 +338,7 @@ private fun OnboardingThemePage(
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Text(
             text = "Choose your preferred theme. Defaults to pure OLED Black for optimum contrast and power savings.",
@@ -336,7 +347,7 @@ private fun OnboardingThemePage(
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -471,20 +482,35 @@ private fun OnboardingPermissionPage(
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(
-                    if (hasPermission) Color(0xFF1B5E20).copy(alpha = 0.25f)
-                    else LumioTheme.colors.surfaceContainer
-                ),
+                .size(130.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = if (hasPermission) Icons.Default.CheckCircle else Icons.Default.FolderShared,
-                contentDescription = null,
-                tint = if (hasPermission) Color(0xFF4CAF50) else LumioTheme.colors.primary,
-                modifier = Modifier.size(36.dp),
+            AsyncImage(
+                model = R.drawable.mascot_onboarding_media,
+                contentDescription = "Library Access Mascot",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
+            if (hasPermission) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2E7D32)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Granted",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
