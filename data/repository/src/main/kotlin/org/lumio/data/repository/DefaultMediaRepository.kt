@@ -59,6 +59,9 @@ class DefaultMediaRepository @Inject constructor(
             .map { list -> list.map { it.asExternalModel() } }
     }
 
+    override fun getWatchHistory(): Flow<List<MediaItem>> =
+        mediaDao.getWatchHistory().map { list -> list.map { it.asExternalModel() } }
+
     override fun getRecentlyAdded(): Flow<List<MediaItem>> =
         mediaDao.getRecentlyAdded(20).map { list -> list.map { it.asExternalModel() } }
 
@@ -81,6 +84,19 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun savePlaybackPosition(position: PlaybackPosition) = withContext(ioDispatcher) {
         playbackPositionDao.upsertPosition(position.asEntity())
+        val completedPct = if (position.durationMs > 0) {
+            (position.positionMs.toFloat() / position.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        historyDao.insertHistory(
+            org.lumio.data.database.entity.WatchHistoryEntity(
+                mediaItemId = position.mediaItemId,
+                playedAt = position.updatedAt,
+                durationWatchedMs = position.positionMs,
+                completedPercentage = completedPct,
+            ),
+        )
     }
 
     override suspend fun toggleFavorite(mediaItemId: String) = withContext(ioDispatcher) {
