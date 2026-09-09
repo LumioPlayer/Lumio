@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -613,11 +614,11 @@ fun LumioAudioPlayer(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 2E. Secondary Controls: Favorite | Shuffle | Repeat (Subordinate row)
+                // 2E. Secondary Controls: Favorite | Lyrics | Shuffle | Repeat
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 48.dp),
+                        .padding(horizontal = 40.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -636,6 +637,22 @@ fun LumioAudioPlayer(
                             modifier = Modifier
                                 .size(22.dp)
                                 .scale(favoriteScale),
+                        )
+                    }
+
+                    // Lyrics button
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onShowSheet(ActiveSheet.LYRICS)
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = if (uiState.lyrics != null) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
 
