@@ -116,15 +116,19 @@ class Media3PlaybackEngine @Inject constructor(
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
+            .setAllowedVideoJoiningTimeMs(5000L)
             .setMediaCodecSelector(createMediaCodecSelector(_decoderPriority.value))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 50_000,
-                /* bufferForPlaybackMs = */ 2_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 5_000,
+                /* minBufferMs = */ 10_000,
+                /* maxBufferMs = */ 30_000,
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 500,
             )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBackBuffer(/* backBufferDurationMs = */ 10_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
         val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
@@ -134,6 +138,8 @@ class Media3PlaybackEngine @Inject constructor(
 
         val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
+            .setMatroskaExtractorFlags(0)
             .setMp4ExtractorFlags(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
             )
@@ -362,11 +368,18 @@ class Media3PlaybackEngine @Inject constructor(
         isSeeking = true
         lastSeekTimestamp = System.currentTimeMillis()
         _position.value = position
+        val wasPlaying = player.playWhenReady
         if (player.playbackState == Player.STATE_ENDED) {
             player.seekTo(position.inWholeMilliseconds)
             player.prepare()
+            if (wasPlaying) {
+                player.play()
+            }
         } else {
             player.seekTo(position.inWholeMilliseconds)
+            if (wasPlaying) {
+                player.play()
+            }
         }
     }
 
