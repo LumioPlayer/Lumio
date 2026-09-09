@@ -10,9 +10,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -21,8 +27,10 @@ import org.lumio.core.designsystem.theme.LumioAmber
 import org.lumio.core.designsystem.theme.LumioTheme
 
 /**
- * Lumio Brand Logo: Minimalist geometric fox silhouette enveloping a play triangle.
- * Based on the Lumio brand specification and logo design.
+ * Lumio Brand Logo: Minimalist flaticon mascot - the cute Cassette Monster.
+ * Features a retro cassette tape cartridge body, playful monster horns,
+ * expressive shining spool eyes, a happy smile with a tiny fang, and
+ * a bottom media play triangle.
  */
 @Composable
 fun LumioLogo(
@@ -37,16 +45,17 @@ fun LumioLogo(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(size)) {
-            drawLumioFox(
-                primaryColor = if (isMonochrome) primaryColor else accentColor,
-                triangleColor = if (isMonochrome) primaryColor else accentColor,
+            drawLumioCassetteMonster(
+                primaryColor = primaryColor,
+                accentColor = if (isMonochrome) primaryColor else accentColor,
+                isMonochrome = isMonochrome,
             )
         }
     }
 }
 
 /**
- * Lumio Brand Header containing Fox icon + "Lumio" logotype.
+ * Lumio Brand Header containing cute Cassette Monster icon + "Lumio" logotype.
  */
 @Composable
 fun LumioBrandHeader(
@@ -71,65 +80,218 @@ fun LumioBrandHeader(
     }
 }
 
-private fun DrawScope.drawLumioFox(
+private fun DrawScope.drawLumioCassetteMonster(
     primaryColor: Color,
-    triangleColor: Color,
+    accentColor: Color,
+    isMonochrome: Boolean,
 ) {
     val w = size.width
     val h = size.height
+    val darkDetails = Color(0xFF0F141C)
 
-    // 1. Geometric Fox Head & Body Arc
-    val foxPath = Path().apply {
-        // Start at top ear tip
-        moveTo(w * 0.46f, h * 0.08f)
-        // Back of ear down to head
-        lineTo(w * 0.36f, h * 0.22f)
-        // Forehead down into arched back
+    // 1. Cute Monster Horns (Top)
+    val leftHorn = Path().apply {
+        moveTo(w * 0.22f, h * 0.22f)
         cubicTo(
-            w * 0.16f, h * 0.36f,
-            w * 0.10f, h * 0.58f,
-            w * 0.28f, h * 0.82f,
+            w * 0.19f, h * 0.14f,
+            w * 0.20f, h * 0.05f,
+            w * 0.28f, h * 0.04f,
         )
-        // Tail/body arc bottom curve tapering inward
         cubicTo(
-            w * 0.38f, h * 0.94f,
-            w * 0.44f, h * 0.94f,
-            w * 0.48f, h * 0.86f,
+            w * 0.34f, h * 0.04f,
+            w * 0.36f, h * 0.12f,
+            w * 0.37f, h * 0.22f,
         )
-        // Inside arc tracing upward around the play triangle
-        cubicTo(
-            w * 0.28f, h * 0.68f,
-            w * 0.32f, h * 0.44f,
-            w * 0.58f, h * 0.38f,
-        )
-        // Snout top ridge extending rightward
-        lineTo(w * 0.88f, h * 0.48f)
-        // Tip of snout
-        cubicTo(
-            w * 0.94f, h * 0.50f,
-            w * 0.94f, h * 0.54f,
-            w * 0.86f, h * 0.56f,
-        )
-        // Jaw / cheek returning back
-        cubicTo(
-            w * 0.72f, h * 0.60f,
-            w * 0.60f, h * 0.52f,
-            w * 0.52f, h * 0.42f,
-        )
-        // Front ear ridge up to ear tip
-        lineTo(w * 0.46f, h * 0.08f)
         close()
     }
+    drawPath(path = leftHorn, color = if (isMonochrome) primaryColor else accentColor)
 
-    drawPath(path = foxPath, color = primaryColor)
+    val rightHorn = Path().apply {
+        moveTo(w * 0.63f, h * 0.22f)
+        cubicTo(
+            w * 0.64f, h * 0.12f,
+            w * 0.66f, h * 0.04f,
+            w * 0.72f, h * 0.04f,
+        )
+        cubicTo(
+            w * 0.80f, h * 0.05f,
+            w * 0.81f, h * 0.14f,
+            w * 0.78f, h * 0.22f,
+        )
+        close()
+    }
+    drawPath(path = rightHorn, color = if (isMonochrome) primaryColor else accentColor)
 
-    // 2. Play Triangle nestled in the belly of the fox
+    // 2. Cassette Outer Cartridge Body (Rounded Squircle)
+    val bodyTop = h * 0.20f
+    val bodyHeight = h * 0.72f
+    val bodyLeft = w * 0.08f
+    val bodyWidth = w * 0.84f
+    val bodyCornerRadius = w * 0.14f
+
+    drawRoundRect(
+        color = primaryColor,
+        topLeft = Offset(bodyLeft, bodyTop),
+        size = Size(bodyWidth, bodyHeight),
+        cornerRadius = CornerRadius(bodyCornerRadius, bodyCornerRadius),
+    )
+
+    // 3. Four Corner Screws
+    val screwRadius = w * 0.022f
+    drawCircle(color = darkDetails.copy(alpha = 0.5f), radius = screwRadius, center = Offset(w * 0.15f, h * 0.27f))
+    drawCircle(color = darkDetails.copy(alpha = 0.5f), radius = screwRadius, center = Offset(w * 0.85f, h * 0.27f))
+    drawCircle(color = darkDetails.copy(alpha = 0.5f), radius = screwRadius, center = Offset(w * 0.15f, h * 0.85f))
+    drawCircle(color = darkDetails.copy(alpha = 0.5f), radius = screwRadius, center = Offset(w * 0.85f, h * 0.85f))
+
+    // 4. Cassette Label / Face Panel
+    val faceLeft = w * 0.14f
+    val faceTop = h * 0.26f
+    val faceWidth = w * 0.72f
+    val faceHeight = h * 0.44f
+    val faceCorner = w * 0.08f
+    val faceColor = if (isMonochrome) {
+        primaryColor.copy(alpha = 0.25f)
+    } else {
+        accentColor
+    }
+
+    drawRoundRect(
+        color = faceColor,
+        topLeft = Offset(faceLeft, faceTop),
+        size = Size(faceWidth, faceHeight),
+        cornerRadius = CornerRadius(faceCorner, faceCorner),
+    )
+
+    // 5. Tape Window / Visor
+    val visorLeft = w * 0.22f
+    val visorTop = h * 0.36f
+    val visorWidth = w * 0.56f
+    val visorHeight = h * 0.22f
+    val visorCorner = visorHeight / 2f
+
+    drawRoundRect(
+        color = darkDetails,
+        topLeft = Offset(visorLeft, visorTop),
+        size = Size(visorWidth, visorHeight),
+        cornerRadius = CornerRadius(visorCorner, visorCorner),
+    )
+
+    // Bridge / tape segment in the middle between spools
+    drawRoundRect(
+        color = primaryColor.copy(alpha = 0.4f),
+        topLeft = Offset(w * 0.46f, h * 0.41f),
+        size = Size(w * 0.08f, h * 0.12f),
+        cornerRadius = CornerRadius(w * 0.02f, w * 0.02f),
+    )
+
+    // 6. Cute Spool Monster Eyes
+    val eyeRadius = w * 0.09f
+    val leftCenter = Offset(w * 0.34f, h * 0.47f)
+    val rightCenter = Offset(w * 0.66f, h * 0.47f)
+
+    drawEye(
+        center = leftCenter,
+        radius = eyeRadius,
+        accentColor = if (isMonochrome) primaryColor else accentColor,
+        darkColor = darkDetails,
+    )
+
+    drawEye(
+        center = rightCenter,
+        radius = eyeRadius,
+        accentColor = if (isMonochrome) primaryColor else accentColor,
+        darkColor = darkDetails,
+    )
+
+    // 7. Happy Smile with Tiny Monster Fang
+    val smilePath = Path().apply {
+        moveTo(w * 0.42f, h * 0.61f)
+        quadraticTo(
+            w * 0.50f, h * 0.665f,
+            w * 0.58f, h * 0.61f,
+        )
+    }
+    drawPath(
+        path = smilePath,
+        color = darkDetails,
+        style = Stroke(
+            width = w * 0.028f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        ),
+    )
+
+    // Tiny Fang
+    val fangPath = Path().apply {
+        moveTo(w * 0.48f, h * 0.635f)
+        lineTo(w * 0.50f, h * 0.675f)
+        lineTo(w * 0.52f, h * 0.635f)
+        close()
+    }
+    drawPath(path = fangPath, color = Color.White)
+
+    // 8. Bottom Cassette Head Area / Trapezoid
+    val trapezoid = Path().apply {
+        moveTo(w * 0.25f, h * 0.73f)
+        lineTo(w * 0.75f, h * 0.73f)
+        lineTo(w * 0.81f, h * 0.88f)
+        lineTo(w * 0.19f, h * 0.88f)
+        close()
+    }
+    drawPath(
+        path = trapezoid,
+        color = primaryColor.copy(alpha = 0.18f),
+    )
+    drawPath(
+        path = trapezoid,
+        color = darkDetails.copy(alpha = 0.35f),
+        style = Stroke(width = w * 0.015f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+
+    // Media Play Triangle ▶ inside the bottom trapezoid
     val playTriangle = Path().apply {
-        moveTo(w * 0.42f, h * 0.54f)
-        lineTo(w * 0.42f, h * 0.82f)
-        lineTo(w * 0.72f, h * 0.68f)
+        moveTo(w * 0.47f, h * 0.775f)
+        lineTo(w * 0.47f, h * 0.835f)
+        lineTo(w * 0.54f, h * 0.805f)
         close()
     }
+    drawPath(path = playTriangle, color = darkDetails)
 
-    drawPath(path = playTriangle, color = triangleColor)
+    // Left and right tape guide holes
+    val holeRadius = w * 0.024f
+    drawCircle(color = darkDetails, radius = holeRadius, center = Offset(w * 0.32f, h * 0.805f))
+    drawCircle(color = darkDetails, radius = holeRadius, center = Offset(w * 0.68f, h * 0.805f))
+}
+
+private fun DrawScope.drawEye(
+    center: Offset,
+    radius: Float,
+    accentColor: Color,
+    darkColor: Color,
+) {
+    // Outer spool wheel
+    drawCircle(color = accentColor, radius = radius, center = center)
+
+    // Spool wheel notches (teeth)
+    val toothColor = darkColor.copy(alpha = 0.6f)
+    for (i in 0 until 4) {
+        val angle = i * 90f * (Math.PI / 180f).toFloat()
+        val cos = kotlin.math.cos(angle)
+        val sin = kotlin.math.sin(angle)
+        val notchCenter = Offset(
+            center.x + cos * (radius * 0.75f),
+            center.y + sin * (radius * 0.75f),
+        )
+        drawCircle(color = toothColor, radius = radius * 0.22f, center = notchCenter)
+    }
+
+    // Deep pupil
+    drawCircle(color = darkColor, radius = radius * 0.65f, center = center)
+
+    // Cute Anime / Monster Sparkle Highlights
+    val primarySparkleCenter = Offset(center.x + radius * 0.20f, center.y - radius * 0.20f)
+    drawCircle(color = Color.White, radius = radius * 0.28f, center = primarySparkleCenter)
+
+    val secondarySparkleCenter = Offset(center.x - radius * 0.24f, center.y + radius * 0.24f)
+    drawCircle(color = Color.White, radius = radius * 0.14f, center = secondarySparkleCenter)
 }
