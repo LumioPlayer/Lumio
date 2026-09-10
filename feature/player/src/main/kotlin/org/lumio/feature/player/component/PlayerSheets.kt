@@ -1147,6 +1147,7 @@ fun LyricsSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            val plainText = lyrics?.plainText
             when {
                 lyrics != null && lyrics.isSynchronized -> {
                     val listState = rememberLazyListState()
@@ -1197,7 +1198,7 @@ fun LyricsSheet(
                         }
                     }
                 }
-                lyrics != null && !lyrics.plainText.isNullOrBlank() -> {
+                !plainText.isNullOrBlank() -> {
                     Box(
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -1207,7 +1208,7 @@ fun LyricsSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = lyrics.plainText,
+                            text = plainText,
                             style = LumioTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
                             color = LumioTheme.colors.onSurface,
                             textAlign = TextAlign.Center,
