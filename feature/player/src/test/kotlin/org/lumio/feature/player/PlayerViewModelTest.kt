@@ -273,4 +273,36 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(mockEngine.currentMedia.value?.id).isEqualTo("anime-2")
     }
+
+    @Test
+    fun loadMedia_audioTrack_alwaysStartsAtZeroEvenWithSavedPosition() = runTest(testDispatcher) {
+        val audioItem = MediaItem(id = "song-1", title = "Test Song", mimeType = "audio/mp3")
+        val savedPosition = PlaybackPosition(mediaItemId = "song-1", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(audioItem)
+        fakeMediaRepo.positions.value = mapOf("song-1" to savedPosition)
+
+        viewModel.loadMedia("song-1")
+        runCurrent()
+
+        // Audio must always start at 0:00, ignoring saved position
+        assertThat(mockEngine.position.value).isEqualTo(kotlin.time.Duration.ZERO)
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(audioItem)
+    }
+
+    @Test
+    fun loadMedia_videoTrack_resumesFromSavedPosition() = runTest(testDispatcher) {
+        val videoItem = MediaItem(id = "vid-1", title = "Test Video", mimeType = "video/mp4")
+        val savedPosition = PlaybackPosition(mediaItemId = "vid-1", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem)
+        fakeMediaRepo.positions.value = mapOf("vid-1" to savedPosition)
+
+        viewModel.loadMedia("vid-1")
+        runCurrent()
+
+        // Video resumes from saved position
+        assertThat(mockEngine.position.value).isEqualTo(45.seconds)
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
+    }
 }
