@@ -59,6 +59,8 @@ data class PlayerUiState(
     val systemVolume: Float = 0.5f,
     val isMuted: Boolean = false,
     val equalizerState: org.lumio.core.platform.audio.EqualizerState = org.lumio.core.platform.audio.EqualizerState(),
+    val lyrics: org.lumio.core.model.media.Lyrics? = null,
+    val currentLyricIndex: Int = -1,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
