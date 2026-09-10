@@ -19,7 +19,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -61,6 +64,7 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var isSeeking = false
     private var lastSeekTimestamp = 0L
+    private var lastPlayPreviousTimestamp = 0L
 
     private val trackSelector = DefaultTrackSelector(context)
 
@@ -88,6 +92,7 @@ class Media3PlaybackEngine @Inject constructor(
     private fun createPlayer(): ExoPlayer {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -103,13 +108,19 @@ class Media3PlaybackEngine @Inject constructor(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(context, extractorsFactory)
+
         val exo = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(SeekParameters.DEFAULT)
             .build()
             .apply {
                 addListener(playerListener)
@@ -352,7 +363,11 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun playPrevious() {
-        if (_position.value.inWholeSeconds > 3) {
+        val now = System.currentTimeMillis()
+        val isDoublePress = (now - lastPlayPreviousTimestamp) < 2000L
+        lastPlayPreviousTimestamp = now
+
+        if (_position.value.inWholeSeconds > 3 && !isDoublePress) {
             seekTo(Duration.ZERO)
             return
         }
@@ -599,7 +614,9 @@ class Media3PlaybackEngine @Inject constructor(
         positionTickerJob = scope.launch {
             while (isActive) {
                 val now = System.currentTimeMillis()
-                if (!isSeeking || (now - lastSeekTimestamp > 1200L)) {
+                val isBufferingSeek = isSeeking && player.playbackState == Player.STATE_BUFFERING
+                val seekTimedOut = now - lastSeekTimestamp > 5000L
+                if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
                     isSeeking = false
                     _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
                 }
