@@ -20,6 +20,27 @@ class LumioApplication : Application(), ImageLoaderFactory {
     @Inject
     lateinit var frameExtractor: FrameExtractor
 
+    override fun onCreate() {
+        super.onCreate()
+        createPlaybackNotificationChannel()
+    }
+
+    private fun createPlaybackNotificationChannel() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel(
+                "lumio_playback_channel",
+                "Lumio Playback",
+                android.app.NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Media playback controls and background playback notification"
+                setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            val manager = getSystemService(android.app.NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
+        }
+    }
+
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .components {
