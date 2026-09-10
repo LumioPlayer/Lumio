@@ -37,9 +37,9 @@ object ArtworkColorExtractor {
     private val paletteCache = LruCache<String, ArtworkPalette>(64)
 
     val DefaultPalette = ArtworkPalette(
-        dominantColor = Color(0xFF3D8BFF),
-        secondaryColor = Color(0xFF1D5BBF),
-        darkBaseColor = Color(0xFF0D1117),
+        dominantColor = Color(0xFF334155),
+        secondaryColor = Color(0xFF1E293B),
+        darkBaseColor = Color(0xFF0F172A),
         isLight = false,
     )
 
