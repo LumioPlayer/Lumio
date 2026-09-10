@@ -29,7 +29,7 @@ fun LumioLogo(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     primaryColor: Color = LumioTheme.colors.primary,
-    accentColor: Color = LumioAmber,
+    accentColor: Color = LumioTheme.colors.primary,
     isMonochrome: Boolean = false,
 ) {
     Box(
