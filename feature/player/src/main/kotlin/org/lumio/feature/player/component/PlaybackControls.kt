@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.feature.player.ActiveSheet
@@ -80,6 +82,7 @@ fun PlaybackControls(
     onToggleLock: () -> Unit,
     onShowSheet: (ActiveSheet) -> Unit,
     onToggleDebugOverlay: () -> Unit = {},
+    onToggleAudioMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -104,9 +107,8 @@ fun PlaybackControls(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = LumioTheme.spacing.space8, vertical = LumioTheme.spacing.space4),
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space16),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBackClick) {
@@ -127,6 +129,14 @@ fun PlaybackControls(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+
+                IconButton(onClick = onToggleAudioMode) {
+                    Icon(
+                        imageVector = Icons.Default.Headphones,
+                        contentDescription = "Play as Audio",
+                        tint = Color.White,
+                    )
+                }
 
                 IconButton(onClick = onToggleDebugOverlay) {
                     Icon(
