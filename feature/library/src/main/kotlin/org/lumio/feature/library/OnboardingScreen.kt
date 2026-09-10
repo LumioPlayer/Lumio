@@ -9,9 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,13 +271,13 @@ private fun OnboardingWelcomePage() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        LumioLogo(
-            size = 96.dp,
-            primaryColor = LumioTheme.colors.primary,
-            accentColor = LumioTheme.colors.primary,
+        Image(
+            painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_welcome),
+            contentDescription = "Welcome to Lumio",
+            modifier = Modifier.size(210.dp),
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         Text(
             text = "Your Media, Refined",
@@ -307,14 +309,13 @@ private fun OnboardingThemePage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = Icons.Default.Palette,
-            contentDescription = null,
-            tint = LumioTheme.colors.primary,
-            modifier = Modifier.size(36.dp),
+        Image(
+            painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_theme),
+            contentDescription = "Appearance",
+            modifier = Modifier.size(110.dp),
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = "Appearance",
@@ -465,23 +466,11 @@ private fun OnboardingPermissionPage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(
-                    if (hasPermission) Color(0xFF1B5E20).copy(alpha = 0.25f)
-                    else LumioTheme.colors.surfaceContainer
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (hasPermission) Icons.Default.CheckCircle else Icons.Default.FolderShared,
-                contentDescription = null,
-                tint = if (hasPermission) Color(0xFF4CAF50) else LumioTheme.colors.primary,
-                modifier = Modifier.size(36.dp),
-            )
-        }
+        Image(
+            painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_permission),
+            contentDescription = "Library Access",
+            modifier = Modifier.size(200.dp),
+        )
 
         Spacer(modifier = Modifier.height(24.dp))
 
