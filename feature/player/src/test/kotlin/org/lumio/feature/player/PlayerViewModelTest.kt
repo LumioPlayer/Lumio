@@ -224,4 +224,53 @@ class PlayerViewModelTest {
         assertThat(viewModel.uiState.value.repeatMode).isEqualTo(org.lumio.media.playback.api.RepeatMode.OFF)
         assertThat(viewModel.uiState.value.isRepeatOneEnabled).isFalse()
     }
+
+    @Test
+    fun seekTo_updatesEngineAndUiState() = runTest(testDispatcher) {
+        viewModel.seekTo(15.seconds)
+        runCurrent()
+        assertThat(mockEngine.position.value).isEqualTo(15.seconds)
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(15.seconds)
+    }
+
+    @Test
+    fun seekBy_updatesEngineAndUiStateWithinBounds() = runTest(testDispatcher) {
+        mockEngine.mutableDuration.value = 100.seconds
+        runCurrent()
+
+        viewModel.seekTo(20.seconds)
+        runCurrent()
+
+        viewModel.seekBy(10.seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(30.seconds)
+        assertThat(mockEngine.position.value).isEqualTo(30.seconds)
+
+        // Seek backwards beyond zero clamps to zero
+        viewModel.seekBy((-50).seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(0.seconds)
+        assertThat(mockEngine.position.value).isEqualTo(0.seconds)
+    }
+
+    @Test
+    fun loadMedia_enqueuesOnlySameFolderMedia() = runTest(testDispatcher) {
+        val anime1 = MediaItem(id = "anime-1", title = "Episode 1", folderId = "folder-anime", mimeType = "video/mp4")
+        val anime2 = MediaItem(id = "anime-2", title = "Episode 2", folderId = "folder-anime", mimeType = "video/mp4")
+        val cameraVideo = MediaItem(id = "cam-1", title = "Trip", folderId = "folder-camera", mimeType = "video/mp4")
+        val musicTrack = MediaItem(id = "music-1", title = "Song", folderId = "folder-music", mimeType = "audio/mp3")
+
+        fakeMediaRepo.items.value = listOf(anime1, anime2, cameraVideo, musicTrack)
+
+        viewModel.loadMedia("anime-1")
+        runCurrent()
+
+        // Queue must only contain videos from folder-anime
+        val queue = mockEngine.queue.value
+        assertThat(queue.map { it.id }).containsExactly("anime-1", "anime-2").inOrder()
+
+        viewModel.playNext()
+        runCurrent()
+        assertThat(mockEngine.currentMedia.value?.id).isEqualTo("anime-2")
+    }
 }
