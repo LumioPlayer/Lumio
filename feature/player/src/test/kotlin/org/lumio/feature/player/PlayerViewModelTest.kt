@@ -305,4 +305,44 @@ class PlayerViewModelTest {
         assertThat(mockEngine.position.value).isEqualTo(45.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
     }
+
+    @Test
+    fun toggleAudioMode_flipsForceAudioMode_andDetachesVideo() = runTest(testDispatcher) {
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+
+        mockEngine.attachVideoOutput("dummy_surface")
+        assertThat(mockEngine.attachedOutput).isEqualTo("dummy_surface")
+
+        viewModel.toggleAudioMode()
+        runCurrent()
+
+        // Audio mode is enabled and video output is detached
+        assertThat(viewModel.uiState.value.forceAudioMode).isTrue()
+        assertThat(mockEngine.attachedOutput).isNull()
+
+        // While in audio mode, attachVideoOutput is ignored
+        viewModel.attachVideoOutput("new_surface")
+        assertThat(mockEngine.attachedOutput).isNull()
+
+        // Toggle back to video mode
+        viewModel.toggleAudioMode()
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+
+        // Video output can now be attached
+        viewModel.attachVideoOutput("restored_surface")
+        assertThat(mockEngine.attachedOutput).isEqualTo("restored_surface")
+    }
+
+    @Test
+    fun setAudioMode_updatesForceAudioMode() = runTest(testDispatcher) {
+        viewModel.setAudioMode(true)
+        runCurrent()
+        assertThat(viewModel.uiState.value.forceAudioMode).isTrue()
+
+        viewModel.setAudioMode(false)
+        runCurrent()
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+    }
 }
