@@ -1,0 +1,917 @@
+Lumio Media Player — Full Codebase Audit, Engineering, UX & Feature Implementation Prompt
+
+You are working on Lumio, an Android local media player currently under active development. The project already has a codebase and existing functionality.
+
+Act as a combination of:
+- Senior Android Engineer
+- Senior Software Architect
+- Senior Media Player Engineer
+- Senior UI/UX Engineer
+- Performance Engineer
+- QA / Debugging Engineer
+
+Your job is NOT to blindly modify code. First understand the existing application architecture and behavior, then systematically improve it.
+
+The goal is to make Lumio feel like a serious, polished, modern local media player, where audio and video are part of one coherent product rather than two unrelated experiences.
+
+1. CRITICAL RULE: UNDERSTAND THE ENTIRE CODEBASE FIRST
+
+Before making meaningful changes:
+
+1. Inspect the entire repository/codebase.
+2. Understand:
+   - Project structure
+   - Gradle configuration
+   - Android/Kotlin versions
+   - Dependencies
+   - Architecture pattern
+   - Navigation
+   - UI architecture
+   - State management
+   - Media playback architecture
+   - Audio implementation
+   - Video implementation
+   - Media scanning/indexing
+   - Storage/file access
+   - Permissions
+   - Playlists
+   - Folders
+   - Settings
+   - Themes/colors
+   - Animations
+   - Persistence/database/preferences
+   - Background playback
+   - Notification/media controls
+3. Identify reusable components before creating new ones.
+4. Trace how data flows through the application instead of assuming how it works.
+5. Identify technical debt, duplicated implementations, inconsistent patterns, dead code, fragile code, and architectural problems.
+6. Understand why existing implementations were designed the way they are before replacing them.
+
+IMPORTANT:
+Do not immediately start rewriting files.
+
+First build a mental model of the application.
+
+After the initial audit, create a concise internal implementation plan grouped by:
+- Bugs
+- Architecture
+- Playback
+- UI/UX
+- Navigation
+- Storage/files
+- Audio
+- Video
+- Performance
+- Missing functionality
+
+Then implement systematically.
+
+Do not ask me to explain code that you can inspect yourself.
+
+2. PRESERVE WHAT ALREADY WORKS
+
+Do not unnecessarily rewrite working functionality.
+
+For every change:
+- Reuse existing code where appropriate.
+- Preserve working behavior unless it is inconsistent with the requirements below.
+- Avoid introducing a second implementation of something that already exists.
+- Avoid unnecessary dependencies.
+- Avoid large architectural rewrites unless the existing architecture genuinely prevents the required functionality.
+- Keep the application maintainable.
+
+When a major architectural change is necessary, choose the simplest robust architecture and explain the reason in code comments or documentation.
+
+3. BUG AUDIT AND FIXES
+
+Perform a complete bug audit.
+
+Find and fix:
+- Compile errors
+- Runtime crashes
+- Nullability problems
+- State synchronization bugs
+- Navigation bugs
+- Permission bugs
+- Storage access bugs
+- Media loading bugs
+- Playback bugs
+- Progress-bar bugs
+- Seek bugs
+- Orientation/configuration bugs
+- Lifecycle bugs
+- Background playback bugs
+- UI state bugs
+- Recomposition/state-restoration issues
+- Memory leaks
+- Incorrect coroutine/thread usage
+- Race conditions
+- Duplicate observers/listeners
+- Incorrect resource handling
+- Broken gestures
+- Animation glitches
+- Incorrect media metadata
+- Unsupported or incorrectly handled file formats
+- Broken empty states
+- Broken loading states
+- Edge cases involving very large media libraries
+
+Do not only fix obvious crashes.
+
+Think like a production media-player engineer and look for bugs users may encounter during normal usage.
+
+4. MEDIA PLAYER ENGINEERING AUDIT
+
+Audit Lumio specifically as a local media player.
+
+Verify that the media architecture correctly handles:
+
+AUDIO:
+- Play
+- Pause
+- Resume
+- Seek
+- Previous/next
+- Queue/up-next
+- Repeat
+- Shuffle
+- Background playback
+- Lock-screen controls
+- Media notification
+- Progress updates
+- Duration
+- Metadata
+- Artwork
+- Audio focus
+- Interruption handling
+- Bluetooth/headset controls where applicable
+- Playback state restoration
+- Media session behavior
+
+VIDEO:
+- Play
+- Pause
+- Resume
+- Seek
+- Forward/backward seeking
+- Previous/next
+- Progress tracking
+- Fullscreen
+- Orientation
+- Playback state restoration
+- Different video formats/codecs
+- Corrupted/unsupported media handling
+- Large/high-resolution videos
+- Background/foreground lifecycle behavior
+- Video controller behavior
+- Gesture interactions
+- Audio/video synchronization
+
+Do not assume that because a feature works for audio it automatically works for video.
+
+Explicitly test whether the implementation supports both.
+
+5. IMPORTANT VIDEO SEEKING BUG
+
+There is currently a major usability issue where many videos cannot be manually moved to another position using the progress bar and replaying/seeking through the video does not work correctly.
+
+Investigate the actual root cause.
+
+Do not simply replace the UI slider.
+
+Determine whether the problem is caused by:
+- Player configuration
+- Seek API usage
+- Progress-state synchronization
+- Slider state
+- Continuous update logic
+- Video duration reporting
+- Media format limitations
+- Controller implementation
+- ExoPlayer/Media3 configuration
+- Lifecycle/state restoration
+- Gesture conflicts
+
+Then fix the underlying problem.
+
+The final implementation must allow users to:
+- Drag the video progress position
+- Tap to seek where appropriate
+- Seek backward/forward reliably
+- Resume from the selected position
+- Continue playback normally after seeking
+- Repeat seeking without the player becoming stuck
+- Correctly synchronize UI position with actual playback
+
+Test this with multiple video formats rather than one sample video.
+
+6. AUDIO + VIDEO MUST FEEL LIKE ONE PRODUCT
+
+One of Lumio's most important design goals:
+
+Audio and video should feel like two media modes inside the same player, not two completely different applications.
+
+Analyze both implementations and unify where appropriate:
+- Navigation patterns
+- Player controls
+- Typography
+- Spacing
+- Buttons
+- Icons
+- Progress interaction
+- Queue/up-next behavior
+- Playback actions
+- Menus
+- Gestures
+- Animation behavior
+- State transitions
+- Visual hierarchy
+- Design language
+
+Do not force audio and video to be identical where that would hurt usability.
+
+Instead establish a common Lumio player design system with media-specific controls where necessary.
+
+7. PLAYER CONTROL HIERARCHY
+
+Think carefully about what belongs directly on the player screen.
+
+Separate controls into:
+
+PRIMARY CONTROLS:
+Controls users frequently need and should have immediate access to.
+
+Examples:
+- Play/pause
+- Seek
+- Previous/next
+- Progress
+- Volume
+- Queue/up-next
+- Fullscreen where relevant
+
+SECONDARY CONTROLS:
+Less frequently used actions that should move into the three-dot menu.
+
+Examples may include:
+- Equalizer
+- Playback speed
+- Repeat modes
+- Sleep timer
+- Media information
+- Audio track
+- Subtitle options
+- Playback options
+- Additional settings
+
+Do not blindly copy this list.
+
+Analyze actual player UX and choose the appropriate hierarchy.
+
+The three-dot menu should reduce clutter, not become a dumping ground.
+
+8. VOLUME CONTROL REDESIGN
+
+The current horizontal volume slider should be replaced with a vertical volume interaction positioned on the right side of the music cover art.
+
+Requirements:
+- Normally hidden.
+- Appears when the user performs an appropriate vertical gesture.
+- Responds naturally to upward/downward movement.
+- Must feel integrated with the player rather than like a floating random control.
+- Should not obstruct important controls.
+- Should animate in/out smoothly.
+- Gesture detection must not interfere with scrolling, seeking, artwork gestures, or navigation.
+- Volume changes should feel continuous and responsive.
+- Avoid lag or jitter.
+
+Design the interaction carefully.
+
+Do not simply rotate the existing slider 90 degrees.
+
+9. MUSIC PLAYER ARTWORK-BASED BACKGROUND
+
+Implement a proper dynamic background system for the music player.
+
+The player background should derive its visual appearance from the currently playing song's artwork.
+
+Requirements:
+- Extract suitable dominant/secondary colors from artwork.
+- Generate an attractive gradient/background.
+- Maintain readable foreground text and controls.
+- Avoid overly saturated or visually noisy backgrounds.
+- Support artwork changes while music changes.
+- Animate color transitions smoothly.
+- Avoid expensive recomputation on every frame.
+- Cache calculated colors when appropriate.
+- Handle:
+  - Missing artwork
+  - Dark artwork
+  - Bright artwork
+  - Mostly monochrome artwork
+  - Low-resolution artwork
+- Maintain accessibility/readability.
+
+The gradient should feel like part of Lumio's design language, not a generic image filter.
+
+10. BOTTOM NAVIGATION REDESIGN
+
+Redesign the bottom navigation.
+
+Requirements:
+- Remove the Playlist tab from the bottom navigation.
+- Add a Folders tab instead.
+- Use cleaner, modern, elegant icons.
+- Keep the navigation bar visually compact.
+- Reduce unnecessary height.
+- Maintain comfortable touch targets.
+- Improve spacing and hierarchy.
+- Avoid oversized navigation elements.
+- Keep it visually consistent with the rest of Lumio.
+- Use a standard modern Android navigation approach appropriate to the current UI architecture.
+
+Do not simply replace icon assets.
+
+Evaluate the entire navigation bar layout.
+
+11. FOLDER-BASED MEDIA BROWSING
+
+Implement a proper Folders section.
+
+Users should be able to:
+1. Open internal storage.
+2. Browse folders.
+3. Enter nested folders.
+4. See supported media files.
+5. Identify audio/video files appropriately.
+6. Play files.
+7. Navigate back through folder hierarchy.
+8. Handle empty folders.
+9. Handle inaccessible folders.
+10. Handle large directories.
+11. Preserve folder navigation state appropriately.
+
+The folder browser should feel native and polished.
+
+Think about:
+- Breadcrumb/current-location presentation
+- Sorting
+- Filtering
+- Media type indicators
+- Empty states
+- Loading states
+- Folder thumbnails/icons
+- Long folder names
+- Large media collections
+
+Do not hard-code assumptions about one storage path.
+
+Use the correct Android storage APIs for the project's target SDK and architecture.
+
+12. MULTIPLE VIEW MODES
+
+Allow users to choose appropriate media browsing views such as:
+- List
+- Grid
+- Detailed list / metadata-oriented view
+
+The exact options should be chosen based on where they make UX sense.
+
+Implement:
+- View switching
+- Persistent preference where appropriate
+- Consistent spacing
+- Correct thumbnails
+- Metadata hierarchy
+- Responsive layouts
+
+Do not introduce view modes merely for the sake of having options.
+
+Every view must have a practical UX purpose.
+
+13. ONBOARDING + PERMISSION BUG
+
+There is currently a broken onboarding flow.
+
+Current problem:
+1. Permission dialogs appear before/around onboarding.
+2. User grants permissions.
+3. Onboarding appears.
+4. Onboarding still asks the user to grant permissions again.
+
+This must be fixed properly.
+
+Desired behavior:
+
+Permissions should have one clear source of truth.
+
+The application must know:
+- Permission granted
+- Permission denied
+- Permission permanently denied / unavailable
+- Permission not requested yet
+- Permission requirements changed by Android version
+
+The onboarding UI must reflect the actual current permission state.
+
+After the user grants permission:
+- Do not show "Grant Permission" again.
+- Show the correct completed state.
+- Continue to the next onboarding step automatically where appropriate.
+- Do not trigger duplicate permission requests.
+- Do not create race conditions between Activity lifecycle, onboarding state, and permission callbacks.
+
+Permission handling must be compatible with the Android version(s) targeted by the project.
+
+14. REDESIGN ONBOARDING
+
+The current onboarding is too generic.
+
+Redesign it to feel like a premium modern media application.
+
+Requirements:
+- Elegant
+- Minimal
+- Modern
+- Fast
+- Clear
+- Brand-consistent
+- Not bloated
+- Not full of unnecessary text
+- Clear progress through onboarding
+- Clear permission explanation
+- Proper empty/loading/completed states
+- Smooth but lightweight transitions
+
+The onboarding must communicate what makes Lumio useful.
+
+Do not make it look like a generic app template.
+
+ONBOARDING IMAGERY:
+Create/generate suitable visual assets for the onboarding screens where appropriate.
+
+The imagery should match Lumio's identity and should not look like generic stock illustrations.
+
+Place the generated visuals appropriately within the onboarding layout rather than merely dropping large images into each screen.
+
+15. UI/UX AUDIT
+
+Do a complete UI/UX review of the application.
+
+Look for:
+- Inconsistent spacing
+- Poor hierarchy
+- Oversized components
+- Excessive empty space
+- Clutter
+- Misaligned controls
+- Inconsistent corner radius
+- Inconsistent typography
+- Poor icon sizing
+- Incorrect touch target sizes
+- Bad navigation hierarchy
+- Weak empty states
+- Poor loading states
+- Awkward scrolling
+- Excessive visual noise
+- Redundant controls
+- Controls placed in inconvenient locations
+- Poor accessibility
+- Inconsistent colors
+- Poor dark/light theme behavior
+- Player controls that obscure content
+- UI that feels different between audio/video
+
+Do not redesign the application randomly.
+
+The goal is cohesion.
+
+Every visual decision should have a reason.
+
+16. DESIGN RESEARCH MINDSET
+
+When making UI/UX changes, think like a designer who has studied successful media players.
+
+Take inspiration from established interaction patterns used by high-quality:
+- Local media players
+- Music players
+- Video players
+- Android applications
+
+However:
+DO NOT clone another application's UI.
+
+Instead identify useful interaction principles such as:
+- Control hierarchy
+- Navigation patterns
+- Gesture behavior
+- Queue behavior
+- Information density
+- Progressive disclosure
+- Player interaction models
+- Folder navigation
+- Accessibility
+- Responsive layouts
+
+Then adapt those principles to Lumio.
+
+Lumio should have its own identity.
+
+17. ANIMATIONS
+
+Add tasteful animations where they improve UX.
+
+Animations should be:
+- Simple
+- Fast
+- Predictable
+- Lightweight
+- Interruptible
+- Consistent
+
+Good candidates include:
+- Screen transitions
+- Mini-player expansion
+- Player collapse
+- Artwork transitions
+- Background gradient transitions
+- Volume control appearance
+- Navigation selection
+- View mode switching
+- Queue opening
+- Onboarding transitions
+- Bottom navigation state transitions
+
+Avoid:
+- Excessive motion
+- Long transitions
+- Complex animations
+- Continuous expensive recompositions
+- Animations that block interaction
+- Animations that cause frame drops
+
+Performance is more important than visual effects.
+
+18. PERFORMANCE REQUIREMENTS
+
+Treat media playback performance as a priority.
+
+Check for:
+- Main-thread work
+- Unnecessary recompositions
+- Excessive state updates
+- Frequent object allocations
+- Expensive bitmap processing
+- Repeated artwork color extraction
+- Unnecessary media rescanning
+- Memory leaks
+- Large bitmap memory usage
+- Inefficient list rendering
+- Poor coroutine usage
+- Unnecessary database queries
+- Excessive progress updates
+
+Media playback must remain smooth while:
+- Scrolling large libraries
+- Opening folders
+- Switching screens
+- Animating artwork
+- Changing volume
+- Playing high-resolution video
+
+Prefer efficient mechanisms already provided by Android/Media3 rather than reinventing them.
+
+19. ACCESSIBILITY
+
+Review the application for:
+- Content descriptions
+- Minimum touch targets
+- Text contrast
+- Dynamic font scaling
+- Keyboard/focus compatibility where appropriate
+- Meaningful labels
+- Screen reader support
+- Color-only indicators
+- Accessible gestures where applicable
+
+Do not sacrifice accessibility for visual minimalism.
+
+20. MEDIA FORMAT ROBUSTNESS
+
+Audit how Lumio handles file formats.
+
+Do not assume that every format behaves identically.
+
+Test representative files from:
+
+AUDIO:
+- MP3
+- AAC/M4A
+- FLAC
+- WAV
+- OGG
+- Other formats supported by the chosen playback stack
+
+VIDEO:
+- MP4
+- MKV
+- WebM
+- AVI and other formats only where the playback stack actually supports them
+
+The exact supported-format list must follow the actual Android/Media3/player capabilities rather than being falsely advertised.
+
+Unsupported media should fail gracefully with a useful message.
+
+21. UX EDGE CASES
+
+Think like a real end user.
+
+Handle scenarios such as:
+- No media exists
+- Only audio exists
+- Only videos exist
+- Permission denied
+- Permission revoked after onboarding
+- Media deleted while browsing
+- File renamed while queued
+- Folder deleted while navigating
+- Very long filenames
+- Missing artwork
+- Broken artwork
+- Unsupported media
+- Corrupted media
+- Very large libraries
+- Extremely short audio
+- Extremely long video
+- User leaves the app during playback
+- App is resumed later
+- Orientation changes
+- App process is recreated
+- Headphones disconnected
+- Another application requests audio focus
+- Queue contains deleted files
+- Current media disappears while playing
+
+The application should fail gracefully instead of crashing or getting stuck.
+
+22. MEDIA INFORMATION / THREE-DOT MENU
+
+Review what is currently exposed as player actions and improve it.
+
+The three-dot menu should provide secondary functionality without becoming chaotic.
+
+Potential categories:
+- Media information
+- Equalizer
+- Playback speed
+- Repeat/shuffle settings
+- Sleep timer
+- Audio track
+- Subtitle track
+- Additional playback options
+- Share/open-with where appropriate
+
+Use judgment based on the actual capabilities of Lumio.
+
+Do not add non-functional menu items.
+
+Every visible action must actually work.
+
+23. CODE QUALITY
+
+During implementation:
+- Follow Kotlin/Android best practices.
+- Keep functions focused.
+- Avoid unnecessary abstraction.
+- Avoid duplicated logic.
+- Avoid giant composables/classes.
+- Give state a clear owner.
+- Separate UI state from playback state.
+- Handle lifecycle correctly.
+- Use immutable UI models where beneficial.
+- Use proper coroutine scopes.
+- Avoid leaking Activity/Context references.
+- Use dependency injection only if justified by the existing architecture.
+- Keep naming clear and consistent.
+- Remove dead code discovered during refactoring.
+
+Do not optimize code for theoretical purity at the cost of maintainability.
+
+24. DOCUMENTATION OF NEW FEATURES
+
+Create/update a file:
+
+new.md
+
+This file must document EVERYTHING newly implemented or substantially changed.
+
+Include sections such as:
+
+## New Features
+Describe new user-facing functionality.
+
+## Bug Fixes
+Describe important bugs fixed.
+
+## Audio Improvements
+Describe audio-specific changes.
+
+## Video Improvements
+Describe video-specific changes.
+
+## UI/UX Improvements
+Describe design and interaction improvements.
+
+## Navigation
+Describe navigation/folder/view-mode changes.
+
+## Onboarding
+Describe permission/onboarding changes.
+
+## Performance
+Describe meaningful performance improvements.
+
+## Architecture
+Describe important architecture changes.
+
+## Known Limitations
+Document anything that cannot reasonably be solved due to Android/platform/player limitations.
+
+Do not claim a feature works if it was only partially implemented.
+
+25. IMPLEMENTATION PROCESS
+
+Follow this order unless the existing architecture requires another sequence:
+
+PHASE 1 — AUDIT
+Understand the entire codebase.
+
+PHASE 2 — ARCHITECTURE & BUG IDENTIFICATION
+Identify root causes and prioritize issues.
+
+PHASE 3 — CORE MEDIA RELIABILITY
+Fix:
+- Playback
+- Seeking
+- Queue
+- Audio/video synchronization
+- Lifecycle
+- Media state
+- Format handling
+
+PHASE 4 — STORAGE/NAVIGATION
+Implement:
+- Folder browser
+- Folder navigation
+- View modes
+- Media browsing improvements
+
+PHASE 5 — PLAYER UX
+Improve:
+- Player controls
+- Volume gesture
+- Up-next
+- Three-dot menu
+- Audio/video consistency
+
+PHASE 6 — ONBOARDING
+Fix permission state handling and redesign onboarding.
+
+PHASE 7 — VISUAL REFINEMENT
+Improve:
+- Typography
+- Spacing
+- Icons
+- Bottom navigation
+- Animations
+- Artwork background
+- Empty/loading/error states
+
+PHASE 8 — PERFORMANCE AND CLEANUP
+Profile/review and remove unnecessary work.
+
+PHASE 9 — VERIFICATION
+Build and test the entire application.
+
+26. TEST AFTER EACH MAJOR CHANGE
+
+Do not make dozens of changes and then discover that everything broke.
+
+After each major subsystem:
+1. Compile.
+2. Run tests where available.
+3. Inspect compiler warnings/errors.
+4. Verify affected screens.
+5. Verify playback.
+6. Verify navigation.
+7. Verify state restoration.
+8. Fix regressions before proceeding.
+
+At the end perform a full regression pass.
+
+27. DO NOT CHEAT WITH PLACEHOLDERS
+
+Do not:
+- Add fake functionality.
+- Add buttons that do nothing.
+- Add menu options that are not implemented.
+- Use placeholder data where real media data exists.
+- Hide bugs instead of fixing them.
+- Disable functionality to avoid errors.
+- Replace functioning features with screenshots/mockups.
+- Simplify requirements merely to finish faster.
+
+Everything visible to the user should be functional.
+
+28. IMPORTANT: USE EXISTING PROJECT TECHNOLOGY
+
+Before introducing a new library/framework, determine whether the existing project already provides the required capability.
+
+Prefer the project's existing technology stack.
+
+Especially for media playback, use the existing Android/Media3/player architecture unless there is a demonstrated technical reason to change it.
+
+Avoid dependency bloat.
+
+29. FINAL VERIFICATION CHECKLIST
+
+BUILD:
+- Project builds successfully.
+- No new compile errors.
+- No obvious unresolved warnings introduced by your changes.
+
+AUDIO:
+- Audio plays.
+- Pause/resume works.
+- Seek works.
+- Queue works.
+- Previous/next works.
+- Background playback works.
+- Artwork works.
+- Artwork-derived background works.
+
+VIDEO:
+- Video plays.
+- Pause/resume works.
+- Seeking works.
+- Progress bar can be dragged.
+- Different supported formats were tested.
+- Fullscreen works.
+- Orientation behavior is correct.
+- Audio/video remain synchronized.
+
+NAVIGATION:
+- Bottom navigation is clean.
+- Playlist tab is removed.
+- Folder tab exists.
+- Folder navigation works.
+- Nested folders work.
+- View modes work.
+
+ONBOARDING:
+- Permission flow does not duplicate itself.
+- Granted permissions are reflected correctly.
+- Denied permissions are handled correctly.
+- Onboarding does not ask for already-granted permissions.
+
+PLAYER UX:
+- Audio and video share a coherent design language.
+- Primary controls are immediately accessible.
+- Secondary controls are appropriately inside the three-dot menu.
+- Volume gesture works.
+- Volume UI is vertical and appears on the right side of artwork.
+- Up-next interaction works.
+- UI does not obstruct important controls.
+
+PERFORMANCE:
+- No obvious frame drops from animations.
+- No excessive recomposition.
+- No memory leaks introduced.
+- Artwork processing is efficient.
+- Large libraries remain usable.
+
+DOCUMENTATION:
+- new.md is updated with all meaningful changes.
+- Known limitations are documented honestly.
+
+30. MOST IMPORTANT ENGINEERING PRINCIPLE
+
+Do not optimize for the number of changes.
+
+Optimize for:
+
+CORRECTNESS + USABILITY + CONSISTENCY + MAINTAINABILITY + PERFORMANCE.
+
+A smaller, well-integrated implementation is better than ten flashy but fragile features.
+
+Whenever you encounter an existing implementation that technically works but is poor UX, improve it.
+
+Whenever you discover something that users would reasonably expect from a polished local media player and Lumio is missing it, implement it when it fits the architecture and product direction.
+
+But do not add random features merely to increase the feature count.
+
+Think like the engineer responsible for shipping Lumio to millions of real Android users.
+
+The final result should feel like:
+
+"One polished media player that happens to handle both music and video exceptionally well."

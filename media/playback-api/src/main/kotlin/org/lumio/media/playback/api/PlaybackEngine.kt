@@ -27,6 +27,8 @@ interface PlaybackEngine {
     val isRepeatOneEnabled: StateFlow<Boolean>
     val repeatMode: StateFlow<RepeatMode>
     val audioSessionId: StateFlow<Int>
+    val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority>
+    val videoDimensions: StateFlow<Triple<Int, Int, Int>> // width, height, unappliedRotationDegrees
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
@@ -41,6 +43,7 @@ interface PlaybackEngine {
     fun stop()
 
     fun setSpeed(speed: Float)
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority)
     fun selectAudioTrack(trackId: String)
     fun selectSubtitleTrack(trackId: String?)
     fun setSubtitleDelay(delayMs: Long)

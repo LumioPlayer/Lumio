@@ -71,7 +71,12 @@ fun FavoritesScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
-                contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                contentPadding = PaddingValues(
+                    start = LumioTheme.spacing.marginMobile,
+                    end = LumioTheme.spacing.marginMobile,
+                    top = LumioTheme.spacing.marginMobile,
+                    bottom = 120.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
             ) {

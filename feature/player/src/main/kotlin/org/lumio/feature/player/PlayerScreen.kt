@@ -4,9 +4,13 @@
 package org.lumio.feature.player
 
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -111,6 +117,15 @@ fun PlayerRoute(
             lower.endsWith(".opus") || lower.contains("/audio/")
     })
 
+    val handleBack = {
+        if (!isAudio) {
+            viewModel.stopVideo()
+        }
+        onBackClick()
+    }
+
+    BackHandler(onBack = handleBack)
+
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -142,7 +157,7 @@ fun PlayerRoute(
         } else {
             PlayerScreen(
                 uiState = uiState,
-                onBackClick = onBackClick,
+                onBackClick = handleBack,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSeekTo = viewModel::seekTo,
                 onSeekBy = viewModel::seekBy,
@@ -239,11 +254,9 @@ fun PlayerRoute(
             }
             ActiveSheet.LYRICS -> {
                 LyricsSheet(
-                    mediaItem = uiState.mediaItem,
-                    lyrics = uiState.lyrics,
-                    currentLyricIndex = uiState.currentLyricIndex,
-                    currentPosition = uiState.currentPosition,
+                    uiState = uiState,
                     onSeekTo = viewModel::seekTo,
+                    onRetry = viewModel::retryLyrics,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -254,6 +267,13 @@ fun PlayerRoute(
                     onBandLevelChange = viewModel::setEqualizerBandLevel,
                     onSelectPreset = viewModel::selectEqualizerPreset,
                     onReset = viewModel::resetEqualizer,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.DECODER -> {
+                org.lumio.feature.player.component.DecoderSheet(
+                    currentPriority = uiState.decoderPriority,
+                    onPrioritySelect = viewModel::setDecoderPriority,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -297,6 +317,43 @@ fun PlayerScreen(
     var doubleTapFeedback by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var doubleTapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
+    // Auto orientation detection based on video dimensions and rotation metadata
+    var lastOrientedMediaId by remember { mutableStateOf<String?>(null) }
+    val rawW = uiState.videoWidth?.takeIf { it > 0 } ?: uiState.mediaItem?.width ?: 0
+    val rawH = uiState.videoHeight?.takeIf { it > 0 } ?: uiState.mediaItem?.height ?: 0
+    val rotation = uiState.videoRotation ?: 0
+    val (effW, effH) = if (rotation == 90 || rotation == 270) (rawH to rawW) else (rawW to rawH)
+    val currentMediaId = uiState.mediaItem?.id
+
+    LaunchedEffect(currentMediaId, effW, effH) {
+        if (uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
+            lastOrientedMediaId = currentMediaId
+            val ratio = effW.toFloat() / effH.toFloat()
+            activity?.requestedOrientation = when {
+                ratio > 1.2f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                ratio < 0.83f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+            }
+        }
+    }
+
+    var isUnlockButtonVisible by remember { mutableStateOf(false) }
+    var unlockHideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    LaunchedEffect(uiState.isLocked) {
+        if (uiState.isLocked) {
+            isUnlockButtonVisible = true
+            unlockHideJob?.cancel()
+            unlockHideJob = coroutineScope.launch {
+                delay(2500L)
+                isUnlockButtonVisible = false
+            }
+        } else {
+            isUnlockButtonVisible = false
+            unlockHideJob?.cancel()
+        }
+    }
+
     // Synchronize actual window screen brightness
     LaunchedEffect(uiState.brightnessPercent) {
         uiState.brightnessPercent?.let { brightness ->
@@ -308,9 +365,10 @@ fun PlayerScreen(
         }
     }
 
-    // Restore system brightness & system bars when leaving player
+    // Restore system brightness, orientation & system bars when leaving player
     DisposableEffect(Unit) {
         onDispose {
+            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.window?.let { window ->
                 val layoutParams = window.attributes
                 layoutParams.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -403,7 +461,18 @@ fun PlayerScreen(
         // Layer 2: Gesture Detection
         GestureOverlay(
             isLocked = uiState.isLocked,
-            onSingleTap = onSingleTap,
+            onSingleTap = {
+                if (uiState.isLocked) {
+                    isUnlockButtonVisible = true
+                    unlockHideJob?.cancel()
+                    unlockHideJob = coroutineScope.launch {
+                        delay(2500L)
+                        isUnlockButtonVisible = false
+                    }
+                } else {
+                    onSingleTap()
+                }
+            },
             onDoubleTapSeek = { delta ->
                 val isForward = delta.isPositive()
                 val sec = Math.abs(delta.inWholeSeconds).toInt()
@@ -444,6 +513,43 @@ fun PlayerScreen(
             onToggleDebugOverlay = onToggleDebugOverlay,
             onToggleAudioMode = onToggleAudioMode,
         )
+
+        // Layer 3.5: Minimal Floating Unlock Button (Clean, unobtrusive, no dimming overlay)
+        AnimatedVisibility(
+            visible = uiState.isLocked && isUnlockButtonVisible,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+            exit = fadeOut(tween(250)) + scaleOut(tween(250)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(20.dp),
+        ) {
+            Surface(
+                onClick = onToggleLock,
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.8f),
+                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Unlock Controls",
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Unlock",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
 
         // Volume Indicator HUD
         AnimatedVisibility(

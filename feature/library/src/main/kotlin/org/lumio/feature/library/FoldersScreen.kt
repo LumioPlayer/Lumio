@@ -60,10 +60,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -76,6 +79,7 @@ import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.card.MediaDetailedListItem
 import org.lumio.core.designsystem.component.card.MediaListItem
 import org.lumio.core.designsystem.component.state.EmptyState
+import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
@@ -95,6 +99,7 @@ data class FolderContents(
     val breadcrumbs: List<Breadcrumb>,
     val subfolders: List<Folder>,
     val mediaFiles: List<MediaItem>,
+    val isLoading: Boolean = false,
 )
 
 enum class FolderSortOrder(val label: String) {
@@ -105,6 +110,7 @@ enum class FolderSortOrder(val label: String) {
     TYPE("Type (Audio / Video)"),
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class FoldersViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
@@ -130,124 +136,153 @@ class FoldersViewModel @Inject constructor(
         initialValue = FolderSortOrder.NAME_ASC,
     )
 
-    val folderContents: StateFlow<FolderContents> = combine(
-        currentPathFlow,
-        mediaRepository.getAllMedia(),
-        sortOrderFlow,
-    ) { currentPath, allMedia, sort ->
-        withContext(Dispatchers.IO) {
-            val normalizedCurrent = normalizePath(currentPath)
-            val currentDir = File(normalizedCurrent)
+    companion object {
+        private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, FolderContents>()
+    }
 
-            // 1. Build Breadcrumbs
-            val breadcrumbs = buildBreadcrumbs(normalizedCurrent, defaultRootPath)
-
-            // 2. Discover subfolders & files from MediaStore + File system
-            val subfolderMap = mutableMapOf<String, Folder>()
-            val filesInCurrentDir = mutableListOf<MediaItem>()
-
-            // A. Index from database
-            for (item in allMedia) {
-                val itemPath = item.path.ifBlank { item.uri }
-                if (itemPath.startsWith(normalizedCurrent)) {
-                    val rel = itemPath.removePrefix(normalizedCurrent).removePrefix("/")
-                    val slashIdx = rel.indexOf('/')
-                    if (slashIdx != -1) {
-                        // Belongs to a child subdirectory
-                        val subfolderName = rel.substring(0, slashIdx)
-                        val subfolderPath = "$normalizedCurrent/$subfolderName"
-                        val existing = subfolderMap[subfolderPath]
-                        if (existing == null) {
-                            subfolderMap[subfolderPath] = Folder(
-                                id = subfolderPath,
-                                name = subfolderName,
-                                path = subfolderPath,
-                                uri = subfolderPath,
-                                itemCount = 1,
-                                totalSizeBytes = item.sizeBytes,
-                            )
-                        } else {
-                            subfolderMap[subfolderPath] = existing.copy(
-                                itemCount = existing.itemCount + 1,
-                                totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
-                            )
-                        }
-                    } else if (rel.isNotEmpty()) {
-                        // Directly in current directory
-                        filesInCurrentDir.add(item)
-                    }
-                }
+    val folderContents: StateFlow<FolderContents> = currentPathFlow.flatMapLatest { currentPath ->
+        val normalizedCurrent = normalizePath(currentPath)
+        val breadcrumbs = buildBreadcrumbs(normalizedCurrent, defaultRootPath)
+        val cached = memoryCache[normalizedCurrent]
+        flow {
+            if (cached != null) {
+                emit(cached.copy(breadcrumbs = breadcrumbs, isLoading = false))
+            } else {
+                emit(
+                    FolderContents(
+                        currentPath = normalizedCurrent,
+                        breadcrumbs = breadcrumbs,
+                        subfolders = emptyList(),
+                        mediaFiles = emptyList(),
+                        isLoading = true,
+                    )
+                )
             }
 
-            // B. Augment with physical filesystem if readable
-            try {
-                if (currentDir.exists() && currentDir.canRead()) {
-                    val fsFiles = currentDir.listFiles()
-                    if (fsFiles != null) {
-                        for (file in fsFiles) {
-                            if (file.isDirectory && !file.name.startsWith(".")) {
-                                val subPath = file.absolutePath
-                                if (!subfolderMap.containsKey(subPath)) {
-                                    // Count direct children if possible
-                                    val childCount = file.listFiles()?.count { !it.name.startsWith(".") } ?: 0
-                                    subfolderMap[subPath] = Folder(
-                                        id = subPath,
-                                        name = file.name,
-                                        path = subPath,
-                                        uri = subPath,
-                                        itemCount = childCount,
+            combine(
+                mediaRepository.getAllMedia(),
+                sortOrderFlow,
+            ) { allMedia, sort ->
+                withContext(Dispatchers.IO) {
+                    val currentDir = File(normalizedCurrent)
+
+                    // 2. Discover subfolders & files from MediaStore + File system
+                    val subfolderMap = mutableMapOf<String, Folder>()
+                    val filesInCurrentDir = mutableListOf<MediaItem>()
+
+                    // A. Index from database
+                    for (item in allMedia) {
+                        val itemPath = item.path.ifBlank { item.uri }
+                        if (itemPath.startsWith(normalizedCurrent)) {
+                            val rel = itemPath.removePrefix(normalizedCurrent).removePrefix("/")
+                            val slashIdx = rel.indexOf('/')
+                            if (slashIdx != -1) {
+                                // Belongs to a child subdirectory
+                                val subfolderName = rel.substring(0, slashIdx)
+                                val subfolderPath = "$normalizedCurrent/$subfolderName"
+                                val existing = subfolderMap[subfolderPath]
+                                if (existing == null) {
+                                    subfolderMap[subfolderPath] = Folder(
+                                        id = subfolderPath,
+                                        name = subfolderName,
+                                        path = subfolderPath,
+                                        uri = subfolderPath,
+                                        itemCount = 1,
+                                        totalSizeBytes = item.sizeBytes,
+                                    )
+                                } else {
+                                    subfolderMap[subfolderPath] = existing.copy(
+                                        itemCount = existing.itemCount + 1,
+                                        totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                     )
                                 }
-                            } else if (file.isFile && isSupportedMediaExtension(file.extension)) {
-                                if (filesInCurrentDir.none { it.path == file.absolutePath }) {
-                                    filesInCurrentDir.add(
-                                        MediaItem(
-                                            id = file.absolutePath,
-                                            title = file.nameWithoutExtension,
-                                            path = file.absolutePath,
-                                            uri = "file://${file.absolutePath}",
-                                            sizeBytes = file.length(),
-                                            modifiedAt = file.lastModified(),
-                                            mimeType = guessMimeType(file.extension),
-                                        ),
-                                    )
-                                }
+                            } else if (rel.isNotEmpty()) {
+                                // Directly in current directory
+                                filesInCurrentDir.add(item)
                             }
                         }
                     }
+
+                    // B. Augment with physical filesystem if readable
+                    try {
+                        if (currentDir.exists() && currentDir.canRead()) {
+                            val fsFiles = currentDir.listFiles()
+                            if (fsFiles != null) {
+                                for (file in fsFiles) {
+                                    if (file.isDirectory && !file.name.startsWith(".")) {
+                                        val subPath = file.absolutePath
+                                        if (!subfolderMap.containsKey(subPath)) {
+                                            // Count direct children if possible
+                                            val childCount = file.listFiles()?.count { !it.name.startsWith(".") } ?: 0
+                                            subfolderMap[subPath] = Folder(
+                                                id = subPath,
+                                                name = file.name,
+                                                path = subPath,
+                                                uri = subPath,
+                                                itemCount = childCount,
+                                            )
+                                        }
+                                    } else if (file.isFile && isSupportedMediaExtension(file.extension)) {
+                                        if (filesInCurrentDir.none { it.path == file.absolutePath }) {
+                                            filesInCurrentDir.add(
+                                                MediaItem(
+                                                    id = file.absolutePath,
+                                                    title = file.nameWithoutExtension,
+                                                    path = file.absolutePath,
+                                                    uri = "file://${file.absolutePath}",
+                                                    sizeBytes = file.length(),
+                                                    modifiedAt = file.lastModified(),
+                                                    mimeType = guessMimeType(file.extension),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Ignore filesystem read restrictions and rely on database
+                    }
+
+                    // 3. Sort subfolders and files according to sortOrder
+                    val sortedFolders = when (sort) {
+                        FolderSortOrder.NAME_ASC -> subfolderMap.values.sortedBy { it.name.lowercase() }
+                        FolderSortOrder.NAME_DESC -> subfolderMap.values.sortedByDescending { it.name.lowercase() }
+                        FolderSortOrder.DATE_DESC -> subfolderMap.values.sortedByDescending { File(it.path).lastModified() }
+                        FolderSortOrder.SIZE_DESC -> subfolderMap.values.sortedByDescending { it.totalSizeBytes }
+                        FolderSortOrder.TYPE -> subfolderMap.values.sortedBy { it.name.lowercase() }
+                    }
+
+                    val sortedFiles = when (sort) {
+                        FolderSortOrder.NAME_ASC -> filesInCurrentDir.sortedBy { it.title.lowercase() }
+                        FolderSortOrder.NAME_DESC -> filesInCurrentDir.sortedByDescending { it.title.lowercase() }
+                        FolderSortOrder.DATE_DESC -> filesInCurrentDir.sortedByDescending { it.modifiedAt.coerceAtLeast(it.addedAt) }
+                        FolderSortOrder.SIZE_DESC -> filesInCurrentDir.sortedByDescending { it.sizeBytes }
+                        FolderSortOrder.TYPE -> filesInCurrentDir.sortedWith(compareBy({ !it.isVideo }, { it.title.lowercase() }))
+                    }
+
+                    val result = FolderContents(
+                        currentPath = normalizedCurrent,
+                        breadcrumbs = breadcrumbs,
+                        subfolders = sortedFolders,
+                        mediaFiles = sortedFiles,
+                        isLoading = false,
+                    )
+                    memoryCache[normalizedCurrent] = result
+                    result
                 }
-            } catch (_: Exception) {
-                // Ignore filesystem read restrictions and rely on database
-            }
-
-            // 3. Sort subfolders and files according to sortOrder
-            val sortedFolders = when (sort) {
-                FolderSortOrder.NAME_ASC -> subfolderMap.values.sortedBy { it.name.lowercase() }
-                FolderSortOrder.NAME_DESC -> subfolderMap.values.sortedByDescending { it.name.lowercase() }
-                FolderSortOrder.DATE_DESC -> subfolderMap.values.sortedByDescending { File(it.path).lastModified() }
-                FolderSortOrder.SIZE_DESC -> subfolderMap.values.sortedByDescending { it.totalSizeBytes }
-                FolderSortOrder.TYPE -> subfolderMap.values.sortedBy { it.name.lowercase() }
-            }
-
-            val sortedFiles = when (sort) {
-                FolderSortOrder.NAME_ASC -> filesInCurrentDir.sortedBy { it.title.lowercase() }
-                FolderSortOrder.NAME_DESC -> filesInCurrentDir.sortedByDescending { it.title.lowercase() }
-                FolderSortOrder.DATE_DESC -> filesInCurrentDir.sortedByDescending { it.modifiedAt.coerceAtLeast(it.addedAt) }
-                FolderSortOrder.SIZE_DESC -> filesInCurrentDir.sortedByDescending { it.sizeBytes }
-                FolderSortOrder.TYPE -> filesInCurrentDir.sortedWith(compareBy({ !it.isVideo }, { it.title.lowercase() }))
-            }
-
-            FolderContents(
-                currentPath = normalizedCurrent,
-                breadcrumbs = breadcrumbs,
-                subfolders = sortedFolders,
-                mediaFiles = sortedFiles,
-            )
+            }.collect { emit(it) }
         }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = FolderContents(defaultRootPath, emptyList(), emptyList(), emptyList()),
+        initialValue = memoryCache[defaultRootPath]?.copy(isLoading = false) ?: FolderContents(
+            currentPath = defaultRootPath,
+            breadcrumbs = listOf(Breadcrumb("Internal Storage", defaultRootPath)),
+            subfolders = emptyList(),
+            mediaFiles = emptyList(),
+            isLoading = true,
+        ),
     )
 
     fun navigateTo(path: String) {
@@ -497,7 +532,9 @@ fun FoldersScreen(
 
         val totalItems = contents.subfolders.size + contents.mediaFiles.size
 
-        if (totalItems == 0) {
+        if (contents.isLoading) {
+            FoldersSkeleton(viewMode = viewMode)
+        } else if (totalItems == 0) {
             EmptyState(
                 title = "No files found",
                 description = "No playable media files found in this location.",

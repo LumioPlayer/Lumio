@@ -55,17 +55,25 @@ class LumioPlaybackService : MediaSessionService() {
     }
 
     private fun registerActiveSession() {
-        (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession?.let { session ->
-            if (!isSessionAdded(session)) {
-                addSession(session)
+        try {
+            (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession?.let { session ->
+                if (!isSessionAdded(session)) {
+                    addSession(session)
+                }
             }
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Failed to add session: ${e.message}")
         }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         val session = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession
         if (session != null && !isSessionAdded(session)) {
-            addSession(session)
+            try {
+                addSession(session)
+            } catch (e: Exception) {
+                LumioLog.w("LumioPlaybackService", "Failed to add session in onGetSession: ${e.message}")
+            }
         }
         return session
     }

@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -129,11 +131,7 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LumioLogo(
-                        size = 28.dp,
-                        primaryColor = LumioTheme.colors.primary,
-                        accentColor = LumioTheme.colors.primary,
-                    )
+                    LumioLogo(size = 30.dp)
                     Text(
                         text = "LUMIO",
                         style = LumioTheme.typography.titleSmall.copy(
@@ -267,7 +265,7 @@ private fun OnboardingWelcomePage() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -286,7 +284,7 @@ private fun OnboardingWelcomePage() {
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Text(
             text = "A high-performance local media player engineered for precision audio fidelity and fluid cinematic video playback. Free of ads, tracking, and cloud dependencies.",
@@ -324,7 +322,7 @@ private fun OnboardingThemePage(
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Text(
             text = "Choose your preferred theme. Defaults to pure OLED Black for optimum contrast and power savings.",
@@ -333,7 +331,7 @@ private fun OnboardingThemePage(
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),

@@ -4,13 +4,19 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Core Brand Tokens: Warm Amber, Charcoal & Sand/Cream
-val LumioAmber = Color(0xFFFF7A22)
-val LumioAmberDark = Color(0xFFE65C00)
-val LumioAmberContainer = Color(0xFF3D1E05)
-val LumioOnAmberContainer = Color(0xFFFFDCBE)
+// Core Brand Tokens: Sophisticated Cool Slate / Muted Steel
+val LumioSlate = Color(0xFF8FA8BF)
+val LumioSlateDark = Color(0xFF425C73)
+val LumioSlateContainer = Color(0xFF202A36)
+val LumioOnSlateContainer = Color(0xFFD6E3EF)
 
-// Dark Theme: Deep charcoal surfaces, warm cream text, muted slate secondary
+// Backwards compatibility aliases
+val LumioAmber = LumioSlate
+val LumioAmberDark = LumioSlateDark
+val LumioAmberContainer = LumioSlateContainer
+val LumioOnAmberContainer = LumioOnSlateContainer
+
+// Dark Theme: Deep charcoal surfaces, cool neutral text, muted slate secondary
 val LumioBackground = Color(0xFF111317)
 val LumioSurface = Color(0xFF161920)
 val LumioSurfaceDim = Color(0xFF111317)
@@ -21,24 +27,24 @@ val LumioSurfaceContainer = Color(0xFF1A1E26)
 val LumioSurfaceContainerHigh = Color(0xFF222732)
 val LumioSurfaceContainerHighest = Color(0xFF2B313F)
 
-val LumioOnSurface = Color(0xFFF0EBE6)
-val LumioOnSurfaceVariant = Color(0xFF8E95A2)
-val LumioOutline = Color(0xFF5E6573)
+val LumioOnSurface = Color(0xFFECEFF2)
+val LumioOnSurfaceVariant = Color(0xFF8E98A5)
+val LumioOutline = Color(0xFF5A6372)
 val LumioOutlineVariant = Color(0xFF282D38)
 
-val LumioPrimary = LumioAmber
-val LumioOnPrimary = Color(0xFF240E00)
-val LumioPrimaryContainer = LumioAmberContainer
-val LumioOnPrimaryContainer = LumioOnAmberContainer
-val LumioBlue = LumioAmber
+val LumioPrimary = LumioSlate
+val LumioOnPrimary = Color(0xFF0F1A24)
+val LumioPrimaryContainer = LumioSlateContainer
+val LumioOnPrimaryContainer = LumioOnSlateContainer
+val LumioBlue = LumioSlate
 
-val LumioSecondary = Color(0xFFC8C6C5)
-val LumioOnSecondary = Color(0xFF313030)
-val LumioSecondaryContainer = Color(0xFF474746)
+val LumioSecondary = Color(0xFFC0CAD5)
+val LumioOnSecondary = Color(0xFF242C33)
+val LumioSecondaryContainer = Color(0xFF3A444E)
 
-val LumioTertiary = Color(0xFFFFB784)
-val LumioOnTertiary = Color(0xFF502500)
-val LumioTertiaryContainer = Color(0xFFDF7306)
+val LumioTertiary = Color(0xFFAEC2D4)
+val LumioOnTertiary = Color(0xFF142432)
+val LumioTertiaryContainer = Color(0xFF2A3E50)
 
 val LumioError = Color(0xFFFFB4AB)
 val LumioOnError = Color(0xFF690005)
@@ -132,7 +138,7 @@ val LumioDarkColorPalette = LumioColorPalette(
     error = LumioError,
     outline = LumioOutline,
     outlineVariant = LumioOutlineVariant,
-    accent = LumioAmber,
+    accent = LumioSlate,
     scrim = Color(0xCC000000),
 )
 

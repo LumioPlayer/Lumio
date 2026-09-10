@@ -38,6 +38,7 @@ private class FakeMediaRepository : MediaRepository {
     override fun getMediaItem(id: String): Flow<MediaItem?> = items.map { it.firstOrNull { m -> m.id == id } }
     override fun getMediaUri(id: String): Flow<String?> = items.map { it.firstOrNull { m -> m.id == id }?.uri }
     override fun getContinueWatching(): Flow<List<MediaItem>> = items
+    override fun getWatchHistory(): Flow<List<MediaItem>> = items
     override fun getRecentlyAdded(): Flow<List<MediaItem>> = items
     override fun getFolders(): Flow<List<Folder>> = folders
     override fun getMediaByFolder(folderId: String): Flow<List<MediaItem>> = flowOf(emptyList())
@@ -46,6 +47,9 @@ private class FakeMediaRepository : MediaRepository {
     override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> = positions
     override suspend fun savePlaybackPosition(position: PlaybackPosition) {
         positions.value = positions.value + (position.mediaItemId to position)
+    }
+    override suspend fun clearPlaybackPosition(mediaItemId: String) {
+        positions.value = positions.value - mediaItemId
     }
     override suspend fun toggleFavorite(mediaItemId: String) {
         val current = favorites.value

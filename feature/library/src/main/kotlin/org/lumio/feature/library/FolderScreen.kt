@@ -29,8 +29,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import org.lumio.core.designsystem.component.state.MediaCardSkeleton
 import org.lumio.data.repository.MediaRepository
 import javax.inject.Inject
 
@@ -42,8 +45,13 @@ class FolderViewModel @Inject constructor(
 ) : ViewModel() {
     private val folderIdFlow = MutableStateFlow(savedStateHandle.get<String>("folderId") ?: "")
 
+    private val _isLoading = MutableStateFlow(true)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
     val items: StateFlow<List<MediaItem>> = folderIdFlow.flatMapLatest { id ->
-        if (id.isBlank()) mediaRepository.getAllMedia() else mediaRepository.getMediaByFolder(id)
+        _isLoading.value = true
+        (if (id.isBlank()) mediaRepository.getAllMedia() else mediaRepository.getMediaByFolder(id))
+            .onEach { _isLoading.value = false }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -69,10 +77,12 @@ fun FolderRoute(
     }
 
     val items by viewModel.items.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
 
     FolderScreen(
         folderTitle = folderTitle,
         items = items,
+        isLoading = isLoading,
         onMediaClick = onMediaClick,
         onBackClick = onBackClick,
         modifier = modifier,
@@ -83,6 +93,7 @@ fun FolderRoute(
 fun FolderScreen(
     folderTitle: String,
     items: List<MediaItem>,
+    isLoading: Boolean,
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -90,11 +101,22 @@ fun FolderScreen(
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(
             title = folderTitle,
-            subtitle = "${items.size} items",
+            subtitle = if (isLoading) "Loading..." else "${items.size} items",
             onBackClick = onBackClick,
         )
 
-        if (items.isEmpty()) {
+        if (isLoading) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(160.dp),
+                contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+            ) {
+                items(8) {
+                    MediaCardSkeleton(format = CardFormat.LANDSCAPE)
+                }
+            }
+        } else if (items.isEmpty()) {
             EmptyState(
                 title = "Folder is empty",
                 description = "No playable media files found in this folder.",
