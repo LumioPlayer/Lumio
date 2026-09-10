@@ -807,7 +807,6 @@ fun QueueSheet(
                                 )
                                 .clickable {
                                     onTrackSelect(index)
-                                    onDismiss()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
