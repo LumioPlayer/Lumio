@@ -50,6 +50,8 @@ class PlayerViewModel @Inject constructor(
     private var sleepTimerJob: Job? = null
     private var lyricsJob: Job? = null
     private var currentMediaItem: MediaItem? = null
+    private var targetSeekPosition: Duration? = null
+    private var lastSeekTimestampMs: Long = 0L
 
     init {
         // Collect engine state streams
@@ -73,6 +75,10 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.position.collect { pos ->
+                val now = System.currentTimeMillis()
+                if (now - lastSeekTimestampMs >= 1000L) {
+                    targetSeekPosition = null
+                }
                 _uiState.update { it.copy(currentPosition = pos) }
             }
         }
@@ -320,12 +326,27 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekTo(position: Duration) {
+        targetSeekPosition = position
+        lastSeekTimestampMs = System.currentTimeMillis()
+        _uiState.update { it.copy(currentPosition = position) }
         playbackEngine.seekTo(position)
         scheduleControlsHide()
     }
 
     fun seekBy(delta: Duration) {
-        val newPos = (_uiState.value.currentPosition + delta).coerceIn(Duration.ZERO, _uiState.value.duration)
+        val now = System.currentTimeMillis()
+        val pendingTarget = targetSeekPosition
+        val basePos = if (pendingTarget != null && (now - lastSeekTimestampMs < 1000L)) {
+            pendingTarget
+        } else {
+            _uiState.value.currentPosition
+        }
+        val dur = if (_uiState.value.duration > Duration.ZERO) {
+            _uiState.value.duration
+        } else {
+            (currentMediaItem?.durationMs ?: Long.MAX_VALUE).milliseconds
+        }
+        val newPos = (basePos + delta).coerceIn(Duration.ZERO, dur)
         seekTo(newPos)
     }
 

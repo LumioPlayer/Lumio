@@ -116,16 +116,15 @@ class Media3PlaybackEngine @Inject constructor(
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
-            .forceEnableMediaCodecAsynchronousQueueing()
             .setAllowedVideoJoiningTimeMs(5000L)
             .setMediaCodecSelector(createMediaCodecSelector(_decoderPriority.value))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 10_000,
-                /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 500,
+                /* minBufferMs = */ 25_000,
+                /* maxBufferMs = */ 50_000,
+                /* bufferForPlaybackMs = */ 2_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 5_000,
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .setBackBuffer(/* backBufferDurationMs = */ 10_000, /* retainBackBufferFromKeyframe = */ true)
@@ -137,8 +136,8 @@ class Media3PlaybackEngine @Inject constructor(
             .build()
 
         val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
+            .setConstantBitrateSeekingEnabled(false)
+            .setConstantBitrateSeekingAlwaysEnabled(false)
             .setMatroskaExtractorFlags(0)
             .setMp4ExtractorFlags(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
@@ -152,20 +151,18 @@ class Media3PlaybackEngine @Inject constructor(
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
             .build()
             .apply {
                 addListener(playerListener)
-                addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-                    override fun onAudioSessionIdChanged(
-                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                        audioSessionId: Int,
-                    ) {
-                        _audioSessionId.value = audioSessionId
-                    }
-                })
+                addAnalyticsListener(analyticsListener)
             }
         _audioSessionId.value = exo.audioSessionId
+
+        LumioLog.i(
+            TAG,
+            "PLAYER_CREATED: identity=${System.identityHashCode(exo)}, decoderPriority=${_decoderPriority.value}, seekParameters=EXACT"
+        )
 
         try {
             val sessionActivityIntent = context.packageManager
@@ -245,9 +242,137 @@ class Media3PlaybackEngine @Inject constructor(
     private val _audioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
+    private fun logThrowableChain(tagPrefix: String, throwable: Throwable) {
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null) {
+            LumioLog.e(TAG, "$tagPrefix cause[$depth]: ${current.javaClass.name} - ${current.message}")
+            current = current.cause
+            depth++
+        }
+    }
+
+    private fun logMediaItemState(prefix: String) {
+        val p = _player ?: return
+        val item = p.currentMediaItem
+        val uri = item?.localConfiguration?.uri?.toString() ?: _currentMedia.value?.uri ?: "unknown"
+        val dur = p.duration
+        val pos = p.currentPosition
+        val seekable = p.isCurrentMediaItemSeekable
+        val state = p.playbackState
+        val playing = p.isPlaying
+        val stateName = when (state) {
+            Player.STATE_IDLE -> "IDLE"
+            Player.STATE_BUFFERING -> "BUFFERING"
+            Player.STATE_READY -> "READY"
+            Player.STATE_ENDED -> "ENDED"
+            else -> "UNKNOWN($state)"
+        }
+        val tracks = p.currentTracks
+        val trackSummary = buildString {
+            append("groups=${tracks.groups.size} [")
+            for (group in tracks.groups) {
+                val typeName = when (group.type) {
+                    C.TRACK_TYPE_VIDEO -> "VIDEO"
+                    C.TRACK_TYPE_AUDIO -> "AUDIO"
+                    C.TRACK_TYPE_TEXT -> "TEXT"
+                    else -> "OTHER"
+                }
+                append("$typeName(${group.length}), ")
+            }
+            append("]")
+        }
+        LumioLog.i(
+            TAG,
+            "$prefix -> uri=$uri, title=${_currentMedia.value?.title}, duration=${dur}ms, " +
+                "currentPosition=${pos}ms, isSeekable=$seekable, playbackState=$stateName, isPlaying=$playing, tracks=$trackSummary"
+        )
+    }
+
+    private val analyticsListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onAudioSessionIdChanged(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            audioSessionId: Int,
+        ) {
+            _audioSessionId.value = audioSessionId
+        }
+
+        override fun onVideoDecoderInitialized(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            val isHw = !decoderName.startsWith("c2.android.") && !decoderName.startsWith("OMX.google.")
+            LumioLog.i(
+                TAG,
+                "DECODER_INITIALIZED: video decoder=$decoderName (isHardware=$isHw) in ${initializationDurationMs}ms at pos=${eventTime.currentPlaybackPositionMs}ms"
+            )
+        }
+
+        override fun onAudioDecoderInitialized(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            LumioLog.i(
+                TAG,
+                "DECODER_INITIALIZED: audio decoder=$decoderName in ${initializationDurationMs}ms at pos=${eventTime.currentPlaybackPositionMs}ms"
+            )
+        }
+
+        override fun onVideoCodecError(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            videoCodecError: Exception,
+        ) {
+            LumioLog.e(
+                TAG,
+                "DECODER_ERROR [VideoCodecError]: ${videoCodecError.message}",
+                videoCodecError
+            )
+            logThrowableChain("DECODER_ERROR", videoCodecError)
+        }
+
+        override fun onAudioCodecError(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            audioCodecError: Exception,
+        ) {
+            LumioLog.e(
+                TAG,
+                "DECODER_ERROR [AudioCodecError]: ${audioCodecError.message}",
+                audioCodecError
+            )
+            logThrowableChain("DECODER_ERROR", audioCodecError)
+        }
+
+        override fun onRenderedFirstFrame(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            output: Any,
+            renderTimeMs: Long,
+        ) {
+            LumioLog.i(
+                TAG,
+                "RENDERER_FIRST_FRAME: output=${output.javaClass.simpleName} in ${renderTimeMs}ms at pos=${eventTime.currentPlaybackPositionMs}ms"
+            )
+        }
+
+        override fun onDroppedVideoFrames(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            droppedFrames: Int,
+            elapsedMs: Long,
+        ) {
+            LumioLog.w(
+                TAG,
+                "RENDERER_DROPPED_FRAMES: dropped=$droppedFrames in ${elapsedMs}ms at pos=${eventTime.currentPlaybackPositionMs}ms"
+            )
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             updatePlaybackState()
+            logMediaItemState("PLAYBACK_STATE_CHANGED(state=$playbackState)")
             if (playbackState == Player.STATE_ENDED) {
                 if (player.repeatMode == Player.REPEAT_MODE_ONE) {
                     seekTo(Duration.ZERO)
@@ -260,6 +385,11 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             updatePlaybackState()
+            logMediaItemState("TIMELINE_CHANGED(reason=$reason)")
+        }
+
+        override fun onMediaItemTransition(mediaItem: ExoMediaItem?, reason: Int) {
+            logMediaItemState("MEDIA_ITEM_CHANGED(reason=$reason)")
         }
 
         override fun onPositionDiscontinuity(
@@ -271,6 +401,11 @@ class Media3PlaybackEngine @Inject constructor(
             _position.value = posMs.milliseconds
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 isSeeking = false
+                LumioLog.i(
+                    TAG,
+                    "SEEK_DISCONTINUITY_PROCESSED: oldPos=${oldPosition.positionMs}ms, newPos=${newPosition.positionMs}ms, " +
+                        "playbackState=${player.playbackState}, isPlaying=${player.isPlaying}"
+                )
             }
             updatePlaybackState()
         }
@@ -286,14 +421,30 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onTracksChanged(tracks: Tracks) {
             updateTracks(tracks)
+            logMediaItemState("TRACKS_CHANGED")
         }
 
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
             _videoDimensions.value = Triple(videoSize.width, videoSize.height, videoSize.unappliedRotationDegrees)
+            LumioLog.i(TAG, "VIDEO_SIZE_CHANGED: ${videoSize.width}x${videoSize.height}, rotation=${videoSize.unappliedRotationDegrees}")
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
+            LumioLog.e(
+                TAG,
+                "PLAYER_ERROR [${error.errorCodeName} / code=${error.errorCode}]: ${error.message}",
+                error
+            )
+            logThrowableChain("PLAYER_ERROR", error)
+
+            val isRendererErr = error is androidx.media3.exoplayer.ExoPlaybackException &&
+                error.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER
+            if (isRendererErr) {
+                val rendererException = (error as androidx.media3.exoplayer.ExoPlaybackException).rendererException
+                LumioLog.e(TAG, "RENDERER_ERROR: ${rendererException.message}", rendererException)
+                logThrowableChain("RENDERER_ERROR", rendererException)
+            }
+
             val domainError = mapExoPlayerError(error)
             _state.value = PlaybackState.Error(domainError)
             scope.launch {
@@ -308,6 +459,7 @@ class Media3PlaybackEngine @Inject constructor(
         val mediaItem = ExoMediaItem.fromUri(effectiveUri)
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
+        logMediaItemState("MEDIA_ITEM_LOADED")
     }
 
     override suspend fun load(
@@ -349,15 +501,19 @@ class Media3PlaybackEngine @Inject constructor(
 
         player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
+        logMediaItemState("MEDIA_ITEM_LOADED")
     }
 
     override fun play() {
         ensurePlaybackServiceStarted()
-        if (player.playbackState == Player.STATE_ENDED) {
-            player.seekTo(0L)
-            player.prepare()
+        val p = _player
+        if (p != null) {
+            if (p.playbackState == Player.STATE_ENDED) {
+                p.seekTo(0L)
+                p.prepare()
+            }
+            p.play()
         }
-        player.play()
     }
 
     override fun pause() {
@@ -365,22 +521,39 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun seekTo(position: Duration) {
+        val p = player
+        val posMs = position.inWholeMilliseconds.coerceAtLeast(0L)
+        val beforePos = p.currentPosition
+        val dur = p.duration
+        val isSeekable = p.isCurrentMediaItemSeekable
+        val state = p.playbackState
+        val wasPlaying = p.playWhenReady
+
+        LumioLog.i(
+            TAG,
+            "SEEK_REQUEST: requestedPos=${posMs}ms, beforePos=${beforePos}ms, duration=${dur}ms, " +
+                "isSeekable=$isSeekable, playbackState=$state, mediaItemIdx=${p.currentMediaItemIndex}"
+        )
+
         isSeeking = true
         lastSeekTimestamp = System.currentTimeMillis()
-        _position.value = position
-        val wasPlaying = player.playWhenReady
-        if (player.playbackState == Player.STATE_ENDED) {
-            player.seekTo(position.inWholeMilliseconds)
-            player.prepare()
+        _position.value = posMs.milliseconds
+
+        if (p.playbackState == Player.STATE_ENDED) {
+            p.seekTo(posMs)
+            p.prepare()
             if (wasPlaying) {
-                player.play()
+                p.play()
             }
         } else {
-            player.seekTo(position.inWholeMilliseconds)
-            if (wasPlaying) {
-                player.play()
-            }
+            p.seekTo(posMs)
         }
+
+        LumioLog.i(
+            TAG,
+            "SEEK_RESULT: currentPosition=${p.currentPosition}ms, playbackState=${p.playbackState}, " +
+                "isPlaying=${p.isPlaying}, playerError=${p.playerError?.errorCodeName ?: "none"}"
+        )
     }
 
     override fun playNext() {
@@ -566,6 +739,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun release() {
+        LumioLog.i(TAG, "PLAYER_RELEASED")
         stopPositionTicker()
         synchronized(this) {
             _mediaSession?.run {

@@ -37,6 +37,7 @@ private class FakeMediaRepository : MediaRepository {
     override fun getMediaItem(id: String): Flow<MediaItem?> = items.map { it.firstOrNull { m -> m.id == id } }
     override fun getMediaUri(id: String): Flow<String?> = items.map { it.firstOrNull { m -> m.id == id }?.uri }
     override fun getContinueWatching(): Flow<List<MediaItem>> = items
+    override fun getWatchHistory(): Flow<List<MediaItem>> = items
     override fun getRecentlyAdded(): Flow<List<MediaItem>> = items
     override fun getFolders(): Flow<List<Folder>> = folders
     override fun getMediaByFolder(folderId: String): Flow<List<MediaItem>> = flowOf(emptyList())
@@ -45,6 +46,9 @@ private class FakeMediaRepository : MediaRepository {
     override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> = positions
     override suspend fun savePlaybackPosition(position: PlaybackPosition) {
         positions.value = positions.value + (position.mediaItemId to position)
+    }
+    override suspend fun clearPlaybackPosition(mediaItemId: String) {
+        positions.value = positions.value - mediaItemId
     }
     override suspend fun toggleFavorite(mediaItemId: String) {
         val current = favorites.value
@@ -223,5 +227,27 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(viewModel.uiState.value.repeatMode).isEqualTo(org.lumio.media.playback.api.RepeatMode.OFF)
         assertThat(viewModel.uiState.value.isRepeatOneEnabled).isFalse()
+    }
+
+    @Test
+    fun seekTo_and_seekBy_additiveRapidSeeks() = runTest(testDispatcher) {
+        val testItem = MediaItem(id = "item-101", title = "Test Video", durationMs = 3600_000L)
+        fakeMediaRepo.items.value = listOf(testItem)
+        viewModel.loadMedia("item-101")
+        runCurrent()
+
+        // SeekTo 24 minutes (1440000ms)
+        val twentyFourMinutes = 1440.seconds
+        viewModel.seekTo(twentyFourMinutes)
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(twentyFourMinutes)
+        assertThat(mockEngine.position.value).isEqualTo(twentyFourMinutes)
+
+        // Rapid seekBy +10s twice should be additive (24m 20s)
+        viewModel.seekBy(10.seconds)
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(1450.seconds)
+
+        viewModel.seekBy(10.seconds)
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(1460.seconds)
+        assertThat(mockEngine.position.value).isEqualTo(1460.seconds)
     }
 }
