@@ -213,14 +213,72 @@ class PlayerViewModel @Inject constructor(
             }
             _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed) }
 
+            val allMedia = mediaRepository.getAllMedia().first()
+            val item = mediaRepository.getMediaItem(mediaItemId).first()
+                ?: allMedia.firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId }
+
             val isDirectPath = mediaItemId.startsWith("/")
             val isDirectUri = mediaItemId.startsWith("content://") ||
                 mediaItemId.startsWith("file://") ||
                 mediaItemId.startsWith("http://") ||
                 mediaItemId.startsWith("https://")
 
+            if (item != null) {
+                currentMediaItem = item
+                val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
+                val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+
+                val folderItems = if (item.folderId.isNotBlank()) {
+                    mediaRepository.getMediaByFolder(item.folderId).first()
+                } else {
+                    emptyList()
+                }
+
+                val hasFolderInfo = item.folderId.isNotBlank() || item.path.isNotBlank() || item.folderName.isNotBlank()
+
+                val sameFolderMedia = if (folderItems.isNotEmpty()) {
+                    folderItems.filter { if (item.isAudio) it.isAudio else it.isVideo }
+                } else if (hasFolderInfo) {
+                    allMedia.filter { other ->
+                        val sameType = if (item.isAudio) other.isAudio else other.isVideo
+                        if (!sameType) return@filter false
+
+                        when {
+                            item.folderId.isNotBlank() && other.folderId.isNotBlank() ->
+                                item.folderId == other.folderId
+                            item.path.isNotBlank() && other.path.isNotBlank() -> {
+                                val itemParent = item.path.substringBeforeLast('/', "")
+                                val otherParent = other.path.substringBeforeLast('/', "")
+                                itemParent.isNotBlank() && itemParent == otherParent
+                            }
+                            item.folderName.isNotBlank() && other.folderName.isNotBlank() ->
+                                item.folderName.equals(other.folderName, ignoreCase = true)
+                            else -> false
+                        }
+                    }
+                } else {
+                    allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
+                }
+
+                val queueToLoad = if (sameFolderMedia.isNotEmpty()) {
+                    if (sameFolderMedia.none { it.id == item.id }) {
+                        sameFolderMedia + item
+                    } else {
+                        sameFolderMedia
+                    }
+                } else {
+                    listOf(item)
+                }
+
+                _uiState.update { it.copy(mediaItem = item) }
+                playbackEngine.load(item, queueToLoad, startPos)
+                playbackEngine.play()
+                return@launch
+            }
+
             if (isDirectUri || isDirectPath) {
                 val effectiveUri = if (isDirectPath) "file://$mediaItemId" else mediaItemId
+                val localPath = if (isDirectPath) mediaItemId else if (effectiveUri.startsWith("file://")) effectiveUri.removePrefix("file://") else null
                 val displayName = try {
                     android.net.Uri.parse(effectiveUri).lastPathSegment
                         ?.substringAfterLast('/')
@@ -229,35 +287,61 @@ class PlayerViewModel @Inject constructor(
                     null
                 } ?: "Media"
 
+                val isAudioGuess = isAudioFileName(displayName)
                 val directItem = MediaItem(
                     id = mediaItemId,
                     title = displayName,
                     uri = effectiveUri,
+                    path = localPath ?: "",
+                    mimeType = if (isAudioGuess) "audio/*" else "video/*",
                 )
+
+                val siblingQueue = if (localPath != null) {
+                    try {
+                        val parentFile = java.io.File(localPath).parentFile
+                        if (parentFile != null && parentFile.isDirectory) {
+                            parentFile.listFiles { file ->
+                                file.isFile && !file.name.startsWith(".") &&
+                                    (if (isAudioGuess) isAudioFileName(file.name) else isVideoFileName(file.name))
+                            }?.sortedBy { it.name.lowercase() }?.map { f ->
+                                MediaItem(
+                                    id = f.absolutePath,
+                                    title = f.nameWithoutExtension,
+                                    uri = "file://${f.absolutePath}",
+                                    path = f.absolutePath,
+                                    folderName = parentFile.name,
+                                    mimeType = if (isAudioGuess) "audio/*" else "video/*",
+                                )
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val directQueue = if (siblingQueue.isNotEmpty()) {
+                    if (siblingQueue.none { it.id == directItem.id || it.path == directItem.path || it.uri == directItem.uri }) {
+                        siblingQueue + directItem
+                    } else {
+                        siblingQueue
+                    }
+                } else {
+                    listOf(directItem)
+                }
+
                 currentMediaItem = directItem
                 _uiState.update { it.copy(mediaItem = directItem) }
-                playbackEngine.load(directItem, listOf(directItem), Duration.ZERO)
+                playbackEngine.load(directItem, directQueue, Duration.ZERO)
                 playbackEngine.play()
                 return@launch
             }
 
-            val allMedia = mediaRepository.getAllMedia().first()
-            val item = mediaRepository.getMediaItem(mediaItemId).first() ?: allMedia.firstOrNull { it.id == mediaItemId }
             val uri = mediaRepository.getMediaUri(mediaItemId).first()
-            if (item != null) {
-                currentMediaItem = item
-                val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
-                val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
-                val contextQueue = if (item.isAudio) {
-                    allMedia.filter { it.isAudio }
-                } else {
-                    allMedia.filter { it.isVideo }
-                }
-                val queueToLoad = if (contextQueue.isNotEmpty()) contextQueue else listOf(item)
-                _uiState.update { it.copy(mediaItem = item) }
-                playbackEngine.load(item, queueToLoad, startPos)
-                playbackEngine.play()
-            } else if (!uri.isNullOrBlank()) {
+            if (!uri.isNullOrBlank()) {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = uri)
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
@@ -292,6 +376,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekTo(position: Duration) {
+        _uiState.update { it.copy(currentPosition = position) }
         playbackEngine.seekTo(position)
         scheduleControlsHide()
     }
@@ -515,3 +600,17 @@ class PlayerViewModel @Inject constructor(
         }
     }
 }
+
+private val AUDIO_EXTS = setOf("mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma", "alac", "aiff")
+private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "ts", "m4v", "3gp")
+
+private fun isAudioFileName(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in AUDIO_EXTS
+}
+
+private fun isVideoFileName(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in VIDEO_EXTS
+}
+
