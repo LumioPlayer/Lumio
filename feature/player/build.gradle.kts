@@ -20,6 +20,7 @@ dependencies {
     implementation(project(":data:datastore"))
     implementation(project(":media:playback-api"))
     implementation(project(":media:decoder-api"))
+    implementation(project(":media:subtitles"))
 
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
