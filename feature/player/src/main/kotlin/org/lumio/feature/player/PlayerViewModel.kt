@@ -385,11 +385,28 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun attachVideoOutput(output: Any) {
-        playbackEngine.attachVideoOutput(output)
+        if (!_uiState.value.forceAudioMode) {
+            playbackEngine.attachVideoOutput(output)
+        }
     }
 
     fun detachVideoOutput() {
         playbackEngine.detachVideoOutput()
+    }
+
+    fun toggleAudioMode() {
+        val newMode = !_uiState.value.forceAudioMode
+        if (newMode) {
+            detachVideoOutput()
+        }
+        _uiState.update { it.copy(forceAudioMode = newMode) }
+    }
+
+    fun setAudioMode(enabled: Boolean) {
+        if (enabled) {
+            detachVideoOutput()
+        }
+        _uiState.update { it.copy(forceAudioMode = enabled) }
     }
 
     fun togglePlayPause() {
