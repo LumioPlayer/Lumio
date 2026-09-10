@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineDispatcher
+import org.lumio.core.coroutine.AppDispatchers
+import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -25,6 +28,7 @@ import org.lumio.data.repository.UserDataRepository
 import org.lumio.media.playback.api.PlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
 import org.lumio.media.subtitles.LrcParser
+import org.lumio.media.subtitles.OfflineLyricsStore
 import java.io.File
 import javax.inject.Inject
 import kotlin.time.Duration
@@ -42,7 +46,9 @@ class PlayerViewModel @Inject constructor(
     private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
     private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
     private val lrcParser: LrcParser = LrcParser(),
+    private val offlineLyricsStore: OfflineLyricsStore? = null,
     private val savedStateHandle: SavedStateHandle,
+    @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -610,7 +616,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun loadLyricsFor(item: MediaItem) {
         lyricsJob?.cancel()
-        lyricsJob = viewModelScope.launch(Dispatchers.IO) {
+        lyricsJob = viewModelScope.launch(ioDispatcher) {
             val lyrics = findLyrics(item)
             val posMs = _uiState.value.currentPosition.inWholeMilliseconds
             val activeIdx = if (lyrics != null && lyrics.lines.isNotEmpty()) {
@@ -626,6 +632,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun findLyrics(item: MediaItem): Lyrics? {
+        // 1. Check persistent offline cache first
+        val cached = offlineLyricsStore?.getLyrics(item)
+        if (cached != null && !cached.isEmpty) {
+            return cached
+        }
+
+        // 2. Search local sidecar .lrc files in media folder
         val candidates = mutableListOf<File>()
         val filePath = when {
             item.path.isNotBlank() -> item.path
@@ -672,6 +685,7 @@ class PlayerViewModel @Inject constructor(
                 try {
                     val lyrics = lrcParser.parse(candidate.inputStream())
                     if (!lyrics.isEmpty) {
+                        offlineLyricsStore?.saveLyrics(item, lyrics)
                         return lyrics
                     }
                 } catch (_: Exception) {}
