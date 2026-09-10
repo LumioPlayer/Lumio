@@ -238,7 +238,7 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                // Centered prominent Lumio Fox Logo
+                // Centered prominent Lumio Logo
                 LumioLogo(
                     size = 34.dp,
                     primaryColor = LumioTheme.colors.primary,
