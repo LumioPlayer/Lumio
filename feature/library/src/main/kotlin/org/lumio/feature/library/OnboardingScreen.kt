@@ -269,19 +269,11 @@ private fun OnboardingWelcomePage() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(LumioTheme.colors.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            LumioLogo(
-                size = 56.dp,
-                primaryColor = LumioTheme.colors.primary,
-                accentColor = LumioTheme.colors.primary,
-            )
-        }
+        LumioLogo(
+            size = 96.dp,
+            primaryColor = LumioTheme.colors.primary,
+            accentColor = LumioTheme.colors.primary,
+        )
 
         Spacer(modifier = Modifier.height(32.dp))
 
