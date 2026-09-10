@@ -72,7 +72,7 @@
         <!-- MediaSession Service for background playback -->
         <service
             android:name="org.lumio.media.playback.media3.service.LumioPlaybackService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="mediaPlayback"
             tools:ignore="Instantiatable">
             <intent-filter>
