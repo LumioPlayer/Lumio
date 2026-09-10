@@ -313,7 +313,6 @@ fun LumioApp(
                 currentIndex = currentIndex,
                 onTrackSelect = { index ->
                     viewModel.playQueueIndex(index)
-                    showMiniPlayerQueue = false
                 },
                 onDismiss = { showMiniPlayerQueue = false },
             )
