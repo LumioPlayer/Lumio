@@ -240,7 +240,7 @@ fun LumioAudioPlayer(
 
                 // Centered prominent Lumio Logo
                 LumioLogo(
-                    size = 34.dp,
+                    size = 56.dp,
                     primaryColor = LumioTheme.colors.primary,
                     accentColor = LumioTheme.colors.primary,
                 )
