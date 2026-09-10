@@ -104,12 +104,12 @@ fun PlayerRoute(
         viewModel.loadMedia(mediaItemId)
     }
 
-    val isAudio = uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
+    val isAudio = uiState.forceAudioMode || (uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
         val lower = mediaItemId.lowercase()
         lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
             lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
             lower.endsWith(".opus") || lower.contains("/audio/")
-    }
+    })
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
 
@@ -137,6 +137,7 @@ fun PlayerRoute(
                 onShowSheet = viewModel::showSheet,
                 onSetVolume = viewModel::setSystemVolume,
                 onToggleMute = viewModel::toggleMute,
+                onToggleAudioMode = viewModel::toggleAudioMode,
             )
         } else {
             PlayerScreen(
@@ -179,6 +180,7 @@ fun PlayerRoute(
                     dragStartPosMs = null
                 },
                 onToggleDebugOverlay = viewModel::toggleDebugOverlay,
+                onToggleAudioMode = viewModel::toggleAudioMode,
             )
         }
 
@@ -285,6 +287,7 @@ fun PlayerScreen(
     onSeekDrag: (Long) -> Unit,
     onDragEnd: () -> Unit,
     onToggleDebugOverlay: () -> Unit = {},
+    onToggleAudioMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -439,6 +442,7 @@ fun PlayerScreen(
             onToggleLock = onToggleLock,
             onShowSheet = onShowSheet,
             onToggleDebugOverlay = onToggleDebugOverlay,
+            onToggleAudioMode = onToggleAudioMode,
         )
 
         // Volume Indicator HUD
