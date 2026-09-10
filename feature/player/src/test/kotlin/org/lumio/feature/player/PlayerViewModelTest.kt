@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -110,6 +111,7 @@ class PlayerViewModelTest {
             mediaRepository = fakeMediaRepo,
             userDataRepository = fakeUserDataRepo,
             savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
         )
     }
 
@@ -344,5 +346,44 @@ class PlayerViewModelTest {
         viewModel.setAudioMode(false)
         runCurrent()
         assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+    }
+
+    @Test
+    fun loadMedia_loadsLyricsFromOfflineStore() = runTest(testDispatcher) {
+        val mockContext = io.mockk.mockk<android.content.Context>(relaxed = true)
+        val tempDir = java.nio.file.Files.createTempDirectory("vm_lyrics_test").toFile()
+        io.mockk.every { mockContext.filesDir } returns tempDir
+        val offlineStore = org.lumio.media.subtitles.OfflineLyricsStore(
+            context = mockContext,
+            ioDispatcher = testDispatcher,
+        ).apply {
+            customDir = tempDir
+        }
+
+        val testItem = MediaItem(id = "offline-song-1", title = "Offline Anthem", mimeType = "audio/mp3")
+        val cachedLyrics = org.lumio.core.model.media.Lyrics(
+            lines = listOf(org.lumio.core.model.media.LyricLine(timestampMs = 3000L, text = "Singing offline")),
+        )
+        offlineStore.saveLyrics(testItem, cachedLyrics)
+        fakeMediaRepo.items.value = listOf(testItem)
+
+        val vmWithOffline = PlayerViewModel(
+            playbackEngine = mockEngine,
+            mediaRepository = fakeMediaRepo,
+            userDataRepository = fakeUserDataRepo,
+            offlineLyricsStore = offlineStore,
+            savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
+        )
+
+        vmWithOffline.loadMedia("offline-song-1")
+        runCurrent()
+        runCurrent()
+
+        assertThat(vmWithOffline.uiState.value.lyrics).isEqualTo(cachedLyrics)
+        assertThat(vmWithOffline.uiState.value.lyrics?.lines?.first()?.text).isEqualTo("Singing offline")
+
+        tempDir.deleteRecursively()
+        vmWithOffline.onCleared()
     }
 }
