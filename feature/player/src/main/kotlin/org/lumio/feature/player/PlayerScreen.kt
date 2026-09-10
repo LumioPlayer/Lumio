@@ -238,6 +238,10 @@ fun PlayerRoute(
             ActiveSheet.LYRICS -> {
                 LyricsSheet(
                     mediaItem = uiState.mediaItem,
+                    lyrics = uiState.lyrics,
+                    currentLyricIndex = uiState.currentLyricIndex,
+                    currentPosition = uiState.currentPosition,
+                    onSeekTo = viewModel::seekTo,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
