@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,6 +75,8 @@ fun PlaybackControls(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Duration) -> Unit,
     onSeekBy: (Duration) -> Unit,
+    onPlayNext: () -> Unit,
+    onPlayPrevious: () -> Unit,
     onToggleLock: () -> Unit,
     onShowSheet: (ActiveSheet) -> Unit,
     onToggleDebugOverlay: () -> Unit = {},
@@ -148,15 +152,36 @@ fun PlaybackControls(
             // Center Transport Controls (Hidden if locked)
             if (!uiState.isLocked) {
                 val seekSec = uiState.doubleTapSeekSeconds
+                val hasPrevious = uiState.currentIndex > 0 || uiState.repeatMode != org.lumio.media.playback.api.RepeatMode.OFF || uiState.queue.size > 1
+                val hasNext = uiState.currentIndex < uiState.queue.lastIndex || uiState.repeatMode != org.lumio.media.playback.api.RepeatMode.OFF
+
                 Row(
                     modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space32),
+                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Previous Video
+                    IconButton(
+                        onClick = onPlayPrevious,
+                        enabled = hasPrevious,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipPrevious,
+                            contentDescription = "Previous Video",
+                            tint = if (hasPrevious) Color.White else Color.White.copy(alpha = 0.38f),
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+
+                    // Fast Rewind
                     IconButton(
                         onClick = { onSeekBy((-seekSec).seconds) },
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.5f)),
                     ) {
@@ -164,10 +189,11 @@ fun PlaybackControls(
                             imageVector = Icons.Default.FastRewind,
                             contentDescription = "Rewind ${seekSec}s",
                             tint = Color.White,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
 
+                    // Play/Pause Hero Button
                     Box(
                         modifier = Modifier
                             .size(72.dp)
@@ -195,10 +221,11 @@ fun PlaybackControls(
                         }
                     }
 
+                    // Fast Forward
                     IconButton(
                         onClick = { onSeekBy(seekSec.seconds) },
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.5f)),
                     ) {
@@ -206,7 +233,24 @@ fun PlaybackControls(
                             imageVector = Icons.Default.FastForward,
                             contentDescription = "Forward ${seekSec}s",
                             tint = Color.White,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+
+                    // Next Video
+                    IconButton(
+                        onClick = onPlayNext,
+                        enabled = hasNext,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Next Video",
+                            tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.38f),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
                 }
