@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import org.lumio.media.playback.media3.service.LumioPlaybackService
 import android.view.Surface
@@ -13,6 +14,7 @@ import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -1053,8 +1055,50 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    override fun addExternalSubtitle(uriString: String, label: String) {
+        val currentItem = player.currentMediaItem ?: return
+        val mimeType = when {
+            uriString.endsWith(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+            uriString.endsWith(".ass", ignoreCase = true) || uriString.endsWith(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+            uriString.endsWith(".ttml", ignoreCase = true) || uriString.endsWith(".xml", ignoreCase = true) -> MimeTypes.APPLICATION_TTML
+            else -> MimeTypes.APPLICATION_SUBRIP
+        }
+
+        val trackId = "ext_${System.currentTimeMillis()}"
+        val subConfig = ExoMediaItem.SubtitleConfiguration.Builder(Uri.parse(uriString))
+            .setMimeType(mimeType)
+            .setId(trackId)
+            .setLabel(label)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+
+        val existingSubs = currentItem.localConfiguration?.subtitleConfigurations.orEmpty()
+        val updatedItem = currentItem.buildUpon()
+            .setSubtitleConfigurations(existingSubs + subConfig)
+            .build()
+
+        val currentPos = player.currentPosition
+        val wasPlaying = player.isPlaying
+        player.setMediaItem(updatedItem, currentPos)
+        player.prepare()
+        if (wasPlaying) {
+            player.play()
+        }
+
+        val extTrack = TrackInfo(
+            id = trackId,
+            type = TrackType.SUBTITLE,
+            language = "External",
+            label = label,
+        )
+        _tracks.value = _tracks.value.copy(
+            subtitleTracks = _tracks.value.subtitleTracks + extTrack,
+            selectedSubtitleTrackId = trackId,
+        )
+    }
+
     override fun setSubtitleDelay(delayMs: Long) {
-        // Subtitle delay offset handling
+        LumioLog.i(TAG, "setSubtitleDelay: ${delayMs}ms")
     }
 
     override fun setAudioDelay(delayMs: Long) {
