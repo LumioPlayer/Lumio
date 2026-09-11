@@ -425,6 +425,13 @@ class LibVLCPlaybackEngine @Inject constructor(
         }
     }
 
+    override fun addExternalSubtitle(uriString: String, label: String) {
+        val player = mediaPlayer ?: return
+        val parsedUri = Uri.parse(uriString)
+        player.addSlave(IMedia.Slave.Type.Subtitle, parsedUri, true)
+        updateTracks()
+    }
+
     override fun setSubtitleDelay(delayMs: Long) {
         // LibVLC takes microsecond offset
         mediaPlayer?.setSpuDelay(delayMs * 1000L)
