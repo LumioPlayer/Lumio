@@ -1,14 +1,16 @@
 package org.lumio.core.designsystem.component.slider
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +42,7 @@ fun LumioThinSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     enabled: Boolean = true,
+    smoothProgress: Boolean = false,
     trackHeight: Dp = 3.dp,
     thumbNormalRadius: Dp = 5.dp,
     thumbPressedRadius: Dp = 7.5.dp,
@@ -52,14 +55,30 @@ fun LumioThinSlider(
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-    val currentProgress = if (isDragging) dragProgress else normalizedValue
+
+    val visualProgress = remember { Animatable(normalizedValue) }
+    LaunchedEffect(normalizedValue, isDragging, smoothProgress) {
+        if (isDragging || !smoothProgress) {
+            visualProgress.snapTo(normalizedValue)
+        } else {
+            val delta = normalizedValue - visualProgress.value
+            // If track rewound, or skipped (>5%), snap immediately without tween lag
+            if (delta < 0f || delta > 0.05f) {
+                visualProgress.snapTo(normalizedValue)
+            } else {
+                visualProgress.animateTo(
+                    targetValue = normalizedValue,
+                    animationSpec = tween(durationMillis = 250, easing = LinearEasing),
+                )
+            }
+        }
+    }
+
+    val currentProgress = if (isDragging) dragProgress else if (smoothProgress) visualProgress.value.coerceIn(0f, 1f) else normalizedValue
 
     val animatedThumbRadius by animateDpAsState(
         targetValue = if (isDragging) thumbPressedRadius else thumbNormalRadius,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = LumioTheme.motion.springSnappyDp,
         label = "thumbRadius",
     )
 
@@ -105,7 +124,8 @@ fun LumioThinSlider(
             val width = size.width
             val height = size.height
             val trackH = trackHeight.toPx()
-            val thumbR = animatedThumbRadius.toPx()
+            val thumbR = thumbPressedRadius.toPx() // Keep geometry consistent even when thumb radius animates
+            val visualThumbR = animatedThumbRadius.toPx()
             val cy = height / 2f
 
             val cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
@@ -118,8 +138,12 @@ fun LumioThinSlider(
                 cornerRadius = cornerRadius,
             )
 
-            // 2. Active Track
-            val activeWidth = (width * currentProgress).coerceIn(0f, width)
+            // 2. Thumb center: traverses smoothly from thumbR to (width - thumbR)
+            val availableWidth = (width - 2f * thumbR).coerceAtLeast(1f)
+            val thumbCx = (thumbR + availableWidth * currentProgress).coerceIn(thumbR, width - thumbR)
+
+            // 3. Active Track: extends to cover up to the center of the thumb
+            val activeWidth = if (currentProgress >= 0.999f) width else thumbCx
             if (activeWidth > 0f) {
                 drawRoundRect(
                     color = activeTrackColor,
@@ -129,25 +153,26 @@ fun LumioThinSlider(
                 )
             }
 
-            // 3. Thumb
-            val thumbCx = activeWidth.coerceIn(thumbR, width - thumbR)
+            // 4. Thumb Glow (when dragging)
             if (isDragging) {
-                // Subtle glow ring when dragging
                 drawCircle(
                     color = activeTrackColor.copy(alpha = 0.25f),
-                    radius = thumbR * 1.8f,
+                    radius = visualThumbR * 1.8f,
                     center = Offset(thumbCx, cy),
                 )
             }
+
+            // 5. Thumb Body
             drawCircle(
                 color = thumbColor,
-                radius = thumbR,
+                radius = visualThumbR,
                 center = Offset(thumbCx, cy),
             )
-            // Tiny crisp inner white core for premium contrast
+
+            // 6. Crisp inner white core for premium contrast
             drawCircle(
                 color = Color.White.copy(alpha = 0.85f),
-                radius = thumbR * 0.35f,
+                radius = visualThumbR * 0.35f,
                 center = Offset(thumbCx, cy),
             )
         }
