@@ -458,7 +458,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekBy(delta: Duration) {
-        val newPos = (_uiState.value.currentPosition + delta).coerceIn(Duration.ZERO, _uiState.value.duration)
+        val dur = if (_uiState.value.duration > Duration.ZERO) {
+            _uiState.value.duration
+        } else {
+            val itemDur = currentMediaItem?.durationMs ?: 0L
+            if (itemDur > 0L) itemDur.milliseconds else Duration.INFINITE
+        }
+        val newPos = (_uiState.value.currentPosition + delta).coerceIn(Duration.ZERO, dur)
         seekTo(newPos)
     }
 

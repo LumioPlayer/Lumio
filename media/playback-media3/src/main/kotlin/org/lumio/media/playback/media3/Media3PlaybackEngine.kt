@@ -147,13 +147,14 @@ class Media3PlaybackEngine @Inject constructor(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+        val defaultExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMatroskaExtractorFlags(0)
             .setMp4ExtractorFlags(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
             )
+        val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context, extractorsFactory)
 
         val exo = ExoPlayer.Builder(context, renderersFactory)
@@ -449,6 +450,14 @@ class Media3PlaybackEngine @Inject constructor(
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
         _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
+        if (effectiveUri.contains(".mkv", ignoreCase = true)) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
+                    context,
+                    android.net.Uri.parse(effectiveUri)
+                )
+            }
+        }
         val fileName = try {
             android.net.Uri.parse(effectiveUri).lastPathSegment?.substringAfterLast('/')
         } catch (_: Exception) { null } ?: "Media"
@@ -512,6 +521,15 @@ class Media3PlaybackEngine @Inject constructor(
             "file://$effectiveUri"
         } else {
             effectiveUri
+        }
+
+        if (uriToUse.contains(".mkv", ignoreCase = true)) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
+                    context,
+                    android.net.Uri.parse(uriToUse)
+                )
+            }
         }
 
         val exoMediaItem = ExoMediaItem.Builder()
