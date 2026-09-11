@@ -3,8 +3,6 @@ package org.lumio.feature.library
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -196,17 +196,10 @@ fun OnboardingScreen(
                     modifier = Modifier.padding(bottom = 20.dp),
                 ) {
                     repeat(3) { index ->
-                        val isSelected = pagerState.currentPage == index
-                        val dotWidth by animateDpAsState(
-                            targetValue = if (isSelected) 22.dp else 6.dp,
-                            animationSpec = tween(250),
-                            label = "dotWidth",
-                        )
-                        val dotColor by animateColorAsState(
-                            targetValue = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant,
-                            animationSpec = tween(250),
-                            label = "dotColor",
-                        )
+                        val pageOffset = (pagerState.currentPage - index) + pagerState.currentPageOffsetFraction
+                        val activeFraction = (1f - pageOffset.absoluteValue).coerceIn(0f, 1f)
+                        val dotWidth = 6.dp + (16.dp * activeFraction)
+                        val dotColor = lerp(LumioTheme.colors.outlineVariant, LumioTheme.colors.primary, activeFraction)
                         Box(
                             modifier = Modifier
                                 .height(6.dp)
