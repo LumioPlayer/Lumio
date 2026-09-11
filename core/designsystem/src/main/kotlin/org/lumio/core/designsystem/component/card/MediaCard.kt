@@ -1,8 +1,11 @@
 package org.lumio.core.designsystem.component.card
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,16 +24,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -54,11 +62,24 @@ fun MediaCard(
     thumbnailUrl: Any? = null,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1.0f,
+        animationSpec = LumioTheme.motion.springSnappy,
+        label = "mediaCardScale",
+    )
 
     Column(
         modifier = modifier
             .width(format.defaultWidth)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = { onClick(mediaItem) },
                 onLongClick = onLongClick?.let { { it(mediaItem) } },
             ),
@@ -93,7 +114,10 @@ fun MediaCard(
 
             if (effectiveModel != null) {
                 AsyncImage(
-                    model = effectiveModel,
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(effectiveModel)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = mediaItem.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
