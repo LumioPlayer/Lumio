@@ -1,6 +1,7 @@
 package org.lumio.feature.player.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -92,8 +93,8 @@ fun PlaybackControls(
 ) {
     AnimatedVisibility(
         visible = uiState.isControlsVisible && !uiState.isLocked,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(tween(LumioTheme.motion.durationNormal, easing = LumioTheme.motion.curveDecelerate)),
+        exit = fadeOut(tween(LumioTheme.motion.durationFast, easing = LumioTheme.motion.curveAccelerate)),
         modifier = modifier.fillMaxSize(),
     ) {
         Box(
@@ -465,6 +466,7 @@ fun PlaybackControls(
                                 isUserSeeking = false
                             },
                             valueRange = 0f..durationMs,
+                            smoothProgress = true,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = LumioTheme.spacing.space8),
