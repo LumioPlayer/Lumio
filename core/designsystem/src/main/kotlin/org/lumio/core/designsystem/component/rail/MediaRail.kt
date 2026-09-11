@@ -96,6 +96,7 @@ fun MediaRail(
                     onLongClick = onItemLongClick,
                     position = positions[item.id],
                     format = format,
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
