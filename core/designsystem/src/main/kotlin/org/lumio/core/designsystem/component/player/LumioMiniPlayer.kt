@@ -106,16 +106,17 @@ fun LumioMiniPlayer(
     }
     val currentDisplayItem = mediaItem ?: lastActiveItem
 
+    val motion = LumioTheme.motion
     AnimatedVisibility(
         visible = mediaItem != null,
         enter = slideInVertically(
             initialOffsetY = { it },
-            animationSpec = tween(260, easing = FastOutSlowInEasing),
-        ) + fadeIn(animationSpec = tween(200)),
+            animationSpec = tween(motion.durationSlow, easing = motion.curveDecelerate),
+        ) + fadeIn(animationSpec = tween(motion.durationNormal)),
         exit = slideOutVertically(
             targetOffsetY = { it },
-            animationSpec = tween(240, easing = FastOutSlowInEasing),
-        ) + fadeOut(animationSpec = tween(180)),
+            animationSpec = tween(motion.durationNormal, easing = motion.curveAccelerate),
+        ) + fadeOut(animationSpec = tween(motion.durationNormal)),
         modifier = modifier,
     ) {
         val item = currentDisplayItem ?: return@AnimatedVisibility
