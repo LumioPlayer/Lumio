@@ -90,25 +90,53 @@ fun GestureOverlay(
                         },
                     )
                 }
-            }
-            .pointerInput(isLocked, doubleTapSeekSeconds) {
-                if (isLocked) {
-                    detectTapGestures(
-                        onTap = { onSingleTap() },
-                    )
-                } else {
-                    detectTapGestures(
-                        onTap = { onSingleTap() },
-                        onDoubleTap = { offset ->
-                            val screenWidth = size.width
-                            if (offset.x < screenWidth * 0.4f) {
-                                onDoubleTapSeek((-doubleTapSeekSeconds).seconds)
-                            } else if (offset.x > screenWidth * 0.6f) {
-                                onDoubleTapSeek(doubleTapSeekSeconds.seconds)
-                            }
-                        },
-                    )
-                }
             },
-    )
+    ) {
+        // Partitioned tap areas: Center zone triggers onSingleTap immediately without the 300ms double-tap timeout
+        androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxSize()) {
+            // Left edge: double tap seeks backwards
+            Box(
+                modifier = Modifier
+                    .weight(0.35f)
+                    .fillMaxSize()
+                    .pointerInput(isLocked, doubleTapSeekSeconds) {
+                        if (isLocked) {
+                            detectTapGestures(onTap = { onSingleTap() })
+                        } else {
+                            detectTapGestures(
+                                onTap = { onSingleTap() },
+                                onDoubleTap = { onDoubleTapSeek((-doubleTapSeekSeconds).seconds) },
+                            )
+                        }
+                    },
+            )
+
+            // Center: Zero latency immediate single tap
+            Box(
+                modifier = Modifier
+                    .weight(0.30f)
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { onSingleTap() })
+                    },
+            )
+
+            // Right edge: double tap seeks forward
+            Box(
+                modifier = Modifier
+                    .weight(0.35f)
+                    .fillMaxSize()
+                    .pointerInput(isLocked, doubleTapSeekSeconds) {
+                        if (isLocked) {
+                            detectTapGestures(onTap = { onSingleTap() })
+                        } else {
+                            detectTapGestures(
+                                onTap = { onSingleTap() },
+                                onDoubleTap = { onDoubleTapSeek(doubleTapSeekSeconds.seconds) },
+                            )
+                        }
+                    },
+            )
+        }
+    }
 }
