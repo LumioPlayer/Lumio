@@ -103,12 +103,13 @@ fun PlayerRoute(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     initialIsAudio: Boolean? = null,
+    fromHome: Boolean = false,
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(mediaItemId) {
-        viewModel.loadMedia(mediaItemId)
+    LaunchedEffect(mediaItemId, fromHome) {
+        viewModel.loadMedia(mediaItemId, fromHome = fromHome)
     }
 
     val isAudio = uiState.forceAudioMode || (uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {

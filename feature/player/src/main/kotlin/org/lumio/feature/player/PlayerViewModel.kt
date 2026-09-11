@@ -250,10 +250,13 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun loadMedia(mediaItemId: String) {
+    fun loadMedia(
+        mediaItemId: String,
+        fromHome: Boolean = savedStateHandle.get<Boolean>("fromHome") ?: false,
+    ) {
         viewModelScope.launch {
             val current = playbackEngine.currentMedia.value
-            if (current != null && current.id == mediaItemId) {
+            if (current != null && current.id == mediaItemId && (!fromHome || playbackEngine.queue.value.size > 1)) {
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
@@ -328,7 +331,18 @@ class PlayerViewModel @Inject constructor(
                     allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
                 }
 
-                val queueToLoad = if (sameFolderMedia.isNotEmpty()) {
+                val queueToLoad = if (fromHome) {
+                    val homeMedia = allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
+                    if (homeMedia.isNotEmpty()) {
+                        if (homeMedia.none { it.id == item.id }) {
+                            listOf(item) + homeMedia
+                        } else {
+                            homeMedia
+                        }
+                    } else {
+                        listOf(item)
+                    }
+                } else if (sameFolderMedia.isNotEmpty()) {
                     if (sameFolderMedia.none { it.id == item.id }) {
                         sameFolderMedia + item
                     } else {

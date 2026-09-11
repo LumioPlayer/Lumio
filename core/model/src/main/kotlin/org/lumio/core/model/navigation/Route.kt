@@ -20,7 +20,11 @@ sealed interface Route {
     data object Folders : Route
 
     @Serializable
-    data class Player(val mediaItemId: String, val isAudio: Boolean? = null) : Route
+    data class Player(
+        val mediaItemId: String,
+        val isAudio: Boolean? = null,
+        val fromHome: Boolean = false,
+    ) : Route
 
     @Serializable
     data class Playlist(val playlistId: String) : Route

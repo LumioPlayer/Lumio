@@ -302,7 +302,33 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(mockEngine.currentMedia.value?.id).isEqualTo("anime-2")
     }
+    @Test
+    fun loadMedia_fromHomeScreen_enqueuesAllVideosInSequence() = runTest(testDispatcher) {
+        val vid1 = MediaItem(id = "vid-1", title = "Video 1", folderId = "folder-a", mimeType = "video/mp4")
+        val vid2 = MediaItem(id = "vid-2", title = "Video 2", folderId = "folder-b", mimeType = "video/mp4")
+        val vid3 = MediaItem(id = "vid-3", title = "Video 3", folderId = "folder-c", mimeType = "video/mp4")
+        val musicTrack = MediaItem(id = "music-1", title = "Song", folderId = "folder-d", mimeType = "audio/mp3")
 
+        fakeMediaRepo.items.value = listOf(vid1, vid2, vid3, musicTrack)
+
+        viewModel.loadMedia("vid-2", fromHome = true)
+        runCurrent()
+
+        // Queue must contain all videos in sequence across different folders
+        val queue = mockEngine.queue.value
+        assertThat(queue.map { it.id }).containsExactly("vid-1", "vid-2", "vid-3").inOrder()
+        assertThat(mockEngine.currentIndex.value).isEqualTo(1)
+
+        // Next video plays vid-3
+        viewModel.playNext()
+        runCurrent()
+        assertThat(mockEngine.currentMedia.value?.id).isEqualTo("vid-3")
+
+        // Previous video plays back to vid-2
+        viewModel.playPrevious()
+        runCurrent()
+        assertThat(mockEngine.currentMedia.value?.id).isEqualTo("vid-2")
+    }
 
     @Test
     fun loadMedia_audioTrack_alwaysStartsAtZeroEvenWithSavedPosition() = runTest(testDispatcher) {
