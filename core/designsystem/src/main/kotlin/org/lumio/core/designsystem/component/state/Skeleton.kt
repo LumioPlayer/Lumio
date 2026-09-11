@@ -27,6 +27,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,23 +40,42 @@ import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.theme.LumioTheme
 
 @Composable
+fun rememberShimmerBrush(
+    baseColor: Color = LumioTheme.colors.surfaceContainerHigh,
+    highlightColor: Color = LumioTheme.colors.surfaceContainerHighest,
+): Brush {
+    val transition = rememberInfiniteTransition(label = "lumioShimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1200f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "lumioShimmerTranslate",
+    )
+
+    return Brush.linearGradient(
+        colors = listOf(
+            baseColor.copy(alpha = 0.6f),
+            highlightColor.copy(alpha = 0.95f),
+            baseColor.copy(alpha = 0.6f),
+        ),
+        start = Offset(translateAnim - 400f, translateAnim - 400f),
+        end = Offset(translateAnim, translateAnim),
+    )
+}
+
+@Composable
 fun Modifier.lumioPlaceholder(
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(8.dp),
+    shape: Shape = RoundedCornerShape(8.dp),
+    brush: Brush? = null,
     color: Color = LumioTheme.colors.surfaceContainerHigh,
 ): Modifier {
-    val transition = rememberInfiniteTransition(label = "skeletonPulse")
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "skeletonAlpha",
-    )
+    val effectiveBrush = brush ?: rememberShimmerBrush(baseColor = color)
     return this
         .clip(shape)
-        .background(color.copy(alpha = alpha))
+        .background(effectiveBrush)
 }
 
 @Composable
