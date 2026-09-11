@@ -26,6 +26,9 @@ data class LumioMotion(
     val durationFast: Int = 120,
     val durationNormal: Int = 200,
     val durationSlow: Int = 300,
+    val durationScreenEnter: Int = 400,
+    val durationScreenExit: Int = 360,
+    val durationScreen: Int = 380,
 
     val easingStandard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f),
     val easingDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f),
