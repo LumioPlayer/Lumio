@@ -2,6 +2,8 @@ package org.lumio.media.playback.media3
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import org.lumio.media.playback.media3.service.LumioPlaybackService
 import android.view.Surface
@@ -10,16 +12,23 @@ import android.view.SurfaceView
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlinx.coroutines.withContext
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -54,6 +63,7 @@ private const val POSITION_TICK_MS = 250L
 class Media3PlaybackEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     @Dispatcher(AppDispatchers.Main) private val mainDispatcher: CoroutineDispatcher,
+    @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
 ) : PlaybackEngine {
 
     private val scope = CoroutineScope(mainDispatcher + Job())
@@ -61,6 +71,7 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var isSeeking = false
     private var lastSeekTimestamp = 0L
+    private var lastPlayPreviousTimestamp = 0L
 
     private val trackSelector = DefaultTrackSelector(context)
 
@@ -153,7 +164,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(SeekParameters.DEFAULT)
             .build()
             .apply {
                 addListener(playerListener)
@@ -183,8 +194,80 @@ class Media3PlaybackEngine @Inject constructor(
                 )
             }
 
-            val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, exo)
+            val sessionPlayer = object : ForwardingPlayer(exo) {
+                override fun getAvailableCommands(): Player.Commands {
+                    return super.getAvailableCommands().buildUpon()
+                        .add(Player.COMMAND_PLAY_PAUSE)
+                        .add(Player.COMMAND_PREPARE)
+                        .add(Player.COMMAND_STOP)
+                        .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_NEXT)
+                        .build()
+                }
+
+                override fun isCommandAvailable(command: @Player.Command Int): Boolean {
+                    return when (command) {
+                        Player.COMMAND_PLAY_PAUSE,
+                        Player.COMMAND_PREPARE,
+                        Player.COMMAND_STOP,
+                        Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_NEXT -> true
+                        else -> super.isCommandAvailable(command)
+                    }
+                }
+
+                override fun seekToNext() {
+                    playNext()
+                }
+
+                override fun seekToNextMediaItem() {
+                    playNext()
+                }
+
+                override fun seekToPrevious() {
+                    playPrevious()
+                }
+
+                override fun seekToPreviousMediaItem() {
+                    playPrevious()
+                }
+
+                override fun stop() {
+                    this@Media3PlaybackEngine.stop()
+                }
+            }
+
+            val sessionCallback = object : androidx.media3.session.MediaSession.Callback {
+                override fun onConnect(
+                    session: androidx.media3.session.MediaSession,
+                    controller: androidx.media3.session.MediaSession.ControllerInfo,
+                ): androidx.media3.session.MediaSession.ConnectionResult {
+                    val availablePlayerCommands = session.player.availableCommands.buildUpon()
+                        .add(Player.COMMAND_PLAY_PAUSE)
+                        .add(Player.COMMAND_STOP)
+                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_NEXT)
+                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        .build()
+                    return androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailablePlayerCommands(availablePlayerCommands)
+                        .build()
+                }
+            }
+
+            val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
                 .setId("LumioMediaSession")
+                .setCallback(sessionCallback)
 
             if (pendingIntent != null) {
                 sessionBuilder.setSessionActivity(pendingIntent)
@@ -303,6 +386,67 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    private fun extractArtworkBytes(uriString: String): ByteArray? {
+        if (uriString.isBlank()) return null
+
+        val retriever = MediaMetadataRetriever()
+        try {
+            if (uriString.startsWith("content://")) {
+                retriever.setDataSource(context, android.net.Uri.parse(uriString))
+            } else {
+                val path = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
+                retriever.setDataSource(path)
+            }
+            val embedded = retriever.embeddedPicture
+            if (embedded != null && embedded.isNotEmpty()) {
+                return embedded
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {}
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uriString.startsWith("content://")) {
+            try {
+                val uri = android.net.Uri.parse(uriString)
+                val bitmap = context.contentResolver.loadThumbnail(uri, android.util.Size(512, 512), null)
+                val stream = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+                val bytes = stream.toByteArray()
+                if (bytes.isNotEmpty()) return bytes
+            } catch (_: Exception) {}
+        }
+
+        val localPath = when {
+            uriString.startsWith("file://") -> uriString.removePrefix("file://")
+            uriString.startsWith("/") -> uriString
+            else -> null
+        }
+        if (localPath != null) {
+            try {
+                val file = File(localPath)
+                val parent = file.parentFile
+                if (parent != null && parent.isDirectory) {
+                    val coverNames = listOf(
+                        "cover.jpg", "cover.png", "folder.jpg", "folder.png",
+                        "album.jpg", "album.png", "${file.nameWithoutExtension}.jpg",
+                        "${file.nameWithoutExtension}.png",
+                    )
+                    for (name in coverNames) {
+                        val imgFile = File(parent, name)
+                        if (imgFile.exists() && imgFile.canRead()) {
+                            return imgFile.readBytes()
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        return null
+    }
+
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
         _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
@@ -314,7 +458,30 @@ class Media3PlaybackEngine @Inject constructor(
                 )
             }
         }
-        val mediaItem = ExoMediaItem.fromUri(effectiveUri)
+        val fileName = try {
+            android.net.Uri.parse(effectiveUri).lastPathSegment?.substringAfterLast('/')
+        } catch (_: Exception) { null } ?: "Media"
+        val title = fileName.substringBeforeLast('.')
+
+        val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(title)
+            .setDisplayTitle(title)
+            .setArtist("Lumio")
+
+        val artBytes = withContext(ioDispatcher) {
+            extractArtworkBytes(effectiveUri)
+        }
+        if (artBytes != null && artBytes.isNotEmpty()) {
+            metadataBuilder.setArtworkData(
+                artBytes,
+                androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER,
+            )
+        }
+
+        val mediaItem = ExoMediaItem.Builder()
+            .setUri(effectiveUri)
+            .setMediaMetadata(metadataBuilder.build())
+            .build()
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
@@ -336,13 +503,18 @@ class Media3PlaybackEngine @Inject constructor(
         val effectiveUri = item.uri.ifBlank { item.path }
         val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
             .setTitle(item.title)
-        if (!item.artist.isNullOrBlank()) metadataBuilder.setArtist(item.artist)
+            .setDisplayTitle(item.title)
+            .setArtist(item.artist?.ifBlank { null } ?: "Lumio")
         if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
-        val artUri = item.uri.ifBlank { item.path }
-        if (artUri.isNotBlank()) {
-            try {
-                metadataBuilder.setArtworkUri(android.net.Uri.parse(artUri))
-            } catch (e: Exception) {}
+
+        val artBytes = withContext(ioDispatcher) {
+            extractArtworkBytes(effectiveUri)
+        }
+        if (artBytes != null && artBytes.isNotEmpty()) {
+            metadataBuilder.setArtworkData(
+                artBytes,
+                androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER,
+            )
         }
 
         val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
@@ -420,7 +592,11 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun playPrevious() {
-        if (_position.value.inWholeSeconds > 3) {
+        val now = System.currentTimeMillis()
+        val isDoublePress = (now - lastPlayPreviousTimestamp) < 2000L
+        lastPlayPreviousTimestamp = now
+
+        if (_position.value.inWholeSeconds > 3 && !isDoublePress) {
             seekTo(Duration.ZERO)
             return
         }
@@ -702,7 +878,9 @@ class Media3PlaybackEngine @Inject constructor(
         positionTickerJob = scope.launch {
             while (isActive) {
                 val now = System.currentTimeMillis()
-                if (!isSeeking || (now - lastSeekTimestamp > 1200L)) {
+                val isBufferingSeek = isSeeking && player.playbackState == Player.STATE_BUFFERING
+                val seekTimedOut = now - lastSeekTimestamp > 5000L
+                if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
                     isSeeking = false
                     _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
                 }
