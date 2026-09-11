@@ -3,12 +3,15 @@ package org.lumio.feature.player.component
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -88,6 +91,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -144,6 +148,7 @@ fun LumioAudioPlayer(
     onToggleAudioMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val motion = LumioTheme.motion
     val haptic = LocalHapticFeedback.current
     val item = uiState.mediaItem
     val queue = uiState.queue
@@ -194,23 +199,21 @@ fun LumioAudioPlayer(
         }
     }
 
-    val favoriteScale by animateFloatAsState(
-        targetValue = if (uiState.isFavorite) 1.2f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
-        label = "favoriteScale",
-    )
+    val favoriteScaleAnim = remember { Animatable(1f) }
+    LaunchedEffect(uiState.isFavorite) {
+        if (uiState.isFavorite) {
+            favoriteScaleAnim.animateTo(1.28f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+            favoriteScaleAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
+        } else {
+            favoriteScaleAnim.snapTo(1f)
+        }
+    }
 
-    val playPauseScale by animateFloatAsState(
-        targetValue = if (uiState.isPlaying) 1.05f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "playPauseScale",
-    )
+    val playPauseScaleAnim = remember { Animatable(1f) }
+    LaunchedEffect(uiState.isPlaying) {
+        playPauseScaleAnim.animateTo(0.90f, tween(70))
+        playPauseScaleAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow))
+    }
 
     Box(
         modifier = modifier
@@ -436,7 +439,14 @@ fun LumioAudioPlayer(
                             Box(modifier = Modifier.fillMaxSize()) {
                                 AnimatedContent(
                                     targetState = item?.id,
-                                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                                    transitionSpec = {
+                                        (fadeIn(tween(motion.durationNormal, easing = motion.curveDecelerate)) +
+                                            scaleIn(initialScale = 0.93f, animationSpec = tween(motion.durationNormal, easing = motion.curveDecelerate)))
+                                            .togetherWith(
+                                                fadeOut(tween(motion.durationFast, easing = motion.curveAccelerate)) +
+                                                    scaleOut(targetScale = 1.05f, animationSpec = tween(motion.durationFast, easing = motion.curveAccelerate))
+                                            )
+                                    },
                                     label = "artworkTransition",
                                 ) { _ ->
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -519,7 +529,14 @@ fun LumioAudioPlayer(
                 // 2B. Coordinated Title & Artist Text
                 AnimatedContent(
                     targetState = item?.id,
-                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                    transitionSpec = {
+                        (fadeIn(tween(motion.durationNormal, easing = motion.curveDecelerate)) +
+                            slideInHorizontally(tween(motion.durationNormal, easing = motion.curveDecelerate)) { it / 4 })
+                            .togetherWith(
+                                fadeOut(tween(motion.durationFast, easing = motion.curveAccelerate)) +
+                                    slideOutHorizontally(tween(motion.durationFast, easing = motion.curveAccelerate)) { -it / 4 }
+                            )
+                    },
                     label = "textTransition",
                 ) { _ ->
                     Column(
@@ -586,6 +603,7 @@ fun LumioAudioPlayer(
                             isUserSeeking = false
                         },
                         valueRange = 0f..durMs,
+                        smoothProgress = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -638,7 +656,10 @@ fun LumioAudioPlayer(
                     Box(
                         modifier = Modifier
                             .size(68.dp)
-                            .scale(playPauseScale)
+                            .graphicsLayer {
+                                scaleX = playPauseScaleAnim.value
+                                scaleY = playPauseScaleAnim.value
+                            }
                             .clip(CircleShape)
                             .background(LumioTheme.colors.primary)
                             .shadow(elevation = 6.dp, shape = CircleShape, spotColor = LumioTheme.colors.primary)
@@ -648,12 +669,21 @@ fun LumioAudioPlayer(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                            tint = LumioTheme.colors.onPrimary,
-                            modifier = Modifier.size(38.dp),
-                        )
+                        AnimatedContent(
+                            targetState = uiState.isPlaying,
+                            transitionSpec = {
+                                (scaleIn(initialScale = 0.7f, animationSpec = tween(140)) + fadeIn(animationSpec = tween(140)))
+                                    .togetherWith(scaleOut(targetScale = 0.7f, animationSpec = tween(100)) + fadeOut(animationSpec = tween(100)))
+                            },
+                            label = "playPauseIcon",
+                        ) { isPlaying ->
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = LumioTheme.colors.onPrimary,
+                                modifier = Modifier.size(38.dp),
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(32.dp))
@@ -698,7 +728,10 @@ fun LumioAudioPlayer(
                             tint = if (uiState.isFavorite) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
                             modifier = Modifier
                                 .size(22.dp)
-                                .scale(favoriteScale),
+                                .graphicsLayer {
+                                    scaleX = favoriteScaleAnim.value
+                                    scaleY = favoriteScaleAnim.value
+                                },
                         )
                     }
 
