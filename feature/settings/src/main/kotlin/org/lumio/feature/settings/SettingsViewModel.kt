@@ -56,6 +56,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setEnginePreference(preference: org.lumio.core.model.playback.EnginePreference) {
+        viewModelScope.launch {
+            userDataRepository.setEnginePreference(preference)
+        }
+    }
+
     fun setDebugOverlayEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userDataRepository.setDebugOverlayEnabled(enabled)

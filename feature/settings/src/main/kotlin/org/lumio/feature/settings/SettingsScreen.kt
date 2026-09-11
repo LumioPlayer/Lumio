@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.playback.EnginePreference
 import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
@@ -94,6 +95,7 @@ fun SettingsRoute(
             onVolumeBoostLimitChange = viewModel::setVolumeBoostLimit,
             onAudioNormalizationChange = viewModel::setAudioNormalization,
             onDecoderPriorityChange = viewModel::setDecoderPriority,
+            onEnginePreferenceChange = viewModel::setEnginePreference,
             onDebugOverlayChange = viewModel::setDebugOverlayEnabled,
             onWatchHistoryChange = viewModel::setWatchHistoryEnabled,
             onClearWatchHistory = viewModel::clearWatchHistory,
@@ -122,6 +124,7 @@ fun SettingsScreen(
     onVolumeBoostLimitChange: (Int) -> Unit,
     onAudioNormalizationChange: (Boolean) -> Unit,
     onDecoderPriorityChange: (DecoderPriority) -> Unit,
+    onEnginePreferenceChange: (EnginePreference) -> Unit = {},
     onDebugOverlayChange: (Boolean) -> Unit,
     onWatchHistoryChange: (Boolean) -> Unit,
     onClearWatchHistory: () -> Unit,
@@ -139,6 +142,7 @@ fun SettingsScreen(
     var showSubtitleEncodingDialog by remember { mutableStateOf(false) }
     var showVolumeBoostDialog by remember { mutableStateOf(false) }
     var showDecoderPriorityDialog by remember { mutableStateOf(false) }
+    var showEngineDialog by remember { mutableStateOf(false) }
     var showViewModeDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showTelemetryDialog by remember { mutableStateOf(false) }
@@ -308,6 +312,15 @@ fun SettingsScreen(
             item {
                 SettingsSectionHeader(title = "Decoder & Hardware")
                 SettingsClickableItem(
+                    title = "Playback Engine",
+                    subtitle = when (prefs.advanced.enginePreference) {
+                        EnginePreference.AUTO -> "Auto (Media3 + VLC for MKV/HEVC)"
+                        EnginePreference.MEDIA3 -> "Google Media3 (ExoPlayer)"
+                        EnginePreference.LIBVLC -> "VideoLAN VLC (LibVLC Native)"
+                    },
+                    onClick = { showEngineDialog = true },
+                )
+                SettingsClickableItem(
                     title = "Decoder Priority",
                     subtitle = when (prefs.advanced.decoderPriority) {
                         DecoderPriority.AUTO -> "Auto (Prefer Hardware MediaCodec)"
@@ -336,7 +349,7 @@ fun SettingsScreen(
                 )
                 SettingsClickableItem(
                     title = "Open Source Licenses",
-                    subtitle = "Media3, Compose, Coil, Room, Kotlin Coroutines",
+                    subtitle = "Media3, LibVLC, Compose, Coil, Room, Kotlin Coroutines",
                     onClick = { showLicensesDialog = true },
                 )
                 SettingsClickableItem(
@@ -499,6 +512,23 @@ fun SettingsScreen(
         )
     }
 
+    if (showEngineDialog) {
+        OptionPickerDialog(
+            title = "Choose Playback Engine",
+            options = listOf(
+                EnginePreference.AUTO to "Auto (Media3 + VLC for MKV/HEVC)",
+                EnginePreference.MEDIA3 to "Google Media3 / ExoPlayer",
+                EnginePreference.LIBVLC to "VideoLAN VLC (LibVLC Native)",
+            ),
+            selectedOption = prefs.advanced.enginePreference,
+            onOptionSelected = {
+                onEnginePreferenceChange(it)
+                showEngineDialog = false
+            },
+            onDismiss = { showEngineDialog = false },
+        )
+    }
+
     if (showDecoderPriorityDialog) {
         OptionPickerDialog(
             title = "Decoder Priority",
@@ -590,6 +620,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LicenseItem("AndroidX Media3 (ExoPlayer)", "Apache License 2.0")
+                    LicenseItem("VideoLAN LibVLC (Android)", "GNU Lesser General Public License v2.1+")
                     LicenseItem("Jetpack Compose & Material 3", "Apache License 2.0")
                     LicenseItem("Coil Image Loader", "Apache License 2.0")
                     LicenseItem("AndroidX Room Database", "Apache License 2.0")
