@@ -311,6 +311,10 @@ class DualPlaybackEngine @Inject constructor(
         activeEngine.selectSubtitleTrack(trackId)
     }
 
+    override fun addExternalSubtitle(uriString: String, label: String) {
+        activeEngine.addExternalSubtitle(uriString, label)
+    }
+
     override fun setSubtitleDelay(delayMs: Long) {
         activeEngine.setSubtitleDelay(delayMs)
     }
