@@ -103,7 +103,11 @@ class Media3PlaybackEngine @Inject constructor(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
+        val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context, extractorsFactory)
+
         val exo = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
@@ -262,6 +266,14 @@ class Media3PlaybackEngine @Inject constructor(
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
         _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
+        if (effectiveUri.contains(".mkv", ignoreCase = true)) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
+                    context,
+                    android.net.Uri.parse(effectiveUri)
+                )
+            }
+        }
         val mediaItem = ExoMediaItem.fromUri(effectiveUri)
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
@@ -297,6 +309,15 @@ class Media3PlaybackEngine @Inject constructor(
             "file://$effectiveUri"
         } else {
             effectiveUri
+        }
+
+        if (uriToUse.contains(".mkv", ignoreCase = true)) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
+                    context,
+                    android.net.Uri.parse(uriToUse)
+                )
+            }
         }
 
         val exoMediaItem = ExoMediaItem.Builder()
