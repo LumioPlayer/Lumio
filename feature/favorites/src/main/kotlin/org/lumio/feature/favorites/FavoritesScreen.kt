@@ -85,6 +85,7 @@ fun FavoritesScreen(
                         mediaItem = item,
                         onClick = onMediaClick,
                         format = CardFormat.LANDSCAPE,
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
