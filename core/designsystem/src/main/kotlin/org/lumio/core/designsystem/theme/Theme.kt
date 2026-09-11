@@ -125,12 +125,14 @@ fun LumioTheme(
     val spacing = LumioSpacing()
     val customShapes = LumioCustomShapes()
     val customTypography = LumioCustomTypography()
+    val motion = LumioMotion()
 
     CompositionLocalProvider(
         LocalLumioColors provides lumioPalette,
         LocalLumioSpacing provides spacing,
         LocalLumioCustomShapes provides customShapes,
         LocalLumioCustomTypography provides customTypography,
+        LocalLumioMotion provides motion,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -151,6 +153,11 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLumioSpacing.current
+
+    val motion: LumioMotion
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioMotion.current
 
     val typography: androidx.compose.material3.Typography
         @Composable
