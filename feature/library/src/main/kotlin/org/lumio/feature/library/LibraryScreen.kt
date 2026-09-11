@@ -298,7 +298,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(folders, key = { it.id }, contentType = { "folder_item" }) { folder ->
-                                FolderListItem(folder = folder, onClick = onFolderClick)
+                                FolderListItem(folder = folder, onClick = onFolderClick, modifier = Modifier.animateItem())
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
                         }
@@ -309,7 +309,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(folders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
-                                FolderDetailedListItem(folder = folder, onClick = onFolderClick)
+                                FolderDetailedListItem(folder = folder, onClick = onFolderClick, modifier = Modifier.animateItem())
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
                         }
@@ -322,7 +322,7 @@ fun LibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         ) {
                             items(folders, key = { it.id }, contentType = { "folder_card" }) { folder ->
-                                FolderCard(folder = folder, onClick = onFolderClick)
+                                FolderCard(folder = folder, onClick = onFolderClick, modifier = Modifier.animateItem())
                             }
                         }
                     }
@@ -365,7 +365,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(filteredItems, key = { it.id }, contentType = { "media_item" }) { item ->
-                                MediaListItem(mediaItem = item, onClick = onMediaClick)
+                                MediaListItem(mediaItem = item, onClick = onMediaClick, modifier = Modifier.animateItem())
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
                         }
@@ -376,7 +376,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(filteredItems, key = { it.id }, contentType = { "media_detailed_item" }) { item ->
-                                MediaDetailedListItem(mediaItem = item, onClick = onMediaClick)
+                                MediaDetailedListItem(mediaItem = item, onClick = onMediaClick, modifier = Modifier.animateItem())
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
                         }
@@ -393,6 +393,7 @@ fun LibraryScreen(
                                     mediaItem = item,
                                     onClick = onMediaClick,
                                     format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
                         }
