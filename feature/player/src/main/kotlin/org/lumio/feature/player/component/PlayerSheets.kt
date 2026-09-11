@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,6 +76,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.TrackInfo
 import org.lumio.feature.player.PlayerUiState
@@ -813,7 +816,6 @@ fun QueueSheet(
                                 )
                                 .clickable {
                                     onTrackSelect(index)
-                                    onDismiss()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1115,7 +1117,7 @@ fun LyricsSheet(
 ) {
     val lyrics = uiState.lyrics
     val lines = lyrics?.lines ?: emptyList()
-    val isSynced = lyrics?.isSynced == true && lines.isNotEmpty()
+    val isSynced = lyrics?.isSynchronized == true && lines.isNotEmpty()
     val currentPosMs = uiState.currentPosition.inWholeMilliseconds
 
     val activeIndex = if (isSynced) {
@@ -1249,14 +1251,14 @@ fun LyricsSheet(
                         }
                     }
                 }
-                !lyrics?.plainLyrics.isNullOrBlank() -> {
+                !lyrics?.plainText.isNullOrBlank() -> {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(340.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(lyrics!!.plainLyrics!!.lines()) { textLine ->
+                        items(lyrics!!.plainText!!.lines()) { textLine ->
                             Text(
                                 text = textLine,
                                 style = LumioTheme.typography.bodyLarge,
@@ -1340,7 +1342,7 @@ fun LyricsSheet(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "No synchronized or plain lyrics available",
+                                text = "Place an .lrc file in the song folder or connect to internet",
                                 style = LumioTheme.typography.bodySmall,
                                 color = LumioTheme.colors.onSurfaceVariant,
                             )

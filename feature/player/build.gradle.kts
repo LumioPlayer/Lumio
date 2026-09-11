@@ -16,10 +16,12 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":core:platform"))
+    implementation(project(":core:coroutine"))
     implementation(project(":data:repository"))
     implementation(project(":data:datastore"))
     implementation(project(":media:playback-api"))
     implementation(project(":media:decoder-api"))
+    implementation(project(":media:subtitles"))
 
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)

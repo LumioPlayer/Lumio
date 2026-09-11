@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.data.datastore.model.DecoderPriority
@@ -609,6 +610,9 @@ fun SettingsScreen(
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
+            icon = {
+                LumioLogo(size = 56.dp)
+            },
             title = { Text("About Lumio") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
