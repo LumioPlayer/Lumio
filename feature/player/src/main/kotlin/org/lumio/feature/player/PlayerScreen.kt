@@ -2,8 +2,12 @@
 
 package org.lumio.feature.player
 
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -77,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.ui.CaptionStyleCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.lumio.core.common.util.TimeFormatter
@@ -107,6 +112,14 @@ fun PlayerRoute(
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val subtitleFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.addExternalSubtitle(uri)
+        }
+    }
 
     LaunchedEffect(mediaItemId, fromHome) {
         viewModel.loadMedia(mediaItemId, fromHome = fromHome)
@@ -215,7 +228,26 @@ fun PlayerRoute(
                 SubtitleTrackSheet(
                     tracks = uiState.tracksState.subtitleTracks,
                     selectedTrackId = uiState.tracksState.selectedSubtitleTrackId,
+                    subtitleFontSizeSp = uiState.subtitleFontSizeSp,
+                    subtitleTextColorHex = uiState.subtitleTextColorHex,
+                    subtitleBackgroundColorHex = uiState.subtitleBackgroundColorHex,
+                    subtitleBottomPaddingPercent = uiState.subtitleBottomPaddingPercent,
+                    subtitleDelayMs = uiState.subtitleDelayMs,
                     onTrackSelect = viewModel::selectSubtitleTrack,
+                    onAddSubtitleFromFile = {
+                        try {
+                            subtitleFileLauncher.launch(
+                                arrayOf("*/*", "text/*", "application/x-subrip", "application/octet-stream")
+                            )
+                        } catch (e: Exception) {
+                            subtitleFileLauncher.launch(arrayOf("*/*"))
+                        }
+                    },
+                    onSubtitleFontSizeChange = viewModel::setSubtitleFontSize,
+                    onSubtitleTextColorChange = viewModel::setSubtitleTextColor,
+                    onSubtitleBackgroundColorChange = viewModel::setSubtitleBackgroundColor,
+                    onSubtitleBottomPaddingChange = viewModel::setSubtitleBottomPadding,
+                    onSubtitleDelayChange = viewModel::setSubtitleDelay,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -469,6 +501,29 @@ fun PlayerScreen(
                                 VideoResizeMode.RATIO_16_9,
                                 VideoResizeMode.RATIO_4_3,
                                 VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                            playerView.subtitleView?.let { subView ->
+                                val textColor = try {
+                                    android.graphics.Color.parseColor(uiState.subtitleTextColorHex)
+                                } catch (e: Exception) {
+                                    android.graphics.Color.WHITE
+                                }
+                                val bgColor = try {
+                                    android.graphics.Color.parseColor(uiState.subtitleBackgroundColorHex)
+                                } catch (e: Exception) {
+                                    android.graphics.Color.TRANSPARENT
+                                }
+                                val style = CaptionStyleCompat(
+                                    textColor,
+                                    bgColor,
+                                    android.graphics.Color.TRANSPARENT,
+                                    if (uiState.subtitleOutlineEnabled) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE,
+                                    android.graphics.Color.BLACK,
+                                    Typeface.DEFAULT,
+                                )
+                                subView.setStyle(style)
+                                subView.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, uiState.subtitleFontSizeSp.toFloat())
+                                subView.setBottomPaddingFraction((uiState.subtitleBottomPaddingPercent.coerceIn(0, 40)) / 100f)
                             }
                         },
                         onRelease = { playerView ->

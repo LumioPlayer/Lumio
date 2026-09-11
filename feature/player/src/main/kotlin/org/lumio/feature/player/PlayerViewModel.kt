@@ -1,5 +1,6 @@
 package org.lumio.feature.player
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -129,6 +130,10 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update { current ->
                     current.copy(
                         doubleTapSeekSeconds = prefs.gestures.doubleTapSeekSeconds,
+                        subtitleFontSizeSp = prefs.subtitles.fontSizeSp,
+                        subtitleTextColorHex = prefs.subtitles.fontColorHex,
+                        subtitleBackgroundColorHex = prefs.subtitles.backgroundColorHex,
+                        subtitleOutlineEnabled = prefs.subtitles.outlineEnabled,
                         volumeGestureEnabled = prefs.gestures.volumeGestureEnabled,
                         brightnessGestureEnabled = prefs.gestures.brightnessGestureEnabled,
                         seekGestureEnabled = prefs.gestures.seekGestureEnabled,
@@ -515,6 +520,38 @@ class PlayerViewModel @Inject constructor(
 
     fun selectSubtitleTrack(trackId: String?) {
         playbackEngine.selectSubtitleTrack(trackId)
+    }
+
+    fun addExternalSubtitle(uri: Uri, label: String = "External Subtitle") {
+        playbackEngine.addExternalSubtitle(uri.toString(), label)
+    }
+
+    fun setSubtitleFontSize(sizeSp: Int) {
+        _uiState.update { it.copy(subtitleFontSizeSp = sizeSp) }
+        viewModelScope.launch {
+            userDataRepository.setSubtitleFontSize(sizeSp)
+        }
+    }
+
+    fun setSubtitleTextColor(colorHex: String) {
+        _uiState.update { it.copy(subtitleTextColorHex = colorHex) }
+    }
+
+    fun setSubtitleBackgroundColor(colorHex: String) {
+        _uiState.update { it.copy(subtitleBackgroundColorHex = colorHex) }
+    }
+
+    fun setSubtitleBottomPadding(percent: Int) {
+        _uiState.update { it.copy(subtitleBottomPaddingPercent = percent) }
+    }
+
+    fun setSubtitleAlignment(alignment: String) {
+        _uiState.update { it.copy(subtitleAlignment = alignment) }
+    }
+
+    fun setSubtitleDelay(delayMs: Long) {
+        _uiState.update { it.copy(subtitleDelayMs = delayMs) }
+        playbackEngine.setSubtitleDelay(delayMs)
     }
 
     fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
