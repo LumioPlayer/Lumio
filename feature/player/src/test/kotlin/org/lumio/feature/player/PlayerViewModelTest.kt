@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -37,6 +38,7 @@ private class FakeMediaRepository : MediaRepository {
     override fun getMediaItem(id: String): Flow<MediaItem?> = items.map { it.firstOrNull { m -> m.id == id } }
     override fun getMediaUri(id: String): Flow<String?> = items.map { it.firstOrNull { m -> m.id == id }?.uri }
     override fun getContinueWatching(): Flow<List<MediaItem>> = items
+    override fun getWatchHistory(): Flow<List<MediaItem>> = items
     override fun getRecentlyAdded(): Flow<List<MediaItem>> = items
     override fun getFolders(): Flow<List<Folder>> = folders
     override fun getMediaByFolder(folderId: String): Flow<List<MediaItem>> = flowOf(emptyList())
@@ -45,6 +47,9 @@ private class FakeMediaRepository : MediaRepository {
     override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> = positions
     override suspend fun savePlaybackPosition(position: PlaybackPosition) {
         positions.value = positions.value + (position.mediaItemId to position)
+    }
+    override suspend fun clearPlaybackPosition(mediaItemId: String) {
+        positions.value = positions.value - mediaItemId
     }
     override suspend fun toggleFavorite(mediaItemId: String) {
         val current = favorites.value
@@ -110,6 +115,7 @@ class PlayerViewModelTest {
             mediaRepository = fakeMediaRepo,
             userDataRepository = fakeUserDataRepo,
             savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
         )
     }
 
@@ -223,5 +229,165 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(viewModel.uiState.value.repeatMode).isEqualTo(org.lumio.media.playback.api.RepeatMode.OFF)
         assertThat(viewModel.uiState.value.isRepeatOneEnabled).isFalse()
+    }
+
+    @Test
+    fun seekTo_updatesEngineAndUiState() = runTest(testDispatcher) {
+        viewModel.seekTo(15.seconds)
+        runCurrent()
+        assertThat(mockEngine.position.value).isEqualTo(15.seconds)
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(15.seconds)
+    }
+
+    @Test
+    fun seekBy_updatesEngineAndUiStateWithinBounds() = runTest(testDispatcher) {
+        mockEngine.mutableDuration.value = 100.seconds
+        runCurrent()
+
+        viewModel.seekTo(20.seconds)
+        runCurrent()
+
+        viewModel.seekBy(10.seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(30.seconds)
+        assertThat(mockEngine.position.value).isEqualTo(30.seconds)
+
+        // Seek backwards beyond zero clamps to zero
+        viewModel.seekBy((-50).seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(0.seconds)
+        assertThat(mockEngine.position.value).isEqualTo(0.seconds)
+    }
+
+    @Test
+    fun loadMedia_enqueuesOnlySameFolderMedia() = runTest(testDispatcher) {
+        val anime1 = MediaItem(id = "anime-1", title = "Episode 1", folderId = "folder-anime", mimeType = "video/mp4")
+        val anime2 = MediaItem(id = "anime-2", title = "Episode 2", folderId = "folder-anime", mimeType = "video/mp4")
+        val cameraVideo = MediaItem(id = "cam-1", title = "Trip", folderId = "folder-camera", mimeType = "video/mp4")
+        val musicTrack = MediaItem(id = "music-1", title = "Song", folderId = "folder-music", mimeType = "audio/mp3")
+
+        fakeMediaRepo.items.value = listOf(anime1, anime2, cameraVideo, musicTrack)
+
+        viewModel.loadMedia("anime-1")
+        runCurrent()
+
+        // Queue must only contain videos from folder-anime
+        val queue = mockEngine.queue.value
+        assertThat(queue.map { it.id }).containsExactly("anime-1", "anime-2").inOrder()
+
+        viewModel.playNext()
+        runCurrent()
+        assertThat(mockEngine.currentMedia.value?.id).isEqualTo("anime-2")
+    }
+
+    @Test
+    fun loadMedia_audioTrack_alwaysStartsAtZeroEvenWithSavedPosition() = runTest(testDispatcher) {
+        val audioItem = MediaItem(id = "song-1", title = "Test Song", mimeType = "audio/mp3")
+        val savedPosition = PlaybackPosition(mediaItemId = "song-1", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(audioItem)
+        fakeMediaRepo.positions.value = mapOf("song-1" to savedPosition)
+
+        viewModel.loadMedia("song-1")
+        runCurrent()
+
+        // Audio must always start at 0:00, ignoring saved position
+        assertThat(mockEngine.position.value).isEqualTo(kotlin.time.Duration.ZERO)
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(audioItem)
+    }
+
+    @Test
+    fun loadMedia_videoTrack_resumesFromSavedPosition() = runTest(testDispatcher) {
+        val videoItem = MediaItem(id = "vid-1", title = "Test Video", mimeType = "video/mp4")
+        val savedPosition = PlaybackPosition(mediaItemId = "vid-1", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem)
+        fakeMediaRepo.positions.value = mapOf("vid-1" to savedPosition)
+
+        viewModel.loadMedia("vid-1")
+        runCurrent()
+
+        // Video resumes from saved position
+        assertThat(mockEngine.position.value).isEqualTo(45.seconds)
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
+    }
+
+    @Test
+    fun toggleAudioMode_flipsForceAudioMode_andDetachesVideo() = runTest(testDispatcher) {
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+
+        mockEngine.attachVideoOutput("dummy_surface")
+        assertThat(mockEngine.attachedOutput).isEqualTo("dummy_surface")
+
+        viewModel.toggleAudioMode()
+        runCurrent()
+
+        // Audio mode is enabled and video output is detached
+        assertThat(viewModel.uiState.value.forceAudioMode).isTrue()
+        assertThat(mockEngine.attachedOutput).isNull()
+
+        // While in audio mode, attachVideoOutput is ignored
+        viewModel.attachVideoOutput("new_surface")
+        assertThat(mockEngine.attachedOutput).isNull()
+
+        // Toggle back to video mode
+        viewModel.toggleAudioMode()
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+
+        // Video output can now be attached
+        viewModel.attachVideoOutput("restored_surface")
+        assertThat(mockEngine.attachedOutput).isEqualTo("restored_surface")
+    }
+
+    @Test
+    fun setAudioMode_updatesForceAudioMode() = runTest(testDispatcher) {
+        viewModel.setAudioMode(true)
+        runCurrent()
+        assertThat(viewModel.uiState.value.forceAudioMode).isTrue()
+
+        viewModel.setAudioMode(false)
+        runCurrent()
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+    }
+
+    @Test
+    fun loadMedia_loadsLyricsFromOfflineStore() = runTest(testDispatcher) {
+        val mockContext = io.mockk.mockk<android.content.Context>(relaxed = true)
+        val tempDir = java.nio.file.Files.createTempDirectory("vm_lyrics_test").toFile()
+        io.mockk.every { mockContext.filesDir } returns tempDir
+        val offlineStore = org.lumio.media.subtitles.OfflineLyricsStore(
+            context = mockContext,
+            ioDispatcher = testDispatcher,
+        ).apply {
+            customDir = tempDir
+        }
+
+        val testItem = MediaItem(id = "offline-song-1", title = "Offline Anthem", mimeType = "audio/mp3")
+        val cachedLyrics = org.lumio.core.model.media.Lyrics(
+            lines = listOf(org.lumio.core.model.media.LyricLine(timestampMs = 3000L, text = "Singing offline")),
+        )
+        offlineStore.saveLyrics(testItem, cachedLyrics)
+        fakeMediaRepo.items.value = listOf(testItem)
+
+        val vmWithOffline = PlayerViewModel(
+            playbackEngine = mockEngine,
+            mediaRepository = fakeMediaRepo,
+            userDataRepository = fakeUserDataRepo,
+            offlineLyricsStore = offlineStore,
+            savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
+        )
+
+        vmWithOffline.loadMedia("offline-song-1")
+        runCurrent()
+        runCurrent()
+
+        assertThat(vmWithOffline.uiState.value.lyrics).isEqualTo(cachedLyrics)
+        assertThat(vmWithOffline.uiState.value.lyrics?.lines?.first()?.text).isEqualTo("Singing offline")
+
+        tempDir.deleteRecursively()
+        vmWithOffline.onCleared()
     }
 }

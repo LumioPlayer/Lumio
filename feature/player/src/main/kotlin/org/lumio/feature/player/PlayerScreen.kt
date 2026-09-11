@@ -110,12 +110,12 @@ fun PlayerRoute(
         viewModel.loadMedia(mediaItemId)
     }
 
-    val isAudio = uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
+    val isAudio = uiState.forceAudioMode || (uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
         val lower = mediaItemId.lowercase()
         lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
             lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
             lower.endsWith(".opus") || lower.contains("/audio/")
-    }
+    })
 
     val handleBack = {
         if (!isAudio) {
@@ -152,6 +152,7 @@ fun PlayerRoute(
                 onShowSheet = viewModel::showSheet,
                 onSetVolume = viewModel::setSystemVolume,
                 onToggleMute = viewModel::toggleMute,
+                onToggleAudioMode = viewModel::toggleAudioMode,
             )
         } else {
             PlayerScreen(
@@ -160,6 +161,8 @@ fun PlayerRoute(
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSeekTo = viewModel::seekTo,
                 onSeekBy = viewModel::seekBy,
+                onPlayNext = viewModel::playNext,
+                onPlayPrevious = viewModel::playPrevious,
                 onToggleLock = viewModel::toggleLock,
                 onShowSheet = viewModel::showSheet,
                 onDismissSheet = viewModel::dismissSheet,
@@ -192,6 +195,7 @@ fun PlayerRoute(
                     dragStartPosMs = null
                 },
                 onToggleDebugOverlay = viewModel::toggleDebugOverlay,
+                onToggleAudioMode = viewModel::toggleAudioMode,
             )
         }
 
@@ -285,6 +289,8 @@ fun PlayerScreen(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (kotlin.time.Duration) -> Unit,
     onSeekBy: (kotlin.time.Duration) -> Unit,
+    onPlayNext: () -> Unit = {},
+    onPlayPrevious: () -> Unit = {},
     onToggleLock: () -> Unit,
     onShowSheet: (ActiveSheet) -> Unit,
     onDismissSheet: () -> Unit,
@@ -301,6 +307,7 @@ fun PlayerScreen(
     onSeekDrag: (Long) -> Unit,
     onDragEnd: () -> Unit,
     onToggleDebugOverlay: () -> Unit = {},
+    onToggleAudioMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -499,9 +506,12 @@ fun PlayerScreen(
             onTogglePlayPause = onTogglePlayPause,
             onSeekTo = onSeekTo,
             onSeekBy = onSeekBy,
+            onPlayNext = onPlayNext,
+            onPlayPrevious = onPlayPrevious,
             onToggleLock = onToggleLock,
             onShowSheet = onShowSheet,
             onToggleDebugOverlay = onToggleDebugOverlay,
+            onToggleAudioMode = onToggleAudioMode,
         )
 
         // Layer 3.5: Minimal Floating Unlock Button (Clean, unobtrusive, no dimming overlay)

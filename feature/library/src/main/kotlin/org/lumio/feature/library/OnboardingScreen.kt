@@ -9,9 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -267,21 +269,11 @@ private fun OnboardingWelcomePage() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(160.dp)
-                .clip(RoundedCornerShape(32.dp))
-                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)), RoundedCornerShape(32.dp))
-                .background(LumioTheme.colors.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            AsyncImage(
-                model = R.drawable.mascot_onboarding_welcome,
-                contentDescription = "Lumio Monster Mascot",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
+        Image(
+            painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_welcome),
+            contentDescription = "Welcome to Lumio",
+            modifier = Modifier.size(210.dp),
+        )
 
         Spacer(modifier = Modifier.height(28.dp))
 
@@ -315,21 +307,11 @@ private fun OnboardingThemePage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)), RoundedCornerShape(22.dp))
-                .background(LumioTheme.colors.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            AsyncImage(
-                model = R.drawable.mascot_onboarding_theme,
-                contentDescription = "Appearance Mascot",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
+        Image(
+            painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_theme),
+            contentDescription = "Appearance",
+            modifier = Modifier.size(110.dp),
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -482,39 +464,11 @@ private fun OnboardingPermissionPage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(136.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)), RoundedCornerShape(28.dp))
-                .background(LumioTheme.colors.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            AsyncImage(
-                model = R.drawable.mascot_onboarding_media,
-                contentDescription = "Library Access Mascot",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            if (hasPermission) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(4.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF2E7D32)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Granted",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
+        Image(
+            painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_permission),
+            contentDescription = "Library Access",
+            modifier = Modifier.size(200.dp),
+        )
 
         Spacer(modifier = Modifier.height(24.dp))
 

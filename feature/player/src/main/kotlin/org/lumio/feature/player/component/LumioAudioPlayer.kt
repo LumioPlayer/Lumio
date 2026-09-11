@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -140,6 +141,7 @@ fun LumioAudioPlayer(
     onShowSheet: (ActiveSheet) -> Unit,
     onSetVolume: (Float) -> Unit = {},
     onToggleMute: () -> Unit = {},
+    onToggleAudioMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -247,8 +249,12 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                // Centered prominent Lumio Cassette Monster Logo
-                LumioLogo(size = 32.dp)
+                // Centered prominent Lumio Logo
+                LumioLogo(
+                    size = 56.dp,
+                    primaryColor = LumioTheme.colors.primary,
+                    accentColor = LumioTheme.colors.primary,
+                )
 
                 Box {
                     IconButton(onClick = { showActionMenu = true }) {
@@ -265,6 +271,18 @@ fun LumioAudioPlayer(
                         onDismissRequest = { showActionMenu = false },
                         modifier = Modifier.background(LumioTheme.colors.surfaceContainerHigh),
                     ) {
+                        if (uiState.forceAudioMode || item?.isVideo == true) {
+                            DropdownMenuItem(
+                                text = { Text("Switch to Video", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Videocam, contentDescription = null, tint = LumioTheme.colors.primary)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onToggleAudioMode()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
                             leadingIcon = {
@@ -415,29 +433,62 @@ fun LumioAudioPlayer(
                                 )
                                 .clip(RoundedCornerShape(24.dp)),
                         ) {
-                            AnimatedContent(
-                                targetState = item?.id,
-                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-                                label = "artworkTransition",
-                            ) { _ ->
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    if (artUri.isNotBlank()) {
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(LocalContext.current)
-                                                .data(artUri)
-                                                .crossfade(true)
-                                                .build(),
-                                            contentDescription = item?.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.MusicNote,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary.copy(alpha = 0.45f),
-                                            modifier = Modifier.size(80.dp),
-                                        )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                AnimatedContent(
+                                    targetState = item?.id,
+                                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                                    label = "artworkTransition",
+                                ) { _ ->
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        if (artUri.isNotBlank()) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(LocalContext.current)
+                                                    .data(artUri)
+                                                    .crossfade(true)
+                                                    .build(),
+                                                contentDescription = item?.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.MusicNote,
+                                                contentDescription = null,
+                                                tint = LumioTheme.colors.primary.copy(alpha = 0.45f),
+                                                modifier = Modifier.size(80.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (uiState.forceAudioMode || item?.isVideo == true) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 12.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { onToggleAudioMode() },
+                                        color = Color.Black.copy(alpha = 0.70f),
+                                        shape = RoundedCornerShape(16.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Videocam,
+                                                contentDescription = "Switch to Video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = "Watch Video",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
                                     }
                                 }
                             }

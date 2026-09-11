@@ -17,12 +17,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineDispatcher
+import org.lumio.core.coroutine.AppDispatchers
+import org.lumio.core.coroutine.Dispatcher
+import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import org.lumio.media.playback.api.PlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
+import org.lumio.media.subtitles.LrcParser
+import org.lumio.media.subtitles.OfflineLyricsStore
+import java.io.File
 import javax.inject.Inject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -38,8 +45,11 @@ class PlayerViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
     private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
     private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
+    private val lrcParser: LrcParser = LrcParser(),
+    private val offlineLyricsStore: OfflineLyricsStore? = null,
     private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val savedStateHandle: SavedStateHandle,
+    @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -73,7 +83,20 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.position.collect { pos ->
-                _uiState.update { it.copy(currentPosition = pos) }
+                val lyrics = _uiState.value.lyrics
+                val activeIdx = if (lyrics != null && lyrics.lines.isNotEmpty()) {
+                    val posMs = pos.inWholeMilliseconds
+                    val idx = lyrics.lines.indexOfLast { it.timestampMs <= posMs }
+                    idx.coerceAtLeast(0)
+                } else {
+                    -1
+                }
+                _uiState.update {
+                    it.copy(
+                        currentPosition = pos,
+                        currentLyricIndex = activeIdx,
+                    )
+                }
             }
         }
 
@@ -241,60 +264,152 @@ class PlayerViewModel @Inject constructor(
             }
             _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed) }
 
+            val allMedia = mediaRepository.getAllMedia().first()
+            val item = mediaRepository.getMediaItem(mediaItemId).first()
+                ?: allMedia.firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId }
+
             val isDirectPath = mediaItemId.startsWith("/")
             val isDirectUri = mediaItemId.startsWith("content://") ||
                 mediaItemId.startsWith("file://") ||
                 mediaItemId.startsWith("http://") ||
                 mediaItemId.startsWith("https://")
 
-            if (isDirectUri || isDirectPath) {
-                val effectiveUri = if (isDirectPath) "file://$mediaItemId" else mediaItemId
-                val displayName = try {
-                    android.net.Uri.parse(effectiveUri).lastPathSegment
-                        ?.substringAfterLast('/')
-                        ?.substringBeforeLast('.')
-                } catch (e: Exception) {
-                    null
-                } ?: "Media"
+            if (item != null) {
+                currentMediaItem = item
+                val startPos = if (item.isAudio) {
+                    Duration.ZERO
+                } else {
+                    val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
+                    savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+                }
 
-                val directItem = MediaItem(
-                    id = mediaItemId,
-                    title = displayName,
-                    uri = effectiveUri,
-                )
-                currentMediaItem = directItem
-                _uiState.update { it.copy(mediaItem = directItem) }
-                playbackEngine.load(directItem, listOf(directItem), Duration.ZERO)
+                val folderItems = if (item.folderId.isNotBlank()) {
+                    mediaRepository.getMediaByFolder(item.folderId).first()
+                } else {
+                    emptyList()
+                }
+
+                val hasFolderInfo = item.folderId.isNotBlank() || item.path.isNotBlank() || item.folderName.isNotBlank()
+
+                val sameFolderMedia = if (folderItems.isNotEmpty()) {
+                    folderItems.filter { if (item.isAudio) it.isAudio else it.isVideo }
+                } else if (hasFolderInfo) {
+                    allMedia.filter { other ->
+                        val sameType = if (item.isAudio) other.isAudio else other.isVideo
+                        if (!sameType) return@filter false
+
+                        when {
+                            item.folderId.isNotBlank() && other.folderId.isNotBlank() ->
+                                item.folderId == other.folderId
+                            item.path.isNotBlank() && other.path.isNotBlank() -> {
+                                val itemParent = item.path.substringBeforeLast('/', "")
+                                val otherParent = other.path.substringBeforeLast('/', "")
+                                itemParent.isNotBlank() && itemParent == otherParent
+                            }
+                            item.folderName.isNotBlank() && other.folderName.isNotBlank() ->
+                                item.folderName.equals(other.folderName, ignoreCase = true)
+                            else -> false
+                        }
+                    }
+                } else {
+                    allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
+                }
+
+                val queueToLoad = if (sameFolderMedia.isNotEmpty()) {
+                    if (sameFolderMedia.none { it.id == item.id }) {
+                        sameFolderMedia + item
+                    } else {
+                        sameFolderMedia
+                    }
+                } else {
+                    listOf(item)
+                }
+
+                _uiState.update { it.copy(mediaItem = item) }
+                loadLyricsFor(item)
+                playbackEngine.load(item, queueToLoad, startPos)
                 playbackEngine.play()
                 return@launch
             }
 
-            val allMedia = mediaRepository.getAllMedia().first()
-            val item = mediaRepository.getMediaItem(mediaItemId).first() ?: allMedia.firstOrNull { it.id == mediaItemId }
-            val uri = mediaRepository.getMediaUri(mediaItemId).first()
-            if (item != null) {
-                currentMediaItem = item
-                val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
-                val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
-                val contextQueue = if (item.isAudio) {
-                    allMedia.filter { it.isAudio }
+            if (isDirectUri || isDirectPath) {
+                val effectiveUri = if (isDirectPath) "file://$mediaItemId" else mediaItemId
+                val localPath = if (isDirectPath) mediaItemId else if (effectiveUri.startsWith("file://")) effectiveUri.removePrefix("file://") else null
+                val fileName = try {
+                    android.net.Uri.parse(effectiveUri).lastPathSegment
+                        ?.substringAfterLast('/')
+                } catch (e: Exception) {
+                    null
+                } ?: (localPath?.substringAfterLast('/') ?: "Media")
+
+                val displayName = fileName.substringBeforeLast('.')
+                val isAudioGuess = isAudioFileName(fileName)
+                val directItem = MediaItem(
+                    id = mediaItemId,
+                    title = if (displayName.isNotBlank()) displayName else fileName,
+                    uri = effectiveUri,
+                    path = localPath ?: "",
+                    mimeType = if (isAudioGuess) "audio/*" else "video/*",
+                )
+
+                val siblingQueue = if (localPath != null) {
+                    try {
+                        val parentFile = java.io.File(localPath).parentFile
+                        if (parentFile != null && parentFile.isDirectory) {
+                            parentFile.listFiles { file ->
+                                file.isFile && !file.name.startsWith(".") &&
+                                    (if (isAudioGuess) isAudioFileName(file.name) else isVideoFileName(file.name))
+                            }?.sortedBy { it.name.lowercase() }?.map { f ->
+                                MediaItem(
+                                    id = f.absolutePath,
+                                    title = f.nameWithoutExtension,
+                                    uri = "file://${f.absolutePath}",
+                                    path = f.absolutePath,
+                                    folderName = parentFile.name,
+                                    mimeType = if (isAudioGuess) "audio/*" else "video/*",
+                                )
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
                 } else {
-                    allMedia.filter { it.isVideo }
+                    emptyList()
                 }
-                val queueToLoad = if (contextQueue.isNotEmpty()) contextQueue else listOf(item)
-                _uiState.update { it.copy(mediaItem = item) }
-                playbackEngine.load(item, queueToLoad, startPos)
+
+                val directQueue = if (siblingQueue.isNotEmpty()) {
+                    if (siblingQueue.none { it.id == directItem.id || it.path == directItem.path || it.uri == directItem.uri }) {
+                        siblingQueue + directItem
+                    } else {
+                        siblingQueue
+                    }
+                } else {
+                    listOf(directItem)
+                }
+
+                currentMediaItem = directItem
+                _uiState.update { it.copy(mediaItem = directItem) }
+                loadLyricsFor(directItem)
+                playbackEngine.load(directItem, directQueue, Duration.ZERO)
                 playbackEngine.play()
-            } else if (!uri.isNullOrBlank()) {
+                return@launch
+            }
+
+            val uri = mediaRepository.getMediaUri(mediaItemId).first()
+            if (!uri.isNullOrBlank()) {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = uri)
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
+                loadLyricsFor(fallbackItem)
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
             } else {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = mediaItemId)
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
+                loadLyricsFor(fallbackItem)
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
             }
@@ -302,11 +417,28 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun attachVideoOutput(output: Any) {
-        playbackEngine.attachVideoOutput(output)
+        if (!_uiState.value.forceAudioMode) {
+            playbackEngine.attachVideoOutput(output)
+        }
     }
 
     fun detachVideoOutput() {
         playbackEngine.detachVideoOutput()
+    }
+
+    fun toggleAudioMode() {
+        val newMode = !_uiState.value.forceAudioMode
+        if (newMode) {
+            detachVideoOutput()
+        }
+        _uiState.update { it.copy(forceAudioMode = newMode) }
+    }
+
+    fun setAudioMode(enabled: Boolean) {
+        if (enabled) {
+            detachVideoOutput()
+        }
+        _uiState.update { it.copy(forceAudioMode = enabled) }
     }
 
     fun togglePlayPause() {
@@ -320,6 +452,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekTo(position: Duration) {
+        _uiState.update { it.copy(currentPosition = position) }
         playbackEngine.seekTo(position)
         scheduleControlsHide()
     }
@@ -502,6 +635,7 @@ class PlayerViewModel @Inject constructor(
         if (!prefs.privacy.watchHistoryEnabled) return
 
         val item = currentMediaItem ?: return
+        if (item.isAudio) return // Position restore/resume is exclusively for video
         val pos = _uiState.value.currentPosition
         val dur = if (_uiState.value.duration > Duration.ZERO) {
             _uiState.value.duration
@@ -518,6 +652,71 @@ class PlayerViewModel @Inject constructor(
                 ),
             )
         }
+    }
+
+
+    private suspend fun findLyrics(item: MediaItem): Lyrics? {
+        // 1. Check persistent offline cache first
+        val cached = offlineLyricsStore?.getLyrics(item)
+        if (cached != null && !cached.isEmpty) {
+            return cached
+        }
+
+        // 2. Search local sidecar .lrc files in media folder
+        val candidates = mutableListOf<File>()
+        val filePath = when {
+            item.path.isNotBlank() -> item.path
+            item.uri.startsWith("file://") -> item.uri.removePrefix("file://")
+            item.id.startsWith("/") -> item.id
+            else -> null
+        }
+
+        if (filePath != null) {
+            val file = File(filePath)
+            val parent = file.parentFile
+            if (parent != null && parent.isDirectory) {
+                val baseName = file.nameWithoutExtension
+                candidates.add(File(parent, "$baseName.lrc"))
+                candidates.add(File(parent, "$baseName.LRC"))
+                if (item.title.isNotBlank()) {
+                    candidates.add(File(parent, "${item.title}.lrc"))
+                    candidates.add(File(parent, "${item.title}.LRC"))
+                }
+                if (!item.artist.isNullOrBlank() && item.title.isNotBlank()) {
+                    candidates.add(File(parent, "${item.artist} - ${item.title}.lrc"))
+                    candidates.add(File(parent, "${item.artist} - ${item.title}.LRC"))
+                }
+
+                try {
+                    val allLrc = parent.listFiles { f -> f.isFile && f.extension.equals("lrc", ignoreCase = true) }
+                    if (allLrc != null) {
+                        for (lrc in allLrc) {
+                            if (candidates.none { it.absolutePath == lrc.absolutePath }) {
+                                if (lrc.nameWithoutExtension.equals(baseName, ignoreCase = true) ||
+                                    (item.title.isNotBlank() && lrc.nameWithoutExtension.equals(item.title, ignoreCase = true))
+                                ) {
+                                    candidates.add(lrc)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        for (candidate in candidates) {
+            if (candidate.exists() && candidate.canRead()) {
+                try {
+                    val lyrics = lrcParser.parse(candidate.inputStream())
+                    if (!lyrics.isEmpty) {
+                        offlineLyricsStore?.saveLyrics(item, lyrics)
+                        return lyrics
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        return null
     }
 
     fun playNext() {
@@ -550,36 +749,68 @@ class PlayerViewModel @Inject constructor(
     fun retryLyrics() {
         val item = _uiState.value.mediaItem
         if (item != null) {
-            loadLyricsFor(item)
+            loadLyricsFor(item, forceOnline = true)
         }
     }
 
-    private fun loadLyricsFor(item: MediaItem) {
+    private fun loadLyricsFor(item: MediaItem, forceOnline: Boolean = false) {
         lyricsJob?.cancel()
         if (!item.isAudio) {
             _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
             return
         }
-        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = true, isLyricsOffline = false) }
-        lyricsJob = viewModelScope.launch {
-            try {
-                when (val result = lrclibLyricsProvider?.getLyrics(
-                    title = item.title,
-                    artist = item.artist,
-                    album = item.album,
-                    durationMs = item.durationMs,
-                )) {
-                    is org.lumio.feature.player.model.LyricsResult.Success -> {
-                        _uiState.update { it.copy(lyrics = result.lyrics, isLoadingLyrics = false, isLyricsOffline = false) }
+
+        lyricsJob = viewModelScope.launch(ioDispatcher) {
+            // 1. Check local/offline sidecar or cached lyrics first (unless forceOnline)
+            if (!forceOnline) {
+                val localLyrics = findLyrics(item)
+                if (localLyrics != null && !localLyrics.isEmpty) {
+                    val posMs = _uiState.value.currentPosition.inWholeMilliseconds
+                    val activeIdx = if (localLyrics.lines.isNotEmpty()) {
+                        localLyrics.lines.indexOfLast { it.timestampMs <= posMs }.coerceAtLeast(0)
+                    } else -1
+                    _uiState.update {
+                        it.copy(lyrics = localLyrics, currentLyricIndex = activeIdx, isLoadingLyrics = false, isLyricsOffline = false)
                     }
-                    org.lumio.feature.player.model.LyricsResult.Offline -> {
-                        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = true) }
-                    }
-                    else -> {
-                        _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
-                    }
+                    return@launch
                 }
-            } catch (e: Exception) {
+            }
+
+            // 2. Query online LRCLIB provider
+            if (lrclibLyricsProvider != null) {
+                _uiState.update { it.copy(lyrics = null, isLoadingLyrics = true, isLyricsOffline = false) }
+                try {
+                    when (val result = lrclibLyricsProvider.getLyrics(
+                        title = item.title,
+                        artist = item.artist,
+                        album = item.album,
+                        durationMs = item.durationMs,
+                    )) {
+                        is org.lumio.feature.player.model.LyricsResult.Success -> {
+                            val mappedLyrics = org.lumio.core.model.media.Lyrics(
+                                lines = result.lyrics.lines.map { org.lumio.core.model.media.LyricLine(it.timestampMs, it.text) },
+                                plainText = result.lyrics.plainLyrics,
+                            )
+                            offlineLyricsStore?.saveLyrics(item, mappedLyrics)
+                            val posMs = _uiState.value.currentPosition.inWholeMilliseconds
+                            val activeIdx = if (mappedLyrics.lines.isNotEmpty()) {
+                                mappedLyrics.lines.indexOfLast { it.timestampMs <= posMs }.coerceAtLeast(0)
+                            } else -1
+                            _uiState.update {
+                                it.copy(lyrics = mappedLyrics, currentLyricIndex = activeIdx, isLoadingLyrics = false, isLyricsOffline = false)
+                            }
+                        }
+                        org.lumio.feature.player.model.LyricsResult.Offline -> {
+                            _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = true) }
+                        }
+                        else -> {
+                            _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+                        }
+                    }
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+                }
+            } else {
                 _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
             }
         }
@@ -598,8 +829,23 @@ class PlayerViewModel @Inject constructor(
         periodicSaveJob?.cancel()
         controlsHideJob?.cancel()
         sleepTimerJob?.cancel()
+        lyricsJob?.cancel()
         viewModelScope.launch {
             saveCurrentPosition()
         }
     }
 }
+
+private val AUDIO_EXTS = setOf("mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma", "alac", "aiff")
+private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "ts", "m4v", "3gp")
+
+private fun isAudioFileName(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in AUDIO_EXTS
+}
+
+private fun isVideoFileName(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in VIDEO_EXTS
+}
+
