@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.ripple
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -97,27 +98,27 @@ fun LumioBottomNavigation(
                     val selected = destination == currentDestination
                     val iconColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                        animationSpec = tween(150),
+                        animationSpec = tween(LumioTheme.motion.durationNormal, easing = LumioTheme.motion.curveDecelerate),
                         label = "bottomNavIconColor",
                     )
                     val textColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                        animationSpec = tween(150),
+                        animationSpec = tween(LumioTheme.motion.durationNormal, easing = LumioTheme.motion.curveDecelerate),
                         label = "bottomNavTextColor",
                     )
                     val indicatorColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary.copy(alpha = 0.16f) else Color.Transparent,
-                        animationSpec = tween(180),
+                        animationSpec = tween(LumioTheme.motion.durationNormal, easing = LumioTheme.motion.curveDecelerate),
                         label = "bottomNavIndicatorColor",
                     )
                     val indicatorWidth by animateDpAsState(
                         targetValue = if (selected) 52.dp else 36.dp,
-                        animationSpec = tween(180),
+                        animationSpec = LumioTheme.motion.springSnappyDp,
                         label = "bottomNavIndicatorWidth",
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.06f else 1.0f,
-                        animationSpec = tween(180),
+                        targetValue = if (selected) 1.08f else 1.0f,
+                        animationSpec = LumioTheme.motion.springSnappy,
                         label = "bottomNavIconScale",
                     )
 
@@ -128,7 +129,7 @@ fun LumioBottomNavigation(
                             .clip(RoundedCornerShape(16.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                                indication = ripple(bounded = true, radius = 28.dp),
                                 role = Role.Tab,
                                 onClick = { onNavigateToDestination(destination) },
                             ),
