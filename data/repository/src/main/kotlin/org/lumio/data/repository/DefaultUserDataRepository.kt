@@ -31,6 +31,10 @@ class DefaultUserDataRepository @Inject constructor(
         dataStore.setDecoderPriority(priority)
     }
 
+    override suspend fun setEnginePreference(preference: org.lumio.core.model.playback.EnginePreference) {
+        dataStore.setEnginePreference(preference)
+    }
+
     override suspend fun setDebugOverlayEnabled(enabled: Boolean) {
         dataStore.setDebugOverlayEnabled(enabled)
     }

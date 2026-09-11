@@ -11,6 +11,7 @@ interface UserDataRepository {
     suspend fun setDynamicColor(enabled: Boolean)
     suspend fun setPlaybackSpeed(speed: Float)
     suspend fun setDecoderPriority(priority: DecoderPriority)
+    suspend fun setEnginePreference(preference: org.lumio.core.model.playback.EnginePreference)
     suspend fun setDebugOverlayEnabled(enabled: Boolean)
     suspend fun setCrashReportingOptIn(enabled: Boolean)
     suspend fun setDoubleTapSeekSeconds(seconds: Int)

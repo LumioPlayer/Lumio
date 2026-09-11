@@ -17,6 +17,7 @@ import org.lumio.data.datastore.model.AdvancedPreferences
 import org.lumio.data.datastore.model.AppearancePreferences
 import org.lumio.data.datastore.model.AudioPreferences
 import org.lumio.data.datastore.model.DecoderPriority
+import org.lumio.data.datastore.model.EnginePreference
 import org.lumio.data.datastore.model.GesturePreferences
 import org.lumio.data.datastore.model.LibraryPreferences
 import org.lumio.data.datastore.model.PlaybackPreferences
@@ -53,6 +54,7 @@ class LumioDataStore @Inject constructor(
         val GESTURE_SEEK = booleanPreferencesKey("gesture_seek")
         val GESTURE_DOUBLE_TAP_SECONDS = intPreferencesKey("gesture_double_tap_seconds")
         val DECODER_PRIORITY = stringPreferencesKey("advanced_decoder_priority")
+        val ENGINE_PREFERENCE = stringPreferencesKey("advanced_engine_preference")
         val DEBUG_OVERLAY = booleanPreferencesKey("advanced_debug_overlay")
         val CRASH_REPORTING_OPT_IN = booleanPreferencesKey("privacy_crash_reporting")
         val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
@@ -97,6 +99,7 @@ class LumioDataStore @Inject constructor(
             ),
             advanced = AdvancedPreferences(
                 decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { DecoderPriority.valueOf(it) } ?: DecoderPriority.AUTO,
+                enginePreference = prefs[Keys.ENGINE_PREFERENCE]?.let { EnginePreference.valueOf(it) } ?: EnginePreference.AUTO,
                 debugOverlayEnabled = prefs[Keys.DEBUG_OVERLAY] ?: false,
             ),
             library = LibraryPreferences(
@@ -136,6 +139,10 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setDecoderPriority(priority: DecoderPriority) {
         context.dataStore.edit { it[Keys.DECODER_PRIORITY] = priority.name }
+    }
+
+    suspend fun setEnginePreference(preference: EnginePreference) {
+        context.dataStore.edit { it[Keys.ENGINE_PREFERENCE] = preference.name }
     }
 
     suspend fun setDebugOverlayEnabled(enabled: Boolean) {

@@ -11,6 +11,7 @@ enum class ThemeConfig {
 }
 
 typealias DecoderPriority = org.lumio.core.model.playback.DecoderPriority
+typealias EnginePreference = org.lumio.core.model.playback.EnginePreference
 
 
 @Serializable
@@ -70,6 +71,7 @@ data class PrivacyPreferences(
 @Serializable
 data class AdvancedPreferences(
     val decoderPriority: DecoderPriority = DecoderPriority.AUTO,
+    val enginePreference: EnginePreference = EnginePreference.AUTO,
     val debugOverlayEnabled: Boolean = false,
     val droppedFrameLogging: Boolean = false,
 )
