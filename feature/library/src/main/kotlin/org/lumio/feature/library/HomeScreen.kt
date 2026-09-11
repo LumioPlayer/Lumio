@@ -343,7 +343,9 @@ fun HomeScreen(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(),
                                 ) {
                                     CompactContinueCard(
                                         mediaItem = continueItem,
@@ -387,8 +389,9 @@ fun HomeScreen(
                                 onClick = onMediaClick,
                                 position = uiState.positions[item.id],
                                 format = format,
+                                modifier = Modifier.animateItem(),
                             )
-                    }
+                        }
                 }
             }
         }
