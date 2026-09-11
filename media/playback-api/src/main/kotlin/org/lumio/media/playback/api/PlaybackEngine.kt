@@ -29,6 +29,8 @@ interface PlaybackEngine {
     val audioSessionId: StateFlow<Int>
     val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority>
     val videoDimensions: StateFlow<Triple<Int, Int, Int>> // width, height, unappliedRotationDegrees
+    val activeEngineType: StateFlow<org.lumio.core.model.playback.EnginePreference>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(org.lumio.core.model.playback.EnginePreference.MEDIA3)
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)

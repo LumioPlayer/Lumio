@@ -43,6 +43,7 @@ include(":core:designsystem")
 // Media modules
 include(":media:playback-api")
 include(":media:playback-media3")
+include(":media:playback-libvlc")
 include(":media:decoder-api")
 include(":media:metadata")
 include(":media:subtitles")
