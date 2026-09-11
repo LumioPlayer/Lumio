@@ -16,7 +16,7 @@ import org.lumio.core.logging.LumioLog
 import javax.inject.Inject
 
 private const val TAG = "LumioPlaybackService"
-const val LUMIO_PLAYBACK_CHANNEL_ID = "lumio_playback_channel"
+const val LUMIO_PLAYBACK_CHANNEL_ID = "lumio_playback_channel_v2"
 const val LUMIO_PLAYBACK_NOTIFICATION_ID = 1001
 
 /**
@@ -87,16 +87,23 @@ class LumioPlaybackService : MediaSessionService() {
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            // Clean up legacy channel if present
+            try {
+                notificationManager?.deleteNotificationChannel("lumio_playback_channel")
+            } catch (_: Exception) {}
+
             val channel = NotificationChannel(
                 LUMIO_PLAYBACK_CHANNEL_ID,
                 "Lumio Playback",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
+                setSound(null, null)
+                enableVibration(false)
                 description = "Media playback controls and artwork"
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
-            val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager?.createNotificationChannel(channel)
         }
     }
