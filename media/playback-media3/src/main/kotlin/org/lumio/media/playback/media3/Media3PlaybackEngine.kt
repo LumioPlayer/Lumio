@@ -49,6 +49,7 @@ import org.lumio.core.logging.LumioLog
 import org.lumio.core.model.playback.PlaybackError
 import org.lumio.core.model.playback.TrackInfo
 import org.lumio.core.model.playback.TrackType
+import org.lumio.media.playback.api.MediaSessionHolder
 import org.lumio.media.playback.api.PlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
 import org.lumio.media.playback.api.TracksState
@@ -58,20 +59,26 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "Media3PlaybackEngine"
 private const val POSITION_TICK_MS = 250L
+private const val SEEK_STALL_WATCHDOG_TIMEOUT_MS = 2500L
+private const val SPURIOUS_ZERO_SEEK_THRESHOLD_MS = 1500L
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     @Dispatcher(AppDispatchers.Main) private val mainDispatcher: CoroutineDispatcher,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
-) : PlaybackEngine {
+) : PlaybackEngine, MediaSessionHolder {
 
     private val scope = CoroutineScope(mainDispatcher + Job())
     private var positionTickerJob: Job? = null
+    private var seekWatchdogJob: Job? = null
+    private var postSeekSamplerJob: Job? = null
     @Volatile
     private var isSeeking = false
     private var lastSeekTimestamp = 0L
     private var lastPlayPreviousTimestamp = 0L
+    private var targetSeekPositionMs: Long = C.TIME_UNSET
+    private var lastKnownValidPositionMs: Long = 0L
 
     private val trackSelector = DefaultTrackSelector(context)
 
@@ -90,7 +97,7 @@ class Media3PlaybackEngine @Inject constructor(
     private val _videoDimensions = MutableStateFlow(Triple(0, 0, 0))
     override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = _videoDimensions.asStateFlow()
 
-    val mediaSession: androidx.media3.session.MediaSession?
+    override val mediaSession: androidx.media3.session.MediaSession?
         get() {
             if (_player == null) {
                 val unused = player
@@ -127,15 +134,15 @@ class Media3PlaybackEngine @Inject constructor(
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
-            .setAllowedVideoJoiningTimeMs(5000L)
+            .setAllowedVideoJoiningTimeMs(4000L)
             .setMediaCodecSelector(createMediaCodecSelector(_decoderPriority.value))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 25_000,
+                /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 50_000,
-                /* bufferForPlaybackMs = */ 2_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 5_000,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000,
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .setBackBuffer(/* backBufferDurationMs = */ 10_000, /* retainBackBufferFromKeyframe = */ true)
@@ -173,7 +180,7 @@ class Media3PlaybackEngine @Inject constructor(
 
         LumioLog.i(
             TAG,
-            "PLAYER_CREATED: identity=${System.identityHashCode(exo)}, decoderPriority=${_decoderPriority.value}, seekParameters=EXACT"
+            "PLAYER_CREATED: identity=${System.identityHashCode(exo)}, decoderPriority=${_decoderPriority.value}, seekParameters=CLOSEST_SYNC"
         )
 
         try {
@@ -435,9 +442,14 @@ class Media3PlaybackEngine @Inject constructor(
             output: Any,
             renderTimeMs: Long,
         ) {
+            cancelSeekStallWatchdog()
+            isSeeking = false
+            targetSeekPositionMs = C.TIME_UNSET
+            val elapsedSinceSeek = if (lastSeekTimestamp > 0L) System.currentTimeMillis() - lastSeekTimestamp else -1L
             LumioLog.i(
                 TAG,
-                "RENDERER_FIRST_FRAME: output=${output.javaClass.simpleName} in ${renderTimeMs}ms at pos=${eventTime.currentPlaybackPositionMs}ms"
+                "RENDERER_FIRST_FRAME: frameTimestamp=${eventTime.currentPlaybackPositionMs}ms, " +
+                    "elapsedSinceSeek=${elapsedSinceSeek}ms, output=${output.javaClass.simpleName}"
             )
         }
 
@@ -455,9 +467,24 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            val stateName = when (playbackState) {
+                Player.STATE_IDLE -> "IDLE"
+                Player.STATE_BUFFERING -> "BUFFERING"
+                Player.STATE_READY -> "READY"
+                Player.STATE_ENDED -> "ENDED"
+                else -> "UNKNOWN($playbackState)"
+            }
+            LumioLog.i(
+                TAG,
+                "PLAYER_STATE: state=$stateName, currentPosition=${player.currentPosition}ms, " +
+                    "bufferedPosition=${player.bufferedPosition}ms, isPlaying=${player.isPlaying}"
+            )
             updatePlaybackState()
             logMediaItemState("PLAYBACK_STATE_CHANGED(state=$playbackState)")
-            if (playbackState == Player.STATE_ENDED) {
+            if (playbackState == Player.STATE_READY) {
+                cancelSeekStallWatchdog()
+                isSeeking = false
+            } else if (playbackState == Player.STATE_ENDED) {
                 if (player.repeatMode == Player.REPEAT_MODE_ONE) {
                     seekTo(Duration.ZERO)
                     play()
@@ -481,20 +508,41 @@ class Media3PlaybackEngine @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            val posMs = newPosition.positionMs.coerceAtLeast(0L)
-            _position.value = posMs.milliseconds
+            val oldPosMs = oldPosition.positionMs.coerceAtLeast(0L)
+            val newPosMs = newPosition.positionMs.coerceAtLeast(0L)
+
+            LumioLog.i(
+                TAG,
+                "SEEK_DISCONTINUITY: oldPosition=${oldPosMs}ms, newPosition=${newPosMs}ms, reason=$reason"
+            )
+
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                val target = targetSeekPositionMs
+                if (newPosMs == 0L && target > SPURIOUS_ZERO_SEEK_THRESHOLD_MS) {
+                    LumioLog.w(
+                        TAG,
+                        "SPURIOUS_ZERO_SEEK: Demuxer returned 0ms for target=${target}ms. Intercepting!"
+                    )
+                    _position.value = target.milliseconds
+                    scope.launch(mainDispatcher) {
+                        recoverFromBrokenSeek(target)
+                    }
+                    return
+                }
                 isSeeking = false
-                LumioLog.i(
-                    TAG,
-                    "SEEK_DISCONTINUITY_PROCESSED: oldPos=${oldPosition.positionMs}ms, newPos=${newPosition.positionMs}ms, " +
-                        "playbackState=${player.playbackState}, isPlaying=${player.isPlaying}"
-                )
+                targetSeekPositionMs = C.TIME_UNSET
+                startPostSeekSampler(System.currentTimeMillis())
             }
+
+            if (newPosMs > 0L) {
+                lastKnownValidPositionMs = newPosMs
+            }
+            _position.value = newPosMs.milliseconds
             updatePlaybackState()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            LumioLog.i(TAG, "PLAYER_PLAY_WHEN_READY: isPlaying=$isPlaying, playWhenReady=${player.playWhenReady}")
             updatePlaybackState()
             if (isPlaying) {
                 startPositionTicker()
@@ -516,10 +564,12 @@ class Media3PlaybackEngine @Inject constructor(
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(
                 TAG,
-                "PLAYER_ERROR [${error.errorCodeName} / code=${error.errorCode}]: ${error.message}",
+                "PLAYER_ERROR: errorCode=${error.errorCode}, errorCodeName=${error.errorCodeName}, message=${error.message}",
                 error
             )
             logThrowableChain("PLAYER_ERROR", error)
+
+            cancelSeekStallWatchdog()
 
             val isRendererErr = error is androidx.media3.exoplayer.ExoPlaybackException &&
                 error.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER
@@ -527,6 +577,13 @@ class Media3PlaybackEngine @Inject constructor(
                 val rendererException = (error as androidx.media3.exoplayer.ExoPlaybackException).rendererException
                 LumioLog.e(TAG, "RENDERER_ERROR: ${rendererException.message}", rendererException)
                 logThrowableChain("RENDERER_ERROR", rendererException)
+            }
+
+            if (isRendererErr || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+            ) {
+                handleDecoderFailure(error)
+                return
             }
 
             val domainError = mapExoPlayerError(error)
@@ -633,7 +690,12 @@ class Media3PlaybackEngine @Inject constructor(
             .setUri(effectiveUri)
             .setMediaMetadata(metadataBuilder.build())
             .build()
+        lastKnownValidPositionMs = startPosition.inWholeMilliseconds
+        targetSeekPositionMs = C.TIME_UNSET
+
+        LumioLog.i(TAG, "MEDIA_ITEM_SET: uri=$effectiveUri, startPosition=${startPosition.inWholeMilliseconds}ms")
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
+        LumioLog.i(TAG, "PLAYER_PREPARE")
         player.prepare()
         logMediaItemState("MEDIA_ITEM_LOADED")
     }
@@ -689,7 +751,12 @@ class Media3PlaybackEngine @Inject constructor(
             .setMediaMetadata(metadataBuilder.build())
             .build()
 
+        lastKnownValidPositionMs = startPosition.inWholeMilliseconds
+        targetSeekPositionMs = C.TIME_UNSET
+
+        LumioLog.i(TAG, "MEDIA_ITEM_SET: uri=$uriToUse, title=${item.title}, startPosition=${startPosition.inWholeMilliseconds}ms")
         player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+        LumioLog.i(TAG, "PLAYER_PREPARE")
         player.prepare()
         logMediaItemState("MEDIA_ITEM_LOADED")
     }
@@ -721,12 +788,19 @@ class Media3PlaybackEngine @Inject constructor(
 
         LumioLog.i(
             TAG,
-            "SEEK_REQUEST: requestedPos=${posMs}ms, beforePos=${beforePos}ms, duration=${dur}ms, " +
-                "isSeekable=$isSeekable, playbackState=$state, mediaItemIdx=${p.currentMediaItemIndex}"
+            "SEEK_REQUEST\n" +
+                "requestedPositionMs=$posMs\n" +
+                "currentPositionMs=$beforePos\n" +
+                "durationMs=$dur\n" +
+                "isCurrentMediaItemSeekable=$isSeekable\n" +
+                "playbackState=$state\n" +
+                "isPlaying=${p.isPlaying}\n" +
+                "currentMediaItemIndex=${p.currentMediaItemIndex}"
         )
 
         isSeeking = true
         lastSeekTimestamp = System.currentTimeMillis()
+        targetSeekPositionMs = posMs
         _position.value = posMs.milliseconds
 
         if (p.playbackState == Player.STATE_ENDED) {
@@ -741,9 +815,112 @@ class Media3PlaybackEngine @Inject constructor(
 
         LumioLog.i(
             TAG,
-            "SEEK_RESULT: currentPosition=${p.currentPosition}ms, playbackState=${p.playbackState}, " +
-                "isPlaying=${p.isPlaying}, playerError=${p.playerError?.errorCodeName ?: "none"}"
+            "SEEK_AFTER_CALL\n" +
+                "requestedPositionMs=$posMs\n" +
+                "currentPositionMs=${p.currentPosition}\n" +
+                "durationMs=${p.duration}\n" +
+                "playbackState=${p.playbackState}"
         )
+
+        armSeekStallWatchdog(posMs)
+    }
+
+    private fun armSeekStallWatchdog(anchorPosMs: Long) {
+        seekWatchdogJob?.cancel()
+        seekWatchdogJob = scope.launch(mainDispatcher) {
+            delay(SEEK_STALL_WATCHDOG_TIMEOUT_MS)
+            if (isSeeking && player.playbackState == Player.STATE_BUFFERING) {
+                LumioLog.w(TAG, "SEEK_STALL_WATCHDOG_FIRED: Codec frozen at ${anchorPosMs}ms. Initiating recovery.")
+                recoverFromStall(anchorPosMs)
+            }
+        }
+    }
+
+    private fun cancelSeekStallWatchdog() {
+        seekWatchdogJob?.cancel()
+        seekWatchdogJob = null
+    }
+
+    private fun startPostSeekSampler(seekStartTimeMs: Long) {
+        postSeekSamplerJob?.cancel()
+        postSeekSamplerJob = scope.launch(mainDispatcher) {
+            val endTime = seekStartTimeMs + 5500L
+            while (isActive && System.currentTimeMillis() < endTime) {
+                val elapsed = System.currentTimeMillis() - seekStartTimeMs
+                val p = _player ?: break
+                val stateStr = when (p.playbackState) {
+                    Player.STATE_IDLE -> "IDLE"
+                    Player.STATE_BUFFERING -> "BUFFERING"
+                    Player.STATE_READY -> "READY"
+                    Player.STATE_ENDED -> "ENDED"
+                    else -> "UNKNOWN(${p.playbackState})"
+                }
+                LumioLog.i(
+                    TAG,
+                    "POST_SEEK_STATE: elapsedSinceSeekMs=$elapsed, currentPositionMs=${p.currentPosition}, " +
+                        "bufferedPositionMs=${p.bufferedPosition}, playbackState=$stateStr, isPlaying=${p.isPlaying}, isLoading=${p.isLoading}"
+                )
+                delay(300L)
+            }
+        }
+    }
+
+    private fun recoverFromBrokenSeek(recoveryPosMs: Long) {
+        val p = player
+        LumioLog.i(TAG, "RECOVER_BROKEN_SEEK: Re-seeking to ${recoveryPosMs}ms using PREVIOUS_SYNC")
+        p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.PREVIOUS_SYNC)
+        p.seekTo(recoveryPosMs)
+    }
+
+    private fun recoverFromStall(anchorPosMs: Long) {
+        cancelSeekStallWatchdog()
+        isSeeking = false
+
+        if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+            LumioLog.w(TAG, "RECOVER_STALL: Hardware decoder locked up. Falling back to FORCE_SOFTWARE.")
+            _decoderPriority.value = org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+            reinitializePlayerAtPosition(anchorPosMs)
+        } else {
+            recoverFromBrokenSeek(anchorPosMs)
+        }
+    }
+
+    private fun handleDecoderFailure(cause: Throwable) {
+        val recoveryPos = if (targetSeekPositionMs != C.TIME_UNSET) targetSeekPositionMs else lastKnownValidPositionMs
+        LumioLog.e(TAG, "DECODER_FAILURE: Cause=${cause.message}. Auto-recovering at ${recoveryPos}ms with Software Decoder.")
+
+        if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+            _decoderPriority.value = org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+            reinitializePlayerAtPosition(recoveryPos)
+        }
+    }
+
+    private fun reinitializePlayerAtPosition(targetPosMs: Long) {
+        scope.launch(mainDispatcher) {
+            val oldPlayer = _player
+            val wasPlaying = oldPlayer?.isPlaying ?: true
+            val currentItem = _currentMedia.value
+            val currentQueue = _queue.value
+            val output = currentVideoOutput
+
+            stopPositionTicker()
+            cancelSeekStallWatchdog()
+            postSeekSamplerJob?.cancel()
+            postSeekSamplerJob = null
+
+            oldPlayer?.removeListener(playerListener)
+            oldPlayer?.clearVideoSurface()
+            oldPlayer?.release()
+            _player = null
+
+            val newPlayer = player
+            output?.let { attachVideoOutput(it) }
+
+            if (currentItem != null) {
+                load(currentItem, currentQueue, targetPosMs.coerceAtLeast(0L).milliseconds)
+                if (wasPlaying) play()
+            }
+        }
     }
 
     override fun playNext() {
@@ -817,6 +994,9 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun stop() {
+        cancelSeekStallWatchdog()
+        postSeekSamplerJob?.cancel()
+        postSeekSamplerJob = null
         player.stop()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
@@ -902,39 +1082,16 @@ class Media3PlaybackEngine @Inject constructor(
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
         if (_decoderPriority.value == priority && _player != null) return
         _decoderPriority.value = priority
-        scope.launch(mainDispatcher) {
-            val oldPlayer = _player
-            if (oldPlayer != null) {
-                val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
-                val wasPlaying = oldPlayer.isPlaying
-                val currentItem = _currentMedia.value
-                val currentQueue = _queue.value
-                val audioTrackId = _tracks.value.selectedAudioTrackId
-                val subTrackId = _tracks.value.selectedSubtitleTrackId
-                val output = currentVideoOutput
-
-                stopPositionTicker()
-                oldPlayer.removeListener(playerListener)
-                oldPlayer.clearVideoSurface()
-                oldPlayer.release()
-                _player = null
-
-                val newPlayer = player
-                output?.let { attachVideoOutput(it) }
-
-                if (currentItem != null) {
-                    load(currentItem, currentQueue, currentPos)
-                    if (audioTrackId != null) selectAudioTrack(audioTrackId)
-                    if (subTrackId != null) selectSubtitleTrack(subTrackId)
-                    if (wasPlaying) play()
-                }
-            }
-        }
+        val currentPos = _player?.currentPosition?.coerceAtLeast(0L) ?: lastKnownValidPositionMs
+        reinitializePlayerAtPosition(currentPos)
     }
 
     override fun release() {
         LumioLog.i(TAG, "PLAYER_RELEASED")
         stopPositionTicker()
+        cancelSeekStallWatchdog()
+        postSeekSamplerJob?.cancel()
+        postSeekSamplerJob = null
         synchronized(this) {
             _mediaSession?.run {
                 release()
@@ -1056,7 +1213,11 @@ class Media3PlaybackEngine @Inject constructor(
                 val seekTimedOut = now - lastSeekTimestamp > 5000L
                 if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
                     isSeeking = false
-                    _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
+                    val curPos = player.currentPosition.coerceAtLeast(0L)
+                    if (curPos > 0L) {
+                        lastKnownValidPositionMs = curPos
+                    }
+                    _position.value = curPos.milliseconds
                 }
                 _bufferedPosition.value = player.bufferedPosition.coerceAtLeast(0L).milliseconds
                 delay(POSITION_TICK_MS)

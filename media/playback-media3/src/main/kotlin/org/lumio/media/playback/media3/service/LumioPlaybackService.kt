@@ -56,9 +56,11 @@ class LumioPlaybackService : MediaSessionService() {
 
     private fun registerActiveSession() {
         try {
-            (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession?.let { session ->
-                if (!isSessionAdded(session)) {
-                    addSession(session)
+            val session = ((playbackEngine as? org.lumio.media.playback.api.MediaSessionHolder)?.mediaSession
+                ?: (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession) as? MediaSession
+            session?.let {
+                if (!isSessionAdded(it)) {
+                    addSession(it)
                 }
             }
         } catch (e: Exception) {
@@ -67,7 +69,8 @@ class LumioPlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        val session = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession
+        val session = ((playbackEngine as? org.lumio.media.playback.api.MediaSessionHolder)?.mediaSession
+            ?: (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.mediaSession) as? MediaSession
         if (session != null && !isSessionAdded(session)) {
             try {
                 addSession(session)
