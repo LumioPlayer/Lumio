@@ -35,6 +35,9 @@ import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.card.FolderCard
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.state.EmptyState
+import org.lumio.core.designsystem.component.state.FoldersSkeleton
+import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
+import org.lumio.core.designsystem.component.state.SearchSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,7 +52,9 @@ import org.lumio.core.designsystem.component.card.FolderDetailedListItem
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.data.repository.UserDataRepository
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -57,6 +62,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -68,16 +74,22 @@ class LibraryViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
 ) : ViewModel() {
-    val items: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
-    val folders: StateFlow<List<Folder>> = mediaRepository.getFolders().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
+    private val _isLoading = MutableStateFlow(true)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    val items: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
+        .onEach { _isLoading.value = false }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+    val folders: StateFlow<List<Folder>> = mediaRepository.getFolders()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.viewMode }
         .stateIn(
@@ -104,11 +116,13 @@ fun LibraryRoute(
     val items by viewModel.items.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
 
     LibraryScreen(
         items = items,
         folders = folders,
         viewMode = viewMode,
+        isLoading = isLoading,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
@@ -133,6 +147,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     initialCategory: String = "All",
     viewMode: String = "GRID",
+    isLoading: Boolean = false,
     onViewModeChange: (String) -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(initialCategory) }
@@ -271,7 +286,9 @@ fun LibraryScreen(
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
         if (selectedCategory == "Files") {
-            if (folders.isEmpty()) {
+            if (isLoading && folders.isEmpty()) {
+                FoldersSkeleton(viewMode = viewMode)
+            } else if (folders.isEmpty()) {
                 EmptyState(title = "No files found", description = "No media files were discovered on device.")
             } else {
                 when (viewMode) {
@@ -312,7 +329,23 @@ fun LibraryScreen(
                 }
             }
         } else {
-            if (filteredItems.isEmpty()) {
+            if (isLoading && filteredItems.isEmpty()) {
+                when (viewMode) {
+                    "LIST", "DETAILED" -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 80.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(8) {
+                                MediaListItemSkeleton()
+                            }
+                        }
+                    }
+                    else -> {
+                        SearchSkeleton()
+                    }
+                }
+            } else if (filteredItems.isEmpty()) {
                 val emptyTitle = when (selectedCategory) {
                     "Audio" -> "No audio files found"
                     "Videos" -> "No videos found"

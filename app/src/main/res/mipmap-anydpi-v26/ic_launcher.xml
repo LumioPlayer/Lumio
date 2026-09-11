@@ -6,12 +6,36 @@
     <path
         android:fillColor="#111317"
         android:pathData="M0,0h108v108h-108z" />
-    <!-- Lumio Fox Head & Body -->
+    <!-- Left Horn -->
     <path
-        android:fillColor="#FF7A22"
-        android:pathData="M51.44,27.12 L45.04,36.08 C32.24,45.04 28.4,59.12 39.92,74.48 C46.32,82.16 50.16,82.16 52.72,77.04 C39.92,65.52 42.48,50.16 59.12,46.32 L78.32,52.72 C82.16,54 82.16,56.56 77.04,57.84 C68.08,60.4 60.4,55.28 55.28,48.88 L51.44,27.12 Z" />
-    <!-- Lumio Play Triangle -->
+        android:fillColor="#425C73"
+        android:pathData="M32,42 L23,23 C26,19 36,21 40,38 Z" />
+    <!-- Right Horn -->
     <path
-        android:fillColor="#FF7A22"
-        android:pathData="M48.88,56.56 L48.88,74.48 L68.08,65.52 Z" />
+        android:fillColor="#425C73"
+        android:pathData="M76,42 L85,23 C82,19 72,21 68,38 Z" />
+    <!-- Monster Head / Cassette Body -->
+    <path
+        android:fillColor="#8FA8BF"
+        android:pathData="M34,36 H74 C81.7,36 88,42.3 88,50 V66 C88,73.7 81.7,80 74,80 H34 C26.3,80 20,73.7 20,66 V50 C20,42.3 26.3,36 34,36 Z" />
+    <!-- Left Eye -->
+    <path
+        android:fillColor="#0E1217"
+        android:pathData="M43,56 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+    <!-- Right Eye -->
+    <path
+        android:fillColor="#0E1217"
+        android:pathData="M65,56 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+    <!-- Left Pupil Catchlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44.5,54.5 m-2.8,0 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0" />
+    <!-- Right Pupil Catchlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66.5,54.5 m-2.8,0 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0" />
+    <!-- Play Triangle Mark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M51,67 L60,72 L51,77 Z" />
 </vector>

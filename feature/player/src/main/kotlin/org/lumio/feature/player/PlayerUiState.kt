@@ -26,6 +26,7 @@ enum class ActiveSheet {
     QUEUE,
     LYRICS,
     EQUALIZER,
+    DECODER,
 }
 
 data class PlayerUiState(
@@ -59,6 +60,13 @@ data class PlayerUiState(
     val systemVolume: Float = 0.5f,
     val isMuted: Boolean = false,
     val equalizerState: org.lumio.core.platform.audio.EqualizerState = org.lumio.core.platform.audio.EqualizerState(),
+    val decoderPriority: org.lumio.core.model.playback.DecoderPriority = org.lumio.core.model.playback.DecoderPriority.AUTO,
+    val videoWidth: Int? = null,
+    val videoHeight: Int? = null,
+    val videoRotation: Int? = null,
+    val lyrics: org.lumio.feature.player.model.Lyrics? = null,
+    val isLoadingLyrics: Boolean = false,
+    val isLyricsOffline: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true

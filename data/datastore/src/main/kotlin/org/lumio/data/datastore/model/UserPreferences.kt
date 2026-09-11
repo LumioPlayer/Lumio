@@ -10,12 +10,8 @@ enum class ThemeConfig {
     BLACK,
 }
 
-@Serializable
-enum class DecoderPriority {
-    AUTO,
-    FORCE_HARDWARE,
-    FORCE_SOFTWARE,
-}
+typealias DecoderPriority = org.lumio.core.model.playback.DecoderPriority
+
 
 @Serializable
 data class PlaybackPreferences(

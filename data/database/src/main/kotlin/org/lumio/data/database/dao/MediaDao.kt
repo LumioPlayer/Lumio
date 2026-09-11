@@ -60,6 +60,16 @@ interface MediaDao {
     @Query(
         """
         SELECT m.* FROM media_items m
+        INNER JOIN playback_positions p ON m.id = p.mediaItemId
+        ORDER BY p.updatedAt DESC
+        LIMIT :limit
+        """,
+    )
+    fun getWatchHistory(limit: Int = 100): Flow<List<MediaItemEntity>>
+
+    @Query(
+        """
+        SELECT m.* FROM media_items m
         INNER JOIN favorites f ON m.id = f.mediaItemId
         ORDER BY f.addedAt DESC
         """,
