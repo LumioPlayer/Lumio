@@ -3,9 +3,12 @@ package org.lumio.feature.player.component
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,7 +92,7 @@ fun AudioTrackSheet(
     onTrackSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(onDismissRequest = onDismiss) { animateDismiss ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -112,7 +115,7 @@ fun AudioTrackSheet(
                             .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onTrackSelect(track.id)
-                                onDismiss()
+                                animateDismiss()
                             }
                             .padding(vertical = LumioTheme.spacing.space8),
                         verticalAlignment = Alignment.CenterVertically,
@@ -155,7 +158,7 @@ fun SubtitleTrackSheet(
     onTrackSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(onDismissRequest = onDismiss) { animateDismiss ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -176,7 +179,7 @@ fun SubtitleTrackSheet(
                     .defaultMinSize(minHeight = 48.dp)
                     .clickable {
                         onTrackSelect(null)
-                        onDismiss()
+                        animateDismiss()
                     }
                     .padding(vertical = LumioTheme.spacing.space8),
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,7 +208,7 @@ fun SubtitleTrackSheet(
                             .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onTrackSelect(track.id)
-                                onDismiss()
+                                animateDismiss()
                             }
                             .padding(vertical = LumioTheme.spacing.space8),
                         verticalAlignment = Alignment.CenterVertically,
@@ -239,7 +242,7 @@ fun SpeedSheet(
 ) {
     val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(onDismissRequest = onDismiss) { animateDismiss ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -262,7 +265,7 @@ fun SpeedSheet(
                             .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onSpeedSelect(speed)
-                                onDismiss()
+                                animateDismiss()
                             }
                             .padding(vertical = LumioTheme.spacing.space8),
                         verticalAlignment = Alignment.CenterVertically,
@@ -294,7 +297,7 @@ fun AspectRatioSheet(
     onModeSelect: (VideoResizeMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(onDismissRequest = onDismiss) { animateDismiss ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -317,7 +320,7 @@ fun AspectRatioSheet(
                             .defaultMinSize(minHeight = 48.dp)
                             .clickable {
                                 onModeSelect(mode)
-                                onDismiss()
+                                animateDismiss()
                             }
                             .padding(vertical = LumioTheme.spacing.space8),
                         verticalAlignment = Alignment.CenterVertically,
@@ -352,7 +355,7 @@ fun SleepTimerBottomSheet(
     var customMinutes by remember { mutableFloatStateOf(20f) }
     var showCustomPicker by remember { mutableStateOf(false) }
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(onDismissRequest = onDismiss) { animateDismiss ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -387,7 +390,7 @@ fun SleepTimerBottomSheet(
                         .fillMaxWidth()
                         .clickable {
                             onSetTimer(null)
-                            onDismiss()
+                            animateDismiss()
                         }
                         .padding(vertical = LumioTheme.spacing.space8),
                     verticalAlignment = Alignment.CenterVertically,
@@ -410,7 +413,7 @@ fun SleepTimerBottomSheet(
                         .fillMaxWidth()
                         .clickable {
                             onSetTimer(minutes)
-                            onDismiss()
+                            animateDismiss()
                         }
                         .padding(vertical = LumioTheme.spacing.space8),
                     verticalAlignment = Alignment.CenterVertically,
@@ -439,7 +442,7 @@ fun SleepTimerBottomSheet(
                     .fillMaxWidth()
                     .clickable {
                         onSetTimer(-1)
-                        onDismiss()
+                        animateDismiss()
                     }
                     .padding(vertical = LumioTheme.spacing.space8),
                 verticalAlignment = Alignment.CenterVertically,
@@ -505,7 +508,7 @@ fun SleepTimerBottomSheet(
                         Button(
                             onClick = {
                                 onSetTimer(customMinutes.toInt())
-                                onDismiss()
+                                animateDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = LumioTheme.colors.primary,
@@ -710,20 +713,20 @@ private fun MonoInfoRow(label: String, value: String) {
 fun MiniPlayingEqualizer(modifier: Modifier = Modifier) {
     val infiniteTransition = rememberInfiniteTransition(label = "miniEq")
     val b1 by infiniteTransition.animateFloat(
-        initialValue = 4f,
-        targetValue = 14f,
+        initialValue = 0.25f,
+        targetValue = 0.95f,
         animationSpec = infiniteRepeatable(tween(380, easing = LinearEasing), RepeatMode.Reverse),
         label = "b1",
     )
     val b2 by infiniteTransition.animateFloat(
-        initialValue = 14f,
-        targetValue = 5f,
+        initialValue = 0.95f,
+        targetValue = 0.35f,
         animationSpec = infiniteRepeatable(tween(460, easing = LinearEasing), RepeatMode.Reverse),
         label = "b2",
     )
     val b3 by infiniteTransition.animateFloat(
-        initialValue = 6f,
-        targetValue = 15f,
+        initialValue = 0.40f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(320, easing = LinearEasing), RepeatMode.Reverse),
         label = "b3",
     )
@@ -732,9 +735,39 @@ fun MiniPlayingEqualizer(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Box(modifier = Modifier.width(3.dp).height(b1.dp).clip(RoundedCornerShape(1.dp)).background(LumioTheme.colors.primary))
-        Box(modifier = Modifier.width(3.dp).height(b2.dp).clip(RoundedCornerShape(1.dp)).background(LumioTheme.colors.primary))
-        Box(modifier = Modifier.width(3.dp).height(b3.dp).clip(RoundedCornerShape(1.dp)).background(LumioTheme.colors.primary))
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .graphicsLayer {
+                    scaleY = b1
+                    transformOrigin = TransformOrigin(0.5f, 1.0f)
+                }
+                .clip(RoundedCornerShape(1.dp))
+                .background(LumioTheme.colors.primary),
+        )
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .graphicsLayer {
+                    scaleY = b2
+                    transformOrigin = TransformOrigin(0.5f, 1.0f)
+                }
+                .clip(RoundedCornerShape(1.dp))
+                .background(LumioTheme.colors.primary),
+        )
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .graphicsLayer {
+                    scaleY = b3
+                    transformOrigin = TransformOrigin(0.5f, 1.0f)
+                }
+                .clip(RoundedCornerShape(1.dp))
+                .background(LumioTheme.colors.primary),
+        )
     }
 }
 
@@ -1223,25 +1256,26 @@ fun LyricsSheet(
                                 targetValue = if (isActive) LumioTheme.colors.primary else if (isPast) LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f) else LumioTheme.colors.onSurface.copy(alpha = 0.8f),
                                 label = "lyricTextColor",
                             )
+                            val scale by animateFloatAsState(
+                                targetValue = if (isActive) 1.08f else 1.0f,
+                                label = "lyricScale",
+                            )
 
                             Text(
                                 text = line.text.ifBlank { "♪" },
-                                style = if (isActive) {
-                                    LumioTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp,
-                                        lineHeight = 26.sp,
-                                    )
-                                } else {
-                                    LumioTheme.typography.bodyLarge.copy(
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 16.sp,
-                                        lineHeight = 22.sp,
-                                    )
-                                },
+                                style = LumioTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 18.sp,
+                                    lineHeight = 24.sp,
+                                ),
                                 color = textColor,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                    }
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
                                         onSeekTo(line.timestampMs.milliseconds)
@@ -1380,7 +1414,7 @@ fun DecoderSheet(
         ),
     )
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(onDismissRequest = onDismiss) { animateDismiss ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1405,7 +1439,7 @@ fun DecoderSheet(
                             .background(if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.12f) else Color.Transparent)
                             .clickable {
                                 onPrioritySelect(priority)
-                                onDismiss()
+                                animateDismiss()
                             }
                             .padding(horizontal = 12.dp, vertical = LumioTheme.spacing.space8),
                         verticalAlignment = Alignment.CenterVertically,
