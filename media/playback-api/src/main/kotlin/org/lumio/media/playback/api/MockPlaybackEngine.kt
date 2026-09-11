@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.lumio.core.model.playback.PlaybackError
+import org.lumio.core.model.playback.TrackInfo
+import org.lumio.core.model.playback.TrackType
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -165,6 +167,19 @@ class MockPlaybackEngine : PlaybackEngine {
 
     override fun selectSubtitleTrack(trackId: String?) {
         mutableTracks.value = mutableTracks.value.copy(selectedSubtitleTrackId = trackId)
+    }
+
+    override fun addExternalSubtitle(uriString: String, label: String) {
+        val newTrack = TrackInfo(
+            id = "ext_${System.currentTimeMillis()}",
+            type = TrackType.SUBTITLE,
+            language = "External",
+            label = label,
+        )
+        mutableTracks.value = mutableTracks.value.copy(
+            subtitleTracks = mutableTracks.value.subtitleTracks + newTrack,
+            selectedSubtitleTrackId = newTrack.id,
+        )
     }
 
     override fun setSubtitleDelay(delayMs: Long) {

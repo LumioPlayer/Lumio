@@ -48,6 +48,7 @@ interface PlaybackEngine {
     fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority)
     fun selectAudioTrack(trackId: String)
     fun selectSubtitleTrack(trackId: String?)
+    fun addExternalSubtitle(uriString: String, label: String = "External Subtitle") {}
     fun setSubtitleDelay(delayMs: Long)
     fun setAudioDelay(delayMs: Long)
 
