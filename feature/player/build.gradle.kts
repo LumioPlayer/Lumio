@@ -25,6 +25,7 @@ dependencies {
 
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
+    implementation(libs.videolan.libvlc)
     implementation(libs.coil.compose)
 
     testImplementation(libs.junit)

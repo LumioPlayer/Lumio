@@ -61,6 +61,7 @@ data class PlayerUiState(
     val isMuted: Boolean = false,
     val equalizerState: org.lumio.core.platform.audio.EqualizerState = org.lumio.core.platform.audio.EqualizerState(),
     val decoderPriority: org.lumio.core.model.playback.DecoderPriority = org.lumio.core.model.playback.DecoderPriority.AUTO,
+    val enginePreference: org.lumio.core.model.playback.EnginePreference = org.lumio.core.model.playback.EnginePreference.MEDIA3,
     val videoWidth: Int? = null,
     val videoHeight: Int? = null,
     val videoRotation: Int? = null,

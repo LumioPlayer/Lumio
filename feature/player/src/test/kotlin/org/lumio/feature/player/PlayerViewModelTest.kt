@@ -76,6 +76,7 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setDynamicColor(enabled: Boolean) {}
     override suspend fun setPlaybackSpeed(speed: Float) {}
     override suspend fun setDecoderPriority(priority: org.lumio.data.datastore.model.DecoderPriority) {}
+    override suspend fun setEnginePreference(preference: org.lumio.core.model.playback.EnginePreference) {}
     override suspend fun setDebugOverlayEnabled(enabled: Boolean) {}
     override suspend fun setCrashReportingOptIn(enabled: Boolean) {}
     override suspend fun setDoubleTapSeekSeconds(seconds: Int) {}
@@ -301,6 +302,7 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(mockEngine.currentMedia.value?.id).isEqualTo("anime-2")
     }
+
 
     @Test
     fun loadMedia_audioTrack_alwaysStartsAtZeroEvenWithSavedPosition() = runTest(testDispatcher) {

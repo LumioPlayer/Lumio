@@ -1,4 +1,3 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package org.lumio.feature.player
@@ -61,6 +60,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import org.lumio.core.model.playback.EnginePreference
+import org.videolan.libvlc.util.VLCVideoLayout
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.animation.scaleIn
@@ -425,36 +426,57 @@ fun PlayerScreen(
                     else -> Modifier.fillMaxSize()
                 }
 
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                            onAttachVideoOutput(this)
-                        }
-                    },
-                    update = { playerView ->
-                        if (playerView.player == null) {
-                            onAttachVideoOutput(playerView)
-                        }
-                        playerView.resizeMode = when (uiState.resizeMode) {
-                            VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                            VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            VideoResizeMode.RATIO_16_9,
-                            VideoResizeMode.RATIO_4_3,
-                            VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        }
-                    },
-                    onRelease = { playerView ->
-                        playerView.player = null
-                        onDetachVideoOutput()
-                    },
-                    modifier = videoModifier,
-                )
+                if (uiState.enginePreference == EnginePreference.LIBVLC) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VLCVideoLayout(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                                onAttachVideoOutput(this)
+                            }
+                        },
+                        update = { vlcLayout ->
+                            onAttachVideoOutput(vlcLayout)
+                        },
+                        onRelease = {
+                            onDetachVideoOutput()
+                        },
+                        modifier = videoModifier,
+                    )
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                                onAttachVideoOutput(this)
+                            }
+                        },
+                        update = { playerView ->
+                            if (playerView.player == null) {
+                                onAttachVideoOutput(playerView)
+                            }
+                            playerView.resizeMode = when (uiState.resizeMode) {
+                                VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                VideoResizeMode.RATIO_16_9,
+                                VideoResizeMode.RATIO_4_3,
+                                VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                        },
+                        onRelease = { playerView ->
+                            playerView.player = null
+                            onDetachVideoOutput()
+                        },
+                        modifier = videoModifier,
+                    )
+                }
             }
         }
 

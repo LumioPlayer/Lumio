@@ -133,6 +133,7 @@ class PlayerViewModel @Inject constructor(
                         brightnessGestureEnabled = prefs.gestures.brightnessGestureEnabled,
                         seekGestureEnabled = prefs.gestures.seekGestureEnabled,
                         debugOverlayEnabled = prefs.advanced.debugOverlayEnabled,
+                        enginePreference = prefs.advanced.enginePreference,
                     )
                 }
             }
@@ -234,6 +235,12 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackEngine.videoDimensions.collect { (w, h, rot) ->
                 _uiState.update { it.copy(videoWidth = w, videoHeight = h, videoRotation = rot) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.activeEngineType.collect { engineType ->
+                _uiState.update { it.copy(enginePreference = engineType) }
             }
         }
 

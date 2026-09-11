@@ -1,5 +1,7 @@
 package org.lumio.feature.player.component
 
+import android.app.PictureInPictureParams
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -268,27 +270,27 @@ fun PlaybackControls(
                         }
 
                         // Fast Rewind
-                        IconButton(
-                            onClick = {
-                                onSeekBy((-seekSec).seconds)
-                                buttonFeedback = "-${seekSec}s"
-                                coroutineScope.launch {
-                                    kotlinx.coroutines.delay(700L)
-                                    buttonFeedback = null
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.5f)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FastRewind,
-                                contentDescription = "Rewind ${seekSec}s",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
+//                        IconButton(
+//                            onClick = {
+//                                onSeekBy((-seekSec).seconds)
+//                                buttonFeedback = "-${seekSec}s"
+//                                coroutineScope.launch {
+//                                    kotlinx.coroutines.delay(700L)
+//                                    buttonFeedback = null
+//                                }
+//                            },
+//                            modifier = Modifier
+//                                .size(48.dp)
+//                                .clip(CircleShape)
+//                                .background(Color.Black.copy(alpha = 0.5f)),
+//                        ) {
+//                            Icon(
+//                                imageVector = Icons.Default.FastRewind,
+//                                contentDescription = "Rewind ${seekSec}s",
+//                                tint = Color.White,
+//                                modifier = Modifier.size(28.dp),
+//                            )
+//                        }
 
                         // Play/Pause Hero Button
                         Box(
@@ -319,27 +321,27 @@ fun PlaybackControls(
                         }
 
                         // Fast Forward
-                        IconButton(
-                            onClick = {
-                                onSeekBy(seekSec.seconds)
-                                buttonFeedback = "+${seekSec}s"
-                                coroutineScope.launch {
-                                    kotlinx.coroutines.delay(700L)
-                                    buttonFeedback = null
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.5f)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FastForward,
-                                contentDescription = "Forward ${seekSec}s",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
+//                        IconButton(
+//                            onClick = {
+//                                onSeekBy(seekSec.seconds)
+//                                buttonFeedback = "+${seekSec}s"
+//                                coroutineScope.launch {
+//                                    kotlinx.coroutines.delay(700L)
+//                                    buttonFeedback = null
+//                                }
+//                            },
+//                            modifier = Modifier
+//                                .size(48.dp)
+//                                .clip(CircleShape)
+//                                .background(Color.Black.copy(alpha = 0.5f)),
+//                        ) {
+//                            Icon(
+//                                imageVector = Icons.Default.FastForward,
+//                                contentDescription = "Forward ${seekSec}s",
+//                                tint = Color.White,
+//                                modifier = Modifier.size(28.dp),
+//                            )
+//                        }
 
                         // Next Video
                         IconButton(
@@ -529,7 +531,7 @@ fun PlaybackControls(
                         if (supportsPip) {
                             IconButton(onClick = {
                                 try {
-                                    activity?.enterPictureInPictureMode()
+                                    activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
                                 } catch (e: Exception) {}
                             }) {
                                 Icon(
