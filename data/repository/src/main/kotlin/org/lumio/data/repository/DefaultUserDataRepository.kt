@@ -63,6 +63,10 @@ class DefaultUserDataRepository @Inject constructor(
         dataStore.setSubtitleFontSize(sizeSp)
     }
 
+    override suspend fun setSubtitlePreferences(subtitles: org.lumio.data.datastore.model.SubtitlePreferences) {
+        dataStore.setSubtitlePreferences(subtitles)
+    }
+
     override suspend fun setSubtitleEncoding(encoding: String) {
         dataStore.setSubtitleEncoding(encoding)
     }

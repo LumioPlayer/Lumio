@@ -19,6 +19,7 @@ interface UserDataRepository {
     suspend fun setVolumeGestureEnabled(enabled: Boolean)
     suspend fun setSeekGestureEnabled(enabled: Boolean)
     suspend fun setSubtitleFontSize(sizeSp: Int)
+    suspend fun setSubtitlePreferences(subtitles: org.lumio.data.datastore.model.SubtitlePreferences)
     suspend fun setSubtitleEncoding(encoding: String)
     suspend fun setVolumeBoostLimit(limit: Int)
     suspend fun setDefaultAspectRatio(aspectRatio: String)
