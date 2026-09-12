@@ -24,7 +24,20 @@ data class TrackInfo(
     val bitrate: Long? = null,
     val isForced: Boolean = false,
     val isDefault: Boolean = false,
+    val isExternal: Boolean = false,
 ) {
+    val formatLabel: String?
+        get() = when {
+            codec?.contains("subrip", ignoreCase = true) == true || codec?.contains("srt", ignoreCase = true) == true -> "SRT"
+            codec?.contains("vtt", ignoreCase = true) == true -> "VTT"
+            codec?.contains("ssa", ignoreCase = true) == true || codec?.contains("ass", ignoreCase = true) == true -> "ASS"
+            codec?.contains("pgs", ignoreCase = true) == true -> "PGS"
+            codec?.contains("dvb", ignoreCase = true) == true -> "DVB"
+            codec?.contains("ttml", ignoreCase = true) == true -> "TTML"
+            codec?.contains("tx3g", ignoreCase = true) == true -> "TX3G"
+            else -> null
+        }
+
     val displayTitle: String
         get() = when {
             !label.isNullOrBlank() -> label
