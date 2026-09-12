@@ -48,12 +48,16 @@ class PlayerViewModel @Inject constructor(
     private val lrcParser: LrcParser = LrcParser(),
     private val offlineLyricsStore: OfflineLyricsStore? = null,
     private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
+    private val subtitleParser: org.lumio.media.subtitles.SubtitleParser = org.lumio.media.subtitles.SubtitleParser(),
     private val savedStateHandle: SavedStateHandle,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    private var _externalSubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
+    private var _externalSubtitleTracks: List<org.lumio.core.model.playback.TrackInfo> = emptyList()
 
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
@@ -77,7 +81,22 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.tracks.collect { tracks ->
-                _uiState.update { it.copy(tracksState = tracks) }
+                _uiState.update { current ->
+                    val combinedSubtitles = tracks.subtitleTracks + _externalSubtitleTracks.filter { ext ->
+                        tracks.subtitleTracks.none { it.id == ext.id }
+                    }
+                    val selectedSubId = if (current.isExternalSubtitleActive) {
+                        current.tracksState.selectedSubtitleTrackId
+                    } else {
+                        tracks.selectedSubtitleTrackId
+                    }
+                    current.copy(
+                        tracksState = tracks.copy(
+                            subtitleTracks = combinedSubtitles,
+                            selectedSubtitleTrackId = selectedSubId,
+                        ),
+                    )
+                }
             }
         }
 
@@ -97,6 +116,7 @@ class PlayerViewModel @Inject constructor(
                         currentLyricIndex = activeIdx,
                     )
                 }
+                updateActiveSubtitleCue(pos)
             }
         }
 
@@ -120,8 +140,21 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             userDataRepository.userPreferences.collect { prefs ->
+                val subPrefs = prefs.subtitles
+                val styleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(
+                    fontSizeSp = subPrefs.fontSizeSp,
+                    scale = subPrefs.scale,
+                    color = org.lumio.feature.player.model.SubtitleColor.fromHex(subPrefs.fontColorHex),
+                    opacity = subPrefs.opacity,
+                    background = org.lumio.feature.player.model.SubtitleBackground.fromLabel(subPrefs.backgroundType),
+                    edgeType = org.lumio.feature.player.model.SubtitleEdgeType.fromLabel(subPrefs.edgeType),
+                    horizontalAlignment = org.lumio.feature.player.model.SubtitleHorizontalAlignment.fromLabel(subPrefs.horizontalAlignment),
+                    verticalPlacement = org.lumio.feature.player.model.SubtitleVerticalPlacement.fromLabel(subPrefs.verticalPlacement),
+                    verticalOffsetPercent = subPrefs.verticalOffsetPercent,
+                )
                 _uiState.update { current ->
                     current.copy(
+                        subtitleStyle = styleConfig,
                         doubleTapSeekSeconds = prefs.gestures.doubleTapSeekSeconds,
                         volumeGestureEnabled = prefs.gestures.volumeGestureEnabled,
                         brightnessGestureEnabled = prefs.gestures.brightnessGestureEnabled,
@@ -245,6 +278,19 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
                 return@launch
+            }
+
+            _externalSubtitleCues = emptyList()
+            _externalSubtitleTracks = emptyList()
+            _uiState.update {
+                it.copy(
+                    isExternalSubtitleActive = false,
+                    activeExternalSubtitleUri = null,
+                    activeExternalSubtitleName = null,
+                    activeSubtitleCueText = null,
+                    subtitleDelayMs = 0L,
+                    subtitleSpeed = 1.0f,
+                )
             }
 
             val prefs = userDataRepository.userPreferences.first()
@@ -454,6 +500,7 @@ class PlayerViewModel @Inject constructor(
     fun seekTo(position: Duration) {
         _uiState.update { it.copy(currentPosition = position) }
         playbackEngine.seekTo(position)
+        updateActiveSubtitleCue(position)
         scheduleControlsHide()
     }
 
@@ -478,7 +525,229 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun selectSubtitleTrack(trackId: String?) {
-        playbackEngine.selectSubtitleTrack(trackId)
+        if (trackId == null || trackId == "off") {
+            playbackEngine.selectSubtitleTrack(null)
+            _uiState.update {
+                it.copy(
+                    isExternalSubtitleActive = false,
+                    activeSubtitleCueText = null,
+                    tracksState = it.tracksState.copy(selectedSubtitleTrackId = null),
+                )
+            }
+            return
+        }
+
+        val isExt = _externalSubtitleTracks.any { it.id == trackId }
+        if (isExt) {
+            playbackEngine.selectSubtitleTrack(null)
+            _uiState.update {
+                it.copy(
+                    isExternalSubtitleActive = true,
+                    tracksState = it.tracksState.copy(selectedSubtitleTrackId = trackId),
+                )
+            }
+            updateActiveSubtitleCue(_uiState.value.currentPosition)
+        } else {
+            playbackEngine.selectSubtitleTrack(trackId)
+            _uiState.update {
+                it.copy(
+                    isExternalSubtitleActive = false,
+                    activeSubtitleCueText = null,
+                    tracksState = it.tracksState.copy(selectedSubtitleTrackId = trackId),
+                )
+            }
+        }
+    }
+
+    fun loadExternalSubtitle(context: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (_: Exception) {}
+
+                var displayName: String? = null
+                if (uri.scheme == "content") {
+                    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (nameIndex != -1) displayName = cursor.getString(nameIndex)
+                        }
+                    }
+                }
+                if (displayName == null) {
+                    displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "External Subtitle"
+                }
+
+                val ext = displayName?.substringAfterLast('.', "")?.lowercase() ?: ""
+                if (ext !in setOf("srt", "vtt", "ass", "ssa")) {
+                    _uiState.update {
+                        it.copy(subtitleNotificationMessage = "Unsupported format (.$ext). Please select .srt, .vtt, or .ass file.")
+                    }
+                    return@launch
+                }
+
+                val stream = context.contentResolver.openInputStream(uri) ?: return@launch
+                val cues = subtitleParser.parse(stream, ext)
+                if (cues.isEmpty()) {
+                    _uiState.update {
+                        it.copy(subtitleNotificationMessage = "No subtitle cues found in file.")
+                    }
+                    return@launch
+                }
+
+                val trackId = "ext_${uri.toString().hashCode()}"
+                val trackInfo = org.lumio.core.model.playback.TrackInfo(
+                    id = trackId,
+                    type = org.lumio.core.model.playback.TrackType.SUBTITLE,
+                    label = displayName ?: "External Subtitle",
+                    codec = ext.uppercase(),
+                    isExternal = true,
+                )
+
+                _externalSubtitleCues = cues
+                _externalSubtitleTracks = (_externalSubtitleTracks.filter { it.id != trackId } + trackInfo)
+
+                _uiState.update { current ->
+                    val combinedTracks = current.tracksState.subtitleTracks.filter { it.id != trackId } + trackInfo
+                    current.copy(
+                        activeExternalSubtitleUri = uri.toString(),
+                        activeExternalSubtitleName = displayName,
+                        isExternalSubtitleActive = true,
+                        tracksState = current.tracksState.copy(
+                            subtitleTracks = combinedTracks,
+                            selectedSubtitleTrackId = trackId,
+                        ),
+                        subtitleNotificationMessage = "Loaded $displayName",
+                    )
+                }
+                playbackEngine.selectSubtitleTrack(null)
+                updateActiveSubtitleCue(_uiState.value.currentPosition)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(subtitleNotificationMessage = "Failed to load subtitle: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun clearSubtitleNotification() {
+        _uiState.update { it.copy(subtitleNotificationMessage = null) }
+    }
+
+    fun setSubtitleDelay(delayMs: Long) {
+        val clamped = delayMs.coerceIn(-10_000L, 10_000L)
+        _uiState.update { it.copy(subtitleDelayMs = clamped) }
+        playbackEngine.setSubtitleDelay(clamped)
+        updateActiveSubtitleCue(_uiState.value.currentPosition)
+    }
+
+    fun adjustSubtitleDelay(deltaMs: Long) {
+        setSubtitleDelay(_uiState.value.subtitleDelayMs + deltaMs)
+    }
+
+    fun resetSubtitleDelay() {
+        setSubtitleDelay(0L)
+    }
+
+    fun setSubtitleSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _uiState.update { it.copy(subtitleSpeed = clamped) }
+        updateActiveSubtitleCue(_uiState.value.currentPosition)
+    }
+
+    fun setSubtitleFontSize(sizeSp: Int) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(fontSizeSp = sizeSp)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleScale(scale: Float) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(scale = scale)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleColor(color: org.lumio.feature.player.model.SubtitleColor) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(color = color)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleOpacity(opacity: Float) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(opacity = opacity)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleBackground(background: org.lumio.feature.player.model.SubtitleBackground) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(background = background)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleEdgeType(edgeType: org.lumio.feature.player.model.SubtitleEdgeType) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(edgeType = edgeType)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleHorizontalAlignment(alignment: org.lumio.feature.player.model.SubtitleHorizontalAlignment) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(horizontalAlignment = alignment)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleVerticalPlacement(placement: org.lumio.feature.player.model.SubtitleVerticalPlacement) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(verticalPlacement = placement)
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    fun setSubtitleVerticalOffset(percent: Int) {
+        val currentStyle = _uiState.value.subtitleStyle.copy(verticalOffsetPercent = percent.coerceIn(0, 100))
+        _uiState.update { it.copy(subtitleStyle = currentStyle) }
+        persistSubtitleStyle(currentStyle)
+    }
+
+    private fun persistSubtitleStyle(style: org.lumio.feature.player.model.SubtitleStyleConfig) {
+        viewModelScope.launch {
+            userDataRepository.setSubtitlePreferences(
+                org.lumio.data.datastore.model.SubtitlePreferences(
+                    fontSizeSp = style.fontSizeSp,
+                    scale = style.scale,
+                    fontColorHex = style.color.colorHex,
+                    opacity = style.opacity,
+                    backgroundType = style.background.label,
+                    edgeType = style.edgeType.label,
+                    horizontalAlignment = style.horizontalAlignment.label,
+                    verticalPlacement = style.verticalPlacement.label,
+                    verticalOffsetPercent = style.verticalOffsetPercent,
+                )
+            )
+        }
+    }
+
+    private fun updateActiveSubtitleCue(position: Duration) {
+        if (!_uiState.value.isExternalSubtitleActive || _externalSubtitleCues.isEmpty()) {
+            if (_uiState.value.activeSubtitleCueText != null) {
+                _uiState.update { it.copy(activeSubtitleCueText = null) }
+            }
+            return
+        }
+
+        val posMs = position.inWholeMilliseconds
+        val delayMs = _uiState.value.subtitleDelayMs
+        val speed = _uiState.value.subtitleSpeed
+        val effectiveTimeMs = ((posMs - delayMs) * speed).toLong()
+        val cue = subtitleParser.findActiveCue(_externalSubtitleCues, effectiveTimeMs)
+        val text = cue?.text
+        if (_uiState.value.activeSubtitleCueText != text) {
+            _uiState.update { it.copy(activeSubtitleCueText = text) }
+        }
     }
 
     fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
