@@ -31,4 +31,72 @@ class SubtitleParserTest {
         assertThat(cues[1].endTimeMs).isEqualTo(8200L)
         assertThat(cues[1].text).isEqualTo("Enjoy high-fidelity playback.")
     }
+
+    @Test
+    fun parseVtt_parsesCuesCorrectly() {
+        val vttContent = """
+            WEBVTT
+
+            NOTE This is a comment
+
+            00:01.500 --> 00:04.000 align:center
+            <b>Hello</b> from WebVTT!
+
+            00:05.000 --> 00:08.500
+            Second WebVTT subtitle line.
+        """.trimIndent()
+
+        val cues = parser.parseVtt(ByteArrayInputStream(vttContent.toByteArray()))
+
+        assertThat(cues).hasSize(2)
+        assertThat(cues[0].startTimeMs).isEqualTo(1500L)
+        assertThat(cues[0].endTimeMs).isEqualTo(4000L)
+        assertThat(cues[0].text).isEqualTo("Hello from WebVTT!")
+
+        assertThat(cues[1].startTimeMs).isEqualTo(5000L)
+        assertThat(cues[1].endTimeMs).isEqualTo(8500L)
+        assertThat(cues[1].text).isEqualTo("Second WebVTT subtitle line.")
+    }
+
+    @Test
+    fun parseAss_parsesCuesCorrectly() {
+        val assContent = """
+            [Script Info]
+            Title: Lumio Test ASS
+
+            [V4+ Styles]
+            Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+            Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1
+
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:02.50,0:00:05.80,Default,,0,0,0,,{\an8}Anime subtitle line\Nwith newline
+            Dialogue: 0,0:00:06.00,0:00:09.10,Default,,0,0,0,,{\c&H00FFFF&}Second anime line
+        """.trimIndent()
+
+        val cues = parser.parseAss(ByteArrayInputStream(assContent.toByteArray()))
+
+        assertThat(cues).hasSize(2)
+        assertThat(cues[0].startTimeMs).isEqualTo(2500L)
+        assertThat(cues[0].endTimeMs).isEqualTo(5800L)
+        assertThat(cues[0].text).isEqualTo("Anime subtitle line\nwith newline")
+
+        assertThat(cues[1].startTimeMs).isEqualTo(6000L)
+        assertThat(cues[1].endTimeMs).isEqualTo(9100L)
+        assertThat(cues[1].text).isEqualTo("Second anime line")
+    }
+
+    @Test
+    fun findActiveCue_findsCorrectCueAtTimestamp() {
+        val cues = listOf(
+            SubtitleCue(1000L, 3000L, "First"),
+            SubtitleCue(5000L, 7000L, "Second"),
+        )
+
+        assertThat(parser.findActiveCue(cues, 500L)).isNull()
+        assertThat(parser.findActiveCue(cues, 2000L)?.text).isEqualTo("First")
+        assertThat(parser.findActiveCue(cues, 4000L)).isNull()
+        assertThat(parser.findActiveCue(cues, 6000L)?.text).isEqualTo("Second")
+        assertThat(parser.findActiveCue(cues, 8000L)).isNull()
+    }
 }
