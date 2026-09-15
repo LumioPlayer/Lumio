@@ -93,6 +93,10 @@ import org.lumio.feature.player.component.PlaybackControls
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.player.component.SleepTimerBottomSheet
 import org.lumio.feature.player.component.SpeedSheet
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.media3.ui.CaptionStyleCompat
+import org.lumio.feature.player.component.SubtitleOverlay
 import org.lumio.feature.player.component.SubtitleTrackSheet
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -127,6 +131,22 @@ fun PlayerRoute(
     BackHandler(onBack = handleBack)
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
+    val context = LocalContext.current
+
+    val subtitlePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.loadExternalSubtitle(context, uri)
+        }
+    }
+
+    LaunchedEffect(uiState.subtitleNotificationMessage) {
+        uiState.subtitleNotificationMessage?.let { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            viewModel.clearSubtitleNotification()
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (uiState.mediaItem == null && initialIsAudio == null && !isAudio) {
@@ -211,9 +231,23 @@ fun PlayerRoute(
             }
             ActiveSheet.SUBTITLE_TRACKS -> {
                 SubtitleTrackSheet(
-                    tracks = uiState.tracksState.subtitleTracks,
-                    selectedTrackId = uiState.tracksState.selectedSubtitleTrackId,
+                    uiState = uiState,
                     onTrackSelect = viewModel::selectSubtitleTrack,
+                    onAddSubtitleClick = {
+                        subtitlePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onSetFontSize = viewModel::setSubtitleFontSize,
+                    onSetScale = viewModel::setSubtitleScale,
+                    onSetColor = viewModel::setSubtitleColor,
+                    onSetOpacity = viewModel::setSubtitleOpacity,
+                    onSetBackground = viewModel::setSubtitleBackground,
+                    onSetEdgeType = viewModel::setSubtitleEdgeType,
+                    onSetHorizontalAlignment = viewModel::setSubtitleHorizontalAlignment,
+                    onSetVerticalPlacement = viewModel::setSubtitleVerticalPlacement,
+                    onSetVerticalOffset = viewModel::setSubtitleVerticalOffset,
+                    onAdjustDelay = viewModel::adjustSubtitleDelay,
+                    onResetDelay = viewModel::resetSubtitleDelay,
+                    onSetSubtitleSpeed = viewModel::setSubtitleSpeed,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -448,12 +482,39 @@ fun PlayerScreen(
                             VideoResizeMode.RATIO_4_3,
                             VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
+
+                        playerView.subtitleView?.let { subView ->
+                            val style = CaptionStyleCompat(
+                                uiState.subtitleStyle.foregroundArgb,
+                                uiState.subtitleStyle.background.argbColor,
+                                android.graphics.Color.TRANSPARENT,
+                                uiState.subtitleStyle.edgeType.media3Type,
+                                android.graphics.Color.BLACK,
+                                null,
+                            )
+                            subView.setStyle(style)
+                            subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
+                            subView.setApplyEmbeddedStyles(false)
+                            val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
+                            subView.setBottomPaddingFraction(bottomFraction)
+                            subView.visibility = if (uiState.isExternalSubtitleActive || uiState.tracksState.selectedSubtitleTrackId == null) {
+                                android.view.View.GONE
+                            } else {
+                                android.view.View.VISIBLE
+                            }
+                        }
                     },
                     onRelease = { playerView ->
                         playerView.player = null
                         onDetachVideoOutput()
                     },
                     modifier = videoModifier,
+                )
+
+                // Layer 1.5: Synchronized Subtitle Overlay
+                SubtitleOverlay(
+                    uiState = uiState,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

@@ -44,6 +44,13 @@ data class SubtitlePreferences(
     val outlineEnabled: Boolean = true,
     val defaultEncoding: String = "UTF-8",
     val autoSelectLanguage: String = "eng",
+    val scale: Float = 1.0f,
+    val opacity: Float = 1.0f,
+    val edgeType: String = "Outline",
+    val backgroundType: String = "None",
+    val horizontalAlignment: String = "Center",
+    val verticalPlacement: String = "Bottom",
+    val verticalOffsetPercent: Int = 0,
 )
 
 @Serializable

@@ -83,8 +83,13 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setBrightnessGestureEnabled(enabled: Boolean) {}
     override suspend fun setVolumeGestureEnabled(enabled: Boolean) {}
     override suspend fun setSeekGestureEnabled(enabled: Boolean) {}
-    override suspend fun setSubtitleFontSize(sizeSp: Int) {}
+    override suspend fun setSubtitleFontSize(sizeSp: Int) {
+        prefs.value = prefs.value.copy(subtitles = prefs.value.subtitles.copy(fontSizeSp = sizeSp))
+    }
     override suspend fun setSubtitleEncoding(encoding: String) {}
+    override suspend fun setSubtitlePreferences(subtitles: org.lumio.data.datastore.model.SubtitlePreferences) {
+        prefs.value = prefs.value.copy(subtitles = subtitles)
+    }
     override suspend fun setVolumeBoostLimit(limit: Int) {}
     override suspend fun setDefaultAspectRatio(aspectRatio: String) {}
     override suspend fun setSleepTimerMinutes(minutes: Int) {}
@@ -389,5 +394,162 @@ class PlayerViewModelTest {
 
         tempDir.deleteRecursively()
         vmWithOffline.onCleared()
+    }
+
+    @Test
+    fun selectSubtitleTrack_embeddedTrack_selectsTrackInEngineAndUiState() = runTest(testDispatcher) {
+        val embeddedTrack = org.lumio.core.model.playback.TrackInfo(
+            id = "sub_en",
+            type = org.lumio.core.model.playback.TrackType.SUBTITLE,
+            label = "English",
+            language = "eng",
+            codec = "application/x-subrip",
+        )
+        mockEngine.mutableTracks.value = org.lumio.media.playback.api.TracksState(
+            subtitleTracks = listOf(embeddedTrack),
+        )
+        runCurrent()
+
+        viewModel.selectSubtitleTrack("sub_en")
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.tracksState.selectedSubtitleTrackId).isEqualTo("sub_en")
+        assertThat(viewModel.uiState.value.isExternalSubtitleActive).isFalse()
+        assertThat(mockEngine.mutableTracks.value.selectedSubtitleTrackId).isEqualTo("sub_en")
+    }
+
+    @Test
+    fun selectSubtitleTrack_off_clearsSubtitleTrack() = runTest(testDispatcher) {
+        viewModel.selectSubtitleTrack("off")
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.tracksState.selectedSubtitleTrackId).isNull()
+        assertThat(viewModel.uiState.value.isExternalSubtitleActive).isFalse()
+        assertThat(mockEngine.mutableTracks.value.selectedSubtitleTrackId).isNull()
+    }
+
+    @Test
+    fun subtitleDelay_adjustsAndResetsProperly() = runTest(testDispatcher) {
+        viewModel.setSubtitleDelay(500L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleDelayMs).isEqualTo(500L)
+        assertThat(mockEngine.subtitleDelayMs).isEqualTo(500L)
+
+        viewModel.adjustSubtitleDelay(100L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleDelayMs).isEqualTo(600L)
+        assertThat(mockEngine.subtitleDelayMs).isEqualTo(600L)
+
+        viewModel.resetSubtitleDelay()
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleDelayMs).isEqualTo(0L)
+        assertThat(mockEngine.subtitleDelayMs).isEqualTo(0L)
+    }
+
+    @Test
+    fun subtitleSpeed_updatesUiStateWithinBounds() = runTest(testDispatcher) {
+        viewModel.setSubtitleSpeed(1.25f)
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleSpeed).isEqualTo(1.25f)
+
+        viewModel.setSubtitleSpeed(3.0f)
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleSpeed).isEqualTo(2.0f)
+    }
+
+    @Test
+    fun subtitleCustomization_updatesStateAndPersistsToRepository() = runTest(testDispatcher) {
+        viewModel.setSubtitleFontSize(24)
+        viewModel.setSubtitleScale(1.2f)
+        viewModel.setSubtitleColor(org.lumio.feature.player.model.SubtitleColor.YELLOW)
+        viewModel.setSubtitleOpacity(0.75f)
+        viewModel.setSubtitleBackground(org.lumio.feature.player.model.SubtitleBackground.OPAQUE)
+        viewModel.setSubtitleEdgeType(org.lumio.feature.player.model.SubtitleEdgeType.SHADOW)
+        viewModel.setSubtitleHorizontalAlignment(org.lumio.feature.player.model.SubtitleHorizontalAlignment.RIGHT)
+        viewModel.setSubtitleVerticalPlacement(org.lumio.feature.player.model.SubtitleVerticalPlacement.TOP)
+        viewModel.setSubtitleVerticalOffset(30)
+        runCurrent()
+
+        val style = viewModel.uiState.value.subtitleStyle
+        assertThat(style.fontSizeSp).isEqualTo(24)
+        assertThat(style.scale).isEqualTo(1.2f)
+        assertThat(style.color).isEqualTo(org.lumio.feature.player.model.SubtitleColor.YELLOW)
+        assertThat(style.opacity).isEqualTo(0.75f)
+        assertThat(style.background).isEqualTo(org.lumio.feature.player.model.SubtitleBackground.OPAQUE)
+        assertThat(style.edgeType).isEqualTo(org.lumio.feature.player.model.SubtitleEdgeType.SHADOW)
+        assertThat(style.horizontalAlignment).isEqualTo(org.lumio.feature.player.model.SubtitleHorizontalAlignment.RIGHT)
+        assertThat(style.verticalPlacement).isEqualTo(org.lumio.feature.player.model.SubtitleVerticalPlacement.TOP)
+        assertThat(style.verticalOffsetPercent).isEqualTo(30)
+
+        val persisted = fakeUserDataRepo.prefs.value.subtitles
+        assertThat(persisted.fontSizeSp).isEqualTo(24)
+        assertThat(persisted.scale).isEqualTo(1.2f)
+        assertThat(persisted.fontColorHex).isEqualTo(org.lumio.feature.player.model.SubtitleColor.YELLOW.colorHex)
+        assertThat(persisted.opacity).isEqualTo(0.75f)
+        assertThat(persisted.backgroundType).isEqualTo("Opaque")
+        assertThat(persisted.edgeType).isEqualTo("Shadow")
+        assertThat(persisted.horizontalAlignment).isEqualTo("Right")
+        assertThat(persisted.verticalPlacement).isEqualTo("Top")
+        assertThat(persisted.verticalOffsetPercent).isEqualTo(30)
+    }
+
+    @Test
+    fun loadExternalSubtitle_parsesAndSynchronizesCues() = runTest(testDispatcher) {
+        val srtData = """
+            1
+            00:00:01,000 --> 00:00:03,000
+            First subtitle cue
+
+            2
+            00:00:05,000 --> 00:00:08,000
+            Second subtitle cue
+        """.trimIndent()
+
+        val mockContext = io.mockk.mockk<android.content.Context>(relaxed = true)
+        val mockUri = io.mockk.mockk<android.net.Uri>()
+        io.mockk.every { mockUri.scheme } returns "file"
+        io.mockk.every { mockUri.lastPathSegment } returns "test_sub.srt"
+        io.mockk.every { mockUri.toString() } returns "file:///sdcard/test_sub.srt"
+        io.mockk.every { mockContext.contentResolver.openInputStream(mockUri) } answers {
+            java.io.ByteArrayInputStream(srtData.toByteArray())
+        }
+
+        viewModel.loadExternalSubtitle(mockContext, mockUri)
+        runCurrent()
+
+        // Track is activated
+        assertThat(viewModel.uiState.value.isExternalSubtitleActive).isTrue()
+        assertThat(viewModel.uiState.value.activeExternalSubtitleName).isEqualTo("test_sub.srt")
+
+        // Seek to 2 seconds: First cue is active
+        viewModel.seekTo(2.seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isEqualTo("First subtitle cue")
+
+        // Seek to 4 seconds: In-between cues, active cue is null
+        viewModel.seekTo(4.seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isNull()
+
+        // Adjust delay by +2000ms (+2s). Effective time at 4s becomes 4s - 2s = 2s -> First cue is active!
+        viewModel.setSubtitleDelay(2000L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isEqualTo("First subtitle cue")
+
+        // Reset delay: at 4s without delay, cue is null again
+        viewModel.resetSubtitleDelay()
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isNull()
+
+        // Seek to 6 seconds: Second cue is active
+        viewModel.seekTo(6.seconds)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isEqualTo("Second subtitle cue")
+
+        // Switch to "off": cues cleared
+        viewModel.selectSubtitleTrack("off")
+        runCurrent()
+        assertThat(viewModel.uiState.value.isExternalSubtitleActive).isFalse()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isNull()
     }
 }

@@ -14,6 +14,14 @@ data class SubtitleCue(
 @Singleton
 class SubtitleParser @Inject constructor() {
 
+    fun parse(inputStream: InputStream, extension: String, charset: Charset = Charsets.UTF_8): List<SubtitleCue> {
+        return when (extension.lowercase().removePrefix(".")) {
+            "vtt" -> parseVtt(inputStream, charset)
+            "ass", "ssa" -> parseAss(inputStream, charset)
+            else -> parseSrt(inputStream, charset)
+        }
+    }
+
     fun parseSrt(inputStream: InputStream, charset: Charset = Charsets.UTF_8): List<SubtitleCue> {
         val cues = mutableListOf<SubtitleCue>()
         val lines = inputStream.bufferedReader(charset).readLines()
@@ -35,42 +43,206 @@ class SubtitleParser @Inject constructor() {
                 val timeLine = lines[i]
                 val parts = timeLine.split("-->")
                 if (parts.size == 2) {
-                    val start = parseSrtTimestamp(parts[0].trim())
-                    val end = parseSrtTimestamp(parts[1].trim())
+                    val start = parseTimestamp(parts[0].trim())
+                    val end = parseTimestamp(parts[1].trim().substringBefore(' '))
                     i++
 
                     val textBuilder = StringBuilder()
                     while (i < lines.size && lines[i].isNotBlank()) {
                         if (textBuilder.isNotEmpty()) textBuilder.append("\n")
-                        textBuilder.append(lines[i].trim())
+                        textBuilder.append(cleanSubtitleText(lines[i].trim()))
                         i++
                     }
 
-                    if (start != null && end != null) {
+                    if (start != null && end != null && textBuilder.isNotBlank()) {
                         cues.add(SubtitleCue(start, end, textBuilder.toString()))
                     }
                 }
             }
             i++
         }
-        return cues
+        return cues.sortedBy { it.startTimeMs }
     }
 
-    private fun parseSrtTimestamp(timeStr: String): Long? {
+    fun parseVtt(inputStream: InputStream, charset: Charset = Charsets.UTF_8): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
+        val lines = inputStream.bufferedReader(charset).readLines()
+        var i = 0
+
+        // Skip WEBVTT header and any comments
+        while (i < lines.size) {
+            val line = lines[i].trim()
+            if (line.startsWith("WEBVTT") || line.startsWith("NOTE") || line.isEmpty()) {
+                i++
+                continue
+            }
+            break
+        }
+
+        while (i < lines.size) {
+            val line = lines[i].trim()
+            if (line.isEmpty() || line.startsWith("NOTE")) {
+                i++
+                continue
+            }
+
+            // Check if next line contains --> or current line does
+            val timeLine = if (line.contains("-->")) {
+                line
+            } else if (i + 1 < lines.size && lines[i + 1].contains("-->")) {
+                i++
+                lines[i].trim()
+            } else {
+                i++
+                continue
+            }
+
+            val parts = timeLine.split("-->")
+            if (parts.size == 2) {
+                val start = parseTimestamp(parts[0].trim())
+                // WebVTT may have cue settings after the end timestamp (e.g., "00:04.500 align:center")
+                val endStr = parts[1].trim().split(Regex("\\s+")).firstOrNull() ?: ""
+                val end = parseTimestamp(endStr)
+                i++
+
+                val textBuilder = StringBuilder()
+                while (i < lines.size && lines[i].isNotBlank()) {
+                    if (textBuilder.isNotEmpty()) textBuilder.append("\n")
+                    textBuilder.append(cleanSubtitleText(lines[i].trim()))
+                    i++
+                }
+
+                if (start != null && end != null && textBuilder.isNotBlank()) {
+                    cues.add(SubtitleCue(start, end, textBuilder.toString()))
+                }
+            } else {
+                i++
+            }
+        }
+        return cues.sortedBy { it.startTimeMs }
+    }
+
+    fun parseAss(inputStream: InputStream, charset: Charset = Charsets.UTF_8): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
+        val lines = inputStream.bufferedReader(charset).readLines()
+
+        var inEvents = false
+        var startIndex = 1
+        var endIndex = 2
+        var textIndex = 9
+
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("[Events]", ignoreCase = true)) {
+                inEvents = true
+                continue
+            }
+
+            if (inEvents && trimmed.startsWith("[")) {
+                // Next section reached
+                break
+            }
+
+            if (inEvents && trimmed.startsWith("Format:", ignoreCase = true)) {
+                val formatHeader = trimmed.substringAfter(":").split(",").map { it.trim().lowercase() }
+                val sIdx = formatHeader.indexOf("start")
+                val eIdx = formatHeader.indexOf("end")
+                val tIdx = formatHeader.indexOf("text")
+                if (sIdx != -1) startIndex = sIdx
+                if (eIdx != -1) endIndex = eIdx
+                if (tIdx != -1) textIndex = tIdx
+                continue
+            }
+
+            if (inEvents && (trimmed.startsWith("Dialogue:", ignoreCase = true) || trimmed.startsWith("Comment:", ignoreCase = false))) {
+                if (trimmed.startsWith("Comment:", ignoreCase = true)) continue
+
+                val content = trimmed.substringAfter(":")
+                // Dialogue fields are comma-separated up to textIndex, after which everything is text
+                val fields = content.split(",", limit = textIndex + 1)
+                if (fields.size > maxOf(startIndex, endIndex)) {
+                    val startStr = fields.getOrNull(startIndex)?.trim() ?: ""
+                    val endStr = fields.getOrNull(endIndex)?.trim() ?: ""
+                    val rawText = fields.getOrNull(textIndex)?.trim() ?: ""
+
+                    val start = parseAssTimestamp(startStr)
+                    val end = parseAssTimestamp(endStr)
+
+                    val cleanText = cleanAssText(rawText)
+                    if (start != null && end != null && cleanText.isNotBlank()) {
+                        cues.add(SubtitleCue(start, end, cleanText))
+                    }
+                }
+            }
+        }
+        return cues.sortedBy { it.startTimeMs }
+    }
+
+    private fun cleanSubtitleText(text: String): String {
+        // Strip common HTML/VTT tags like <b>, <i>, </u>, <c.color>, <v Voice>
+        return text.replace(Regex("<[^>]*>"), "")
+    }
+
+    private fun cleanAssText(text: String): String {
+        // ASS uses \N or \n for line breaks, and {...} for style overrides like {\an8}, {\c&H0000FF&}
+        return text
+            .replace("\\N", "\n")
+            .replace("\\n", "\n")
+            .replace(Regex("\\{[^}]*\\}"), "")
+            .trim()
+    }
+
+    private fun parseTimestamp(timeStr: String): Long? {
         return try {
             val clean = timeStr.replace(',', '.')
             val parts = clean.split(":")
+            when (parts.size) {
+                3 -> {
+                    // HH:MM:SS.mmm
+                    val hours = parts[0].toLong()
+                    val minutes = parts[1].toLong()
+                    val secParts = parts[2].split(".")
+                    val seconds = secParts[0].toLong()
+                    val millis = if (secParts.size > 1) secParts[1].padEnd(3, '0').take(3).toLong() else 0L
+                    (hours * 3600 + minutes * 60 + seconds) * 1000 + millis
+                }
+                2 -> {
+                    // MM:SS.mmm
+                    val minutes = parts[0].toLong()
+                    val secParts = parts[1].split(".")
+                    val seconds = secParts[0].toLong()
+                    val millis = if (secParts.size > 1) secParts[1].padEnd(3, '0').take(3).toLong() else 0L
+                    (minutes * 60 + seconds) * 1000 + millis
+                }
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseAssTimestamp(timeStr: String): Long? {
+        return try {
+            // Format: H:MM:SS.cs (e.g. 0:01:23.45)
+            val parts = timeStr.split(":")
             if (parts.size == 3) {
                 val hours = parts[0].toLong()
                 val minutes = parts[1].toLong()
                 val secParts = parts[2].split(".")
                 val seconds = secParts[0].toLong()
-                val millis = if (secParts.size > 1) secParts[1].padEnd(3, '0').take(3).toLong() else 0L
-
-                (hours * 3600 + minutes * 60 + seconds) * 1000 + millis
+                val centis = if (secParts.size > 1) secParts[1].padEnd(2, '0').take(2).toLong() else 0L
+                (hours * 3600 + minutes * 60 + seconds) * 1000 + (centis * 10)
             } else null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Binary search helper to find the active cue at a given timestamp in milliseconds.
+     */
+    fun findActiveCue(cues: List<SubtitleCue>, timeMs: Long): SubtitleCue? {
+        if (cues.isEmpty()) return null
+        return cues.firstOrNull { timeMs in it.startTimeMs..it.endTimeMs }
     }
 }

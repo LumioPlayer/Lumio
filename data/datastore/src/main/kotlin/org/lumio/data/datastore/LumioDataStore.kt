@@ -46,6 +46,14 @@ class LumioDataStore @Inject constructor(
         val VOLUME_BOOST_LIMIT = intPreferencesKey("audio_volume_boost_limit")
         val DEFAULT_AUDIO_DELAY = longPreferencesKey("audio_default_delay")
         val SUBTITLE_FONT_SIZE = intPreferencesKey("subtitle_font_size")
+        val SUBTITLE_SCALE = floatPreferencesKey("subtitle_scale")
+        val SUBTITLE_COLOR = stringPreferencesKey("subtitle_color")
+        val SUBTITLE_OPACITY = floatPreferencesKey("subtitle_opacity")
+        val SUBTITLE_EDGE_TYPE = stringPreferencesKey("subtitle_edge_type")
+        val SUBTITLE_BACKGROUND_TYPE = stringPreferencesKey("subtitle_background_type")
+        val SUBTITLE_HORIZONTAL_ALIGNMENT = stringPreferencesKey("subtitle_horizontal_alignment")
+        val SUBTITLE_VERTICAL_PLACEMENT = stringPreferencesKey("subtitle_vertical_placement")
+        val SUBTITLE_VERTICAL_OFFSET = intPreferencesKey("subtitle_vertical_offset")
         val SUBTITLE_ENCODING = stringPreferencesKey("subtitle_encoding")
         val GESTURE_BRIGHTNESS = booleanPreferencesKey("gesture_brightness")
         val GESTURE_VOLUME = booleanPreferencesKey("gesture_volume")
@@ -83,6 +91,14 @@ class LumioDataStore @Inject constructor(
             ),
             subtitles = SubtitlePreferences(
                 fontSizeSp = prefs[Keys.SUBTITLE_FONT_SIZE] ?: 18,
+                scale = prefs[Keys.SUBTITLE_SCALE] ?: 1.0f,
+                fontColorHex = prefs[Keys.SUBTITLE_COLOR] ?: "#FFFFFF",
+                opacity = prefs[Keys.SUBTITLE_OPACITY] ?: 1.0f,
+                edgeType = prefs[Keys.SUBTITLE_EDGE_TYPE] ?: "Outline",
+                backgroundType = prefs[Keys.SUBTITLE_BACKGROUND_TYPE] ?: "None",
+                horizontalAlignment = prefs[Keys.SUBTITLE_HORIZONTAL_ALIGNMENT] ?: "Center",
+                verticalPlacement = prefs[Keys.SUBTITLE_VERTICAL_PLACEMENT] ?: "Bottom",
+                verticalOffsetPercent = prefs[Keys.SUBTITLE_VERTICAL_OFFSET] ?: 0,
                 defaultEncoding = prefs[Keys.SUBTITLE_ENCODING] ?: "UTF-8",
             ),
             gestures = GesturePreferences(
@@ -170,6 +186,21 @@ class LumioDataStore @Inject constructor(
         context.dataStore.edit {
             it[Keys.GESTURE_BRIGHTNESS] = enabled
             it[Keys.GESTURE_VOLUME] = enabled
+        }
+    }
+
+    suspend fun setSubtitlePreferences(subtitles: SubtitlePreferences) {
+        context.dataStore.edit {
+            it[Keys.SUBTITLE_FONT_SIZE] = subtitles.fontSizeSp
+            it[Keys.SUBTITLE_SCALE] = subtitles.scale
+            it[Keys.SUBTITLE_COLOR] = subtitles.fontColorHex
+            it[Keys.SUBTITLE_OPACITY] = subtitles.opacity
+            it[Keys.SUBTITLE_EDGE_TYPE] = subtitles.edgeType
+            it[Keys.SUBTITLE_BACKGROUND_TYPE] = subtitles.backgroundType
+            it[Keys.SUBTITLE_HORIZONTAL_ALIGNMENT] = subtitles.horizontalAlignment
+            it[Keys.SUBTITLE_VERTICAL_PLACEMENT] = subtitles.verticalPlacement
+            it[Keys.SUBTITLE_VERTICAL_OFFSET] = subtitles.verticalOffsetPercent
+            it[Keys.SUBTITLE_ENCODING] = subtitles.defaultEncoding
         }
     }
 
