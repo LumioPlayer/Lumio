@@ -139,4 +139,36 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
+
+    fun deleteMediaItem(
+        item: org.lumio.core.model.media.MediaItem,
+        context: android.content.Context,
+        onConsentRequired: (androidx.activity.result.IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            if (playbackEngine?.currentMedia?.value?.id == item.id) {
+                playbackEngine.stop()
+            }
+            when (val res = org.lumio.core.platform.storage.FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+                is org.lumio.core.platform.storage.DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+                is org.lumio.core.platform.storage.DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is org.lumio.core.platform.storage.DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemId: String) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItem(itemId)
+        }
+    }
 }

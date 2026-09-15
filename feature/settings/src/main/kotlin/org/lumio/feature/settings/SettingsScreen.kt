@@ -164,6 +164,7 @@ fun SettingsScreen(
                         ThemeConfig.DARK -> "Cinematic Dark"
                         ThemeConfig.BLACK -> "OLED True Black"
                         ThemeConfig.LIGHT -> "Light Canvas"
+                        ThemeConfig.AMBER -> "Amber Orange (VLC Vibe)"
                     },
                     onClick = { showThemeDialog = true },
                 )
@@ -357,6 +358,7 @@ fun SettingsScreen(
                 ThemeConfig.SYSTEM to "System Default",
                 ThemeConfig.DARK to "Cinematic Dark",
                 ThemeConfig.BLACK to "OLED True Black",
+                ThemeConfig.AMBER to "Amber Orange (VLC Vibe)",
                 ThemeConfig.LIGHT to "Light Canvas",
             ),
             selectedOption = prefs.appearance.theme,

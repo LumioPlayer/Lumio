@@ -56,6 +56,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
+import org.lumio.core.platform.storage.DeletionResult
+import org.lumio.core.platform.storage.FileDeletionHelper
 
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -103,6 +113,35 @@ class LibraryViewModel @Inject constructor(
             userDataRepository.setViewMode(mode)
         }
     }
+
+    fun deleteMediaItem(
+        item: MediaItem,
+        context: android.content.Context,
+        onConsentRequired: (androidx.activity.result.IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            when (val res = FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+                is DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemId: String) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItem(itemId)
+        }
+    }
 }
 
 @Composable
@@ -117,6 +156,77 @@ fun LibraryRoute(
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
+    var itemToDelete by remember { mutableStateOf<MediaItem?>(null) }
+
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            itemPendingConsentDelete?.let { id ->
+                viewModel.onConsentDeleteSuccess(id)
+                android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        itemPendingConsentDelete = null
+    }
+
+    val executeDeleteMedia = {
+        val item = itemToDelete
+        itemToDelete = null
+        if (item != null) {
+            viewModel.deleteMediaItem(
+                item = item,
+                context = context,
+                onConsentRequired = { request ->
+                    itemPendingConsentDelete = item.id
+                    deleteConsentLauncher.launch(request)
+                },
+                onComplete = {
+                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+
+    if (itemToDelete != null) {
+        val item = itemToDelete
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { itemToDelete = null },
+            title = {
+                Text(
+                    text = "Delete file?",
+                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
+                    style = LumioTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = executeDeleteMedia,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.error,
+                        contentColor = LumioTheme.colors.onError,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { itemToDelete = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     LibraryScreen(
         items = items,
@@ -126,6 +236,7 @@ fun LibraryRoute(
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
+        onDeleteMedia = { itemToDelete = it },
         initialCategory = initialCategory,
         modifier = modifier,
     )
@@ -149,10 +260,12 @@ fun LibraryScreen(
     viewMode: String = "GRID",
     isLoading: Boolean = false,
     onViewModeChange: (String) -> Unit = {},
+    onDeleteMedia: (MediaItem) -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(initialCategory) }
     var sortOrder by remember { mutableStateOf(LibrarySortOrder.DATE_DESC) }
     var showSortDialog by remember { mutableStateOf(false) }
+    var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
 
     val categories = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Files")
 
@@ -285,6 +398,8 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
+        val listBottomPadding = 168.dp
+
         if (selectedCategory == "Files") {
             if (isLoading && folders.isEmpty()) {
                 FoldersSkeleton(viewMode = viewMode)
@@ -294,7 +409,7 @@ fun LibraryScreen(
                 when (viewMode) {
                     "LIST" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 80.dp),
+                            contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(folders, key = { it.id }, contentType = { "folder_item" }) { folder ->
@@ -305,7 +420,7 @@ fun LibraryScreen(
                     }
                     "DETAILED" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 80.dp),
+                            contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(folders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
@@ -317,7 +432,12 @@ fun LibraryScreen(
                     else -> {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(150.dp),
-                            contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                            contentPadding = PaddingValues(
+                                start = LumioTheme.spacing.marginMobile,
+                                end = LumioTheme.spacing.marginMobile,
+                                top = LumioTheme.spacing.marginMobile,
+                                bottom = listBottomPadding,
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         ) {
@@ -361,22 +481,30 @@ fun LibraryScreen(
                 when (viewMode) {
                     "LIST" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 80.dp),
+                            contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(filteredItems, key = { it.id }, contentType = { "media_item" }) { item ->
-                                MediaListItem(mediaItem = item, onClick = onMediaClick)
+                                MediaListItem(
+                                    mediaItem = item,
+                                    onClick = onMediaClick,
+                                    onMoreClick = { actionSheetItem = item },
+                                )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
                         }
                     }
                     "DETAILED" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 80.dp),
+                            contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(filteredItems, key = { it.id }, contentType = { "media_detailed_item" }) { item ->
-                                MediaDetailedListItem(mediaItem = item, onClick = onMediaClick)
+                                MediaDetailedListItem(
+                                    mediaItem = item,
+                                    onClick = onMediaClick,
+                                    onMoreClick = { actionSheetItem = item },
+                                )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
                         }
@@ -384,7 +512,12 @@ fun LibraryScreen(
                     else -> {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(160.dp),
-                            contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                            contentPadding = PaddingValues(
+                                start = LumioTheme.spacing.marginMobile,
+                                end = LumioTheme.spacing.marginMobile,
+                                top = LumioTheme.spacing.marginMobile,
+                                bottom = listBottomPadding,
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         ) {
@@ -392,6 +525,7 @@ fun LibraryScreen(
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = onMediaClick,
+                                    onLongClick = { actionSheetItem = it },
                                     format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
                                 )
                             }
@@ -400,5 +534,23 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    actionSheetItem?.let { item ->
+        MediaActionBottomSheet(
+            mediaItem = item,
+            onDismiss = { actionSheetItem = null },
+            onPlay = {
+                actionSheetItem = null
+                onMediaClick(item)
+            },
+            onDetails = {
+                actionSheetItem = null
+            },
+            onDelete = {
+                actionSheetItem = null
+                onDeleteMedia(item)
+            },
+        )
     }
 }

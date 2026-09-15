@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.Equalizer
@@ -73,6 +74,9 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 
+import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -147,6 +151,76 @@ fun HomeRoute(
         }
     }
 
+    var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
+    var itemToDelete by remember { mutableStateOf<MediaItem?>(null) }
+
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            itemPendingConsentDelete?.let { id ->
+                viewModel.onConsentDeleteSuccess(id)
+                android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        itemPendingConsentDelete = null
+    }
+
+    val executeDeleteMedia = {
+        val item = itemToDelete
+        itemToDelete = null
+        if (item != null) {
+            viewModel.deleteMediaItem(
+                item = item,
+                context = context,
+                onConsentRequired = { request ->
+                    itemPendingConsentDelete = item.id
+                    deleteConsentLauncher.launch(request)
+                },
+                onComplete = {
+                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+
+    if (itemToDelete != null) {
+        val item = itemToDelete
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { itemToDelete = null },
+            title = {
+                Text(
+                    text = "Delete file?",
+                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
+                    style = LumioTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = executeDeleteMedia,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.error,
+                        contentColor = LumioTheme.colors.onError,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { itemToDelete = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     HomeScreen(
         uiState = uiState,
         hasPermission = hasPermission,
@@ -161,6 +235,7 @@ fun HomeRoute(
         onFavoritesClick = onFavoritesClick,
         onQueueItemClick = viewModel::playQueueIndex,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
+        onDeleteMedia = { itemToDelete = it },
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -184,10 +259,14 @@ fun HomeScreen(
     onFavoritesClick: () -> Unit = {},
     onQueueItemClick: (Int) -> Unit = {},
     onDismissContinueWatching: (MediaItem) -> Unit = {},
+    onDeleteMedia: (MediaItem) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var showStreamDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -197,6 +276,13 @@ fun HomeScreen(
             title = "Lumio",
             showLogo = true,
             actions = {
+                IconButton(onClick = { showStreamDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Language,
+                        contentDescription = "Open Network Stream",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
                 IconButton(onClick = onSearchClick) {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -287,7 +373,7 @@ fun HomeScreen(
                             start = LumioTheme.spacing.marginMobile,
                             end = LumioTheme.spacing.marginMobile,
                             top = 4.dp,
-                            bottom = 120.dp,
+                            bottom = 168.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
@@ -385,15 +471,33 @@ fun HomeScreen(
                             MediaCard(
                                 mediaItem = item,
                                 onClick = onMediaClick,
+                                onLongClick = { actionSheetItem = it },
                                 position = uiState.positions[item.id],
                                 format = format,
                             )
+                        }
                     }
                 }
             }
         }
     }
-}
+
+    actionSheetItem?.let { item ->
+        MediaActionBottomSheet(
+            mediaItem = item,
+            onDismiss = { actionSheetItem = null },
+            onPlay = { onMediaClick(item) },
+            onDetails = { onMediaDetailsClick(item) },
+            onDelete = { onDeleteMedia(item) },
+        )
+    }
+
+    if (showStreamDialog) {
+        NetworkStreamDialog(
+            onDismiss = { showStreamDialog = false },
+            onPlayStream = onMediaClick,
+        )
+    }
 }
 
 @Composable
