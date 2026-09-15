@@ -221,6 +221,7 @@ fun SearchScreen(
                         MediaListItem(
                             mediaItem = item,
                             onClick = onMediaClick,
+                            position = uiState.positions[item.id] ?: uiState.positions[item.path],
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                     }
@@ -242,6 +243,7 @@ fun SearchScreen(
                         MediaCard(
                             mediaItem = item,
                             onClick = onMediaClick,
+                            position = uiState.positions[item.id] ?: uiState.positions[item.path],
                             format = format,
                         )
                     }

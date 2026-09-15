@@ -50,6 +50,7 @@ import org.lumio.core.designsystem.component.state.MediaCardSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.repository.MediaRepository
@@ -75,6 +76,13 @@ class FolderViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
+
+    val positions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
 
     fun setFolderId(id: String) {
         if (id.isNotBlank()) folderIdFlow.value = id
@@ -125,10 +133,10 @@ fun FolderRoute(
 
     val items by viewModel.items.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val positions by viewModel.positions.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
-    var itemToDelete by remember { mutableStateOf<MediaItem?>(null) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -142,55 +150,16 @@ fun FolderRoute(
         itemPendingConsentDelete = null
     }
 
-    val executeDeleteMedia = {
-        val item = itemToDelete
-        itemToDelete = null
-        if (item != null) {
-            viewModel.deleteMediaItem(
-                item = item,
-                context = context,
-                onConsentRequired = { request ->
-                    itemPendingConsentDelete = item.id
-                    deleteConsentLauncher.launch(request)
-                },
-                onComplete = {
-                    Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
-    }
-
-    if (itemToDelete != null) {
-        val item = itemToDelete
-        AlertDialog(
-            onDismissRequest = { itemToDelete = null },
-            title = {
-                Text(
-                    text = "Delete file?",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
+    val executeDeleteMedia = { item: MediaItem ->
+        viewModel.deleteMediaItem(
+            item = item,
+            context = context,
+            onConsentRequired = { request ->
+                itemPendingConsentDelete = item.id
+                deleteConsentLauncher.launch(request)
             },
-            text = {
-                Text(
-                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
-                    style = LumioTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = executeDeleteMedia,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.error,
-                        contentColor = LumioTheme.colors.onError,
-                    ),
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { itemToDelete = null }) {
-                    Text("Cancel")
-                }
+            onComplete = {
+                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -199,8 +168,9 @@ fun FolderRoute(
         folderTitle = folderTitle,
         items = items,
         isLoading = isLoading,
+        positions = positions,
         onMediaClick = onMediaClick,
-        onDeleteMedia = { itemToDelete = it },
+        onDeleteMedia = executeDeleteMedia,
         onBackClick = onBackClick,
         modifier = modifier,
     )
@@ -215,6 +185,7 @@ fun FolderScreen(
     onDeleteMedia: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    positions: Map<String, PlaybackPosition> = emptyMap(),
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
 
@@ -263,6 +234,7 @@ fun FolderScreen(
                         mediaItem = item,
                         onClick = onMediaClick,
                         onLongClick = { actionSheetItem = it },
+                        position = positions[item.id] ?: positions[item.path],
                         format = CardFormat.LANDSCAPE,
                     )
                 }

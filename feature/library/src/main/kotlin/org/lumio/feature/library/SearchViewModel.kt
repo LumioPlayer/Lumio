@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import javax.inject.Inject
@@ -31,6 +32,7 @@ data class SearchUiState(
     val isLoading: Boolean = false,
     val results: List<MediaItem> = emptyList(),
     val totalMediaCount: Int = 0,
+    val positions: Map<String, PlaybackPosition> = emptyMap(),
 )
 
 @HiltViewModel
@@ -55,12 +57,14 @@ class SearchViewModel @Inject constructor(
         )
 
     private val allMediaFlow = mediaRepository.getAllMedia()
+    private val positionsFlow = mediaRepository.getAllPlaybackPositions()
 
     val uiState: StateFlow<SearchUiState> = combine(
         _query,
         _selectedFilter,
         allMediaFlow,
-    ) { query, filter, allMedia ->
+        positionsFlow,
+    ) { query, filter, allMedia, positions ->
         val trimmedQuery = query.trim()
         val filteredByType = when (filter) {
             SearchFilter.ALL -> allMedia
@@ -75,6 +79,7 @@ class SearchViewModel @Inject constructor(
                 isLoading = false,
                 results = emptyList(),
                 totalMediaCount = allMedia.size,
+                positions = positions,
             )
         } else {
             val terms = trimmedQuery.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -118,6 +123,7 @@ class SearchViewModel @Inject constructor(
                 isLoading = false,
                 results = ranked,
                 totalMediaCount = allMedia.size,
+                positions = positions,
             )
         }
     }

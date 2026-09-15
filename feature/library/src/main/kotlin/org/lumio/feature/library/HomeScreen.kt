@@ -152,7 +152,6 @@ fun HomeRoute(
     }
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
-    var itemToDelete by remember { mutableStateOf<MediaItem?>(null) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -166,57 +165,16 @@ fun HomeRoute(
         itemPendingConsentDelete = null
     }
 
-    val executeDeleteMedia = {
-        val item = itemToDelete
-        itemToDelete = null
-        if (item != null) {
-            viewModel.deleteMediaItem(
-                item = item,
-                context = context,
-                onConsentRequired = { request ->
-                    itemPendingConsentDelete = item.id
-                    deleteConsentLauncher.launch(request)
-                },
-                onComplete = {
-                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
-    }
-
-    if (itemToDelete != null) {
-        val item = itemToDelete
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { itemToDelete = null },
-            title = {
-                Text(
-                    text = "Delete file?",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
+    val executeDeleteMedia = { item: MediaItem ->
+        viewModel.deleteMediaItem(
+            item = item,
+            context = context,
+            onConsentRequired = { request ->
+                itemPendingConsentDelete = item.id
+                deleteConsentLauncher.launch(request)
             },
-            text = {
-                Text(
-                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
-                    style = LumioTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.Button(
-                    onClick = executeDeleteMedia,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.error,
-                        contentColor = LumioTheme.colors.onError,
-                    ),
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { itemToDelete = null },
-                ) {
-                    Text("Cancel")
-                }
+            onComplete = {
+                android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -235,7 +193,7 @@ fun HomeRoute(
         onFavoritesClick = onFavoritesClick,
         onQueueItemClick = viewModel::playQueueIndex,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
-        onDeleteMedia = { itemToDelete = it },
+        onDeleteMedia = executeDeleteMedia,
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -359,7 +317,7 @@ fun HomeScreen(
                 } else {
                     var selectedFilter by remember { mutableStateOf("All") }
                     val continueItem = uiState.continueWatching.firstOrNull() ?: uiState.heroItem
-                    val continuePos = continueItem?.let { uiState.positions[it.id] }
+                    val continuePos = continueItem?.let { uiState.positions[it.id] ?: uiState.positions[it.path] }
 
                     val filteredMedia = when (selectedFilter) {
                         "Videos" -> uiState.videoTracks
@@ -472,7 +430,7 @@ fun HomeScreen(
                                 mediaItem = item,
                                 onClick = onMediaClick,
                                 onLongClick = { actionSheetItem = it },
-                                position = uiState.positions[item.id],
+                                position = uiState.positions[item.id] ?: uiState.positions[item.path],
                                 format = format,
                             )
                         }

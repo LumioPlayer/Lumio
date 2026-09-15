@@ -51,6 +51,7 @@ import org.lumio.core.designsystem.component.card.FolderListItem
 import org.lumio.core.designsystem.component.card.FolderDetailedListItem
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.UserDataRepository
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
@@ -99,6 +100,12 @@ class LibraryViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),
+        )
+    val positions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
         )
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.viewMode }
@@ -154,12 +161,12 @@ fun LibraryRoute(
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val positions by viewModel.positions.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
-    var itemToDelete by remember { mutableStateOf<MediaItem?>(null) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -173,57 +180,16 @@ fun LibraryRoute(
         itemPendingConsentDelete = null
     }
 
-    val executeDeleteMedia = {
-        val item = itemToDelete
-        itemToDelete = null
-        if (item != null) {
-            viewModel.deleteMediaItem(
-                item = item,
-                context = context,
-                onConsentRequired = { request ->
-                    itemPendingConsentDelete = item.id
-                    deleteConsentLauncher.launch(request)
-                },
-                onComplete = {
-                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
-    }
-
-    if (itemToDelete != null) {
-        val item = itemToDelete
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { itemToDelete = null },
-            title = {
-                Text(
-                    text = "Delete file?",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
+    val executeDeleteMedia = { item: MediaItem ->
+        viewModel.deleteMediaItem(
+            item = item,
+            context = context,
+            onConsentRequired = { request ->
+                itemPendingConsentDelete = item.id
+                deleteConsentLauncher.launch(request)
             },
-            text = {
-                Text(
-                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
-                    style = LumioTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = executeDeleteMedia,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.error,
-                        contentColor = LumioTheme.colors.onError,
-                    ),
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { itemToDelete = null },
-                ) {
-                    Text("Cancel")
-                }
+            onComplete = {
+                android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -231,12 +197,13 @@ fun LibraryRoute(
     LibraryScreen(
         items = items,
         folders = folders,
+        positions = positions,
         viewMode = viewMode,
         isLoading = isLoading,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
-        onDeleteMedia = { itemToDelete = it },
+        onDeleteMedia = executeDeleteMedia,
         initialCategory = initialCategory,
         modifier = modifier,
     )
@@ -259,6 +226,7 @@ fun LibraryScreen(
     initialCategory: String = "All",
     viewMode: String = "GRID",
     isLoading: Boolean = false,
+    positions: Map<String, PlaybackPosition> = emptyMap(),
     onViewModeChange: (String) -> Unit = {},
     onDeleteMedia: (MediaItem) -> Unit = {},
 ) {
@@ -488,6 +456,7 @@ fun LibraryScreen(
                                 MediaListItem(
                                     mediaItem = item,
                                     onClick = onMediaClick,
+                                    position = positions[item.id] ?: positions[item.path],
                                     onMoreClick = { actionSheetItem = item },
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
@@ -503,6 +472,7 @@ fun LibraryScreen(
                                 MediaDetailedListItem(
                                     mediaItem = item,
                                     onClick = onMediaClick,
+                                    position = positions[item.id] ?: positions[item.path],
                                     onMoreClick = { actionSheetItem = item },
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
@@ -526,6 +496,7 @@ fun LibraryScreen(
                                     mediaItem = item,
                                     onClick = onMediaClick,
                                     onLongClick = { actionSheetItem = it },
+                                    position = positions[item.id] ?: positions[item.path],
                                     format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
                                 )
                             }
