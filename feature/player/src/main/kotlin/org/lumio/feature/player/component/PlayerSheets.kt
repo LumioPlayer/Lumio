@@ -31,11 +31,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiOff
 import org.lumio.feature.player.model.SubtitleBackground
@@ -2274,4 +2279,156 @@ fun DecoderSheet(
         }
     }
 }
+
+@Composable
+fun MoreOptionsSheet(
+    uiState: org.lumio.feature.player.PlayerUiState,
+    onToggleLock: () -> Unit,
+    onSelectDecoder: () -> Unit,
+    onSelectSleepTimer: () -> Unit,
+    onSelectMediaInfo: () -> Unit,
+    onToggleStats: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LumioBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8)
+                .padding(bottom = LumioTheme.spacing.space24),
+        ) {
+            Text(
+                text = "Options",
+                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+            )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+
+            // 1. Lock Screen Action
+            MoreOptionRow(
+                icon = Icons.Default.Lock,
+                title = "Lock Screen",
+                subtitle = "Disable gestures and controls during playback",
+                onClick = {
+                    onDismiss()
+                    onToggleLock()
+                },
+            )
+
+            // 2. Decoder
+            val decoderSubtitle = when (uiState.decoderPriority) {
+                org.lumio.core.model.playback.DecoderPriority.AUTO -> "Auto (Hardware with SW fallback)"
+                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Force Hardware (MediaCodec)"
+                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Force Software (FFmpeg)"
+            }
+            MoreOptionRow(
+                icon = Icons.Default.Settings,
+                title = "Decoder Engine",
+                subtitle = decoderSubtitle,
+                onClick = {
+                    onDismiss()
+                    onSelectDecoder()
+                },
+            )
+
+            // 3. Sleep Timer
+            val timerSubtitle = if (uiState.sleepTimerRemainingMinutes != null) {
+                "${uiState.sleepTimerRemainingMinutes} minutes remaining"
+            } else {
+                "Turn off playback automatically"
+            }
+            MoreOptionRow(
+                icon = Icons.Default.Timer,
+                title = "Sleep Timer",
+                subtitle = timerSubtitle,
+                onClick = {
+                    onDismiss()
+                    onSelectSleepTimer()
+                },
+            )
+
+            // 4. Media Info
+            MoreOptionRow(
+                icon = Icons.Default.Info,
+                title = "Media Information",
+                subtitle = "Resolution, codecs, and stream properties",
+                onClick = {
+                    onDismiss()
+                    onSelectMediaInfo()
+                },
+            )
+
+            // 5. Stats for Nerds
+            MoreOptionRow(
+                icon = Icons.Default.BugReport,
+                title = "Stats for Nerds (HUD)",
+                subtitle = if (uiState.debugOverlayEnabled) "Enabled" else "Disabled",
+                tint = if (uiState.debugOverlayEnabled) LumioTheme.colors.primary else null,
+                onClick = {
+                    onDismiss()
+                    onToggleStats()
+                },
+            )
+
+            androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.padding(vertical = LumioTheme.spacing.space8),
+                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
+            )
+
+            // 6. Delete File (Destructive)
+            MoreOptionRow(
+                icon = Icons.Default.Delete,
+                title = "Delete File",
+                subtitle = "Permanently remove this file from your device",
+                tint = LumioTheme.colors.error,
+                onClick = {
+                    onDismiss()
+                    onDeleteClick()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreOptionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    tint: androidx.compose.ui.graphics.Color? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint ?: LumioTheme.colors.onSurface,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = tint ?: LumioTheme.colors.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = LumioTheme.typography.bodySmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 

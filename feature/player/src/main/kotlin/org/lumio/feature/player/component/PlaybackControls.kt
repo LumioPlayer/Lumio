@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -99,10 +100,12 @@ fun PlaybackControls(
     onToggleAudioMode: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
     onToggleABRepeat: () -> Unit = {},
+    onToggleOrientation: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
-        visible = uiState.isControlsVisible && !uiState.isLocked,
+        visible = uiState.isControlsVisible && !uiState.isLocked && !uiState.isInPipMode,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier.fillMaxSize(),
@@ -119,8 +122,6 @@ fun PlaybackControls(
                     ),
                 ),
         ) {
-            var showMoreMenu by remember { mutableStateOf(false) }
-
             // Top Bar with increased top & right margin
             Row(
                 modifier = Modifier
@@ -187,114 +188,13 @@ fun PlaybackControls(
                     )
                 }
 
-                // Video Settings / More Menu
-                Box {
-                    IconButton(onClick = { showMoreMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "More Options",
-                            tint = Color.White,
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false },
-                        modifier = Modifier.background(LumioTheme.colors.surfaceContainerHighest),
-                    ) {
-                        val decoderText = when (uiState.decoderPriority) {
-                            org.lumio.core.model.playback.DecoderPriority.AUTO -> "Decoder (Auto)"
-                            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Decoder (Hardware)"
-                            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Decoder (Software)"
-                        }
-                        DropdownMenuItem(
-                            text = { Text(decoderText, color = LumioTheme.colors.onSurface) },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.DECODER)
-                            },
-                        )
-
-                        val timerText = if (uiState.sleepTimerRemainingMinutes != null) {
-                            "Sleep Timer (${uiState.sleepTimerRemainingMinutes}m)"
-                        } else {
-                            "Sleep Timer"
-                        }
-                        DropdownMenuItem(
-                            text = { Text(timerText, color = LumioTheme.colors.onSurface) },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.SLEEP_TIMER)
-                            },
-                        )
-
-                        DropdownMenuItem(
-                            text = { Text("Media Info", color = LumioTheme.colors.onSurface) },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.MEDIA_INFO)
-                            },
-                        )
-
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (uiState.debugOverlayEnabled) "Hide Stats for Nerds" else "Stats for Nerds (HUD)",
-                                    color = if (uiState.debugOverlayEnabled) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onToggleDebugOverlay()
-                            },
-                        )
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
-                        )
-
-                        DropdownMenuItem(
-                            text = { Text("Delete File", color = LumioTheme.colors.error) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete File",
-                                    tint = LumioTheme.colors.error,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onDeleteClick()
-                            },
-                        )
-                    }
-                }
-            }
-
-            // Left-Edge Ergonomic Screen Lock Button (1-tap access for thumb in landscape/portrait)
-            if (!uiState.isLocked) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = LumioTheme.spacing.space16),
-                ) {
-                    Surface(
-                        onClick = onToggleLock,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.LockOpen,
-                                contentDescription = "Lock Controls",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                // Video Settings / More Options Sheet
+                IconButton(onClick = { onShowSheet(ActiveSheet.MORE_OPTIONS) }) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "More Options",
+                        tint = Color.White,
+                    )
                 }
             }
 
@@ -333,29 +233,6 @@ fun PlaybackControls(
                             }
                         }
 
-                        // Fast Rewind
-                        IconButton(
-                            onClick = {
-                                onSeekBy((-seekSec).seconds)
-                                buttonFeedback = "-${seekSec}s"
-                                coroutineScope.launch {
-                                    kotlinx.coroutines.delay(700L)
-                                    buttonFeedback = null
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.5f)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FastRewind,
-                                contentDescription = "Rewind ${seekSec}s",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
-
                         // Play/Pause Hero Button
                         Box(
                             modifier = Modifier
@@ -382,29 +259,6 @@ fun PlaybackControls(
                                     )
                                 }
                             }
-                        }
-
-                        // Fast Forward
-                        IconButton(
-                            onClick = {
-                                onSeekBy(seekSec.seconds)
-                                buttonFeedback = "+${seekSec}s"
-                                coroutineScope.launch {
-                                    kotlinx.coroutines.delay(700L)
-                                    buttonFeedback = null
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.5f)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FastForward,
-                                contentDescription = "Forward ${seekSec}s",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp),
-                            )
                         }
 
                         // Next Video (Only shown if queue or repeat is active)
@@ -691,6 +545,25 @@ fun PlaybackControls(
                                     )
                                 }
 
+                                Box(
+                                    modifier = Modifier
+                                        .height(16.dp)
+                                        .width(1.dp)
+                                        .background(Color.White.copy(alpha = 0.15f)),
+                                )
+
+                                IconButton(
+                                    onClick = onToggleOrientation,
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ScreenRotation,
+                                        contentDescription = "Rotate Screen",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+
                                 if (supportsPip) {
                                     Box(
                                         modifier = Modifier
@@ -701,6 +574,7 @@ fun PlaybackControls(
 
                                     IconButton(
                                         onClick = {
+                                            onEnterPip()
                                             try {
                                                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                                                     val w = (uiState.videoWidth ?: 16).coerceAtLeast(1)

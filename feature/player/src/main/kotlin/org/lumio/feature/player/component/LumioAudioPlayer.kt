@@ -90,6 +90,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -215,17 +216,29 @@ fun LumioAudioPlayer(
         label = "playPauseScale",
     )
 
+    val isDark = LumioTheme.colors.background.luminance() < 0.5f
+    val gradientColors = if (isDark) {
+        listOf(
+            animatedDominant.copy(alpha = 0.35f),
+            animatedSecondary.copy(alpha = 0.18f),
+            animatedDarkBase.copy(alpha = 0.85f),
+            LumioTheme.colors.background,
+        )
+    } else {
+        listOf(
+            animatedDominant.copy(alpha = 0.15f),
+            animatedSecondary.copy(alpha = 0.06f),
+            LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.85f),
+            LumioTheme.colors.background,
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        animatedDominant.copy(alpha = 0.28f),
-                        animatedSecondary.copy(alpha = 0.14f),
-                        animatedDarkBase.copy(alpha = 0.88f),
-                        LumioTheme.colors.background,
-                    ),
+                    colors = gradientColors,
                 ),
             ),
     ) {
@@ -852,9 +865,10 @@ private fun VerticalVolumeProgressBar(
         label = "volumeProgressAnim",
     )
 
+    val isDark = LumioTheme.colors.background.luminance() < 0.5f
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color.Black.copy(alpha = 0.60f),
+        color = if (isDark) Color.Black.copy(alpha = 0.60f) else LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.90f),
         modifier = modifier
             .width(18.dp)
             .height(160.dp),
@@ -886,7 +900,7 @@ private fun VerticalVolumeProgressBar(
                     .width(4.dp)
                     .weight(1f)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f)),
+                    .background(LumioTheme.colors.onSurface.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Box(

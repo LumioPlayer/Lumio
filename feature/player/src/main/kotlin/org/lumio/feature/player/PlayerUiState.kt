@@ -27,6 +27,7 @@ enum class ActiveSheet {
     LYRICS,
     EQUALIZER,
     DECODER,
+    MORE_OPTIONS,
 }
 
 data class PlayerUiState(
@@ -80,6 +81,8 @@ data class PlayerUiState(
     val subtitleNotificationMessage: String? = null,
     val abRepeatStart: Duration? = null,
     val abRepeatEnd: Duration? = null,
+    val resumePromptPositionMs: Long? = null,
+    val isInPipMode: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true

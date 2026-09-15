@@ -11,11 +11,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,10 +37,13 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -134,7 +141,6 @@ fun PlayerRoute(
     val context = LocalContext.current
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -149,12 +155,7 @@ fun PlayerRoute(
         itemPendingConsentDelete = null
     }
 
-    val requestDelete = {
-        showDeleteConfirmDialog = true
-    }
-
     val executeDelete = {
-        showDeleteConfirmDialog = false
         val item = uiState.mediaItem
         if (item != null) {
             viewModel.deleteCurrentMedia(
@@ -186,43 +187,6 @@ fun PlayerRoute(
         }
     }
 
-    if (showDeleteConfirmDialog) {
-        val item = uiState.mediaItem
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = {
-                Text(
-                    text = "Delete file?",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
-            },
-            text = {
-                Text(
-                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
-                    style = LumioTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.Button(
-                    onClick = executeDelete,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.error,
-                        contentColor = LumioTheme.colors.onError,
-                    ),
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { showDeleteConfirmDialog = false },
-                ) {
-                    Text("Cancel")
-                }
-            },
-        )
-    }
-
     Box(modifier = modifier.fillMaxSize()) {
         if (uiState.mediaItem == null && initialIsAudio == null && !isAudio) {
             Box(
@@ -248,7 +212,7 @@ fun PlayerRoute(
                 onSetVolume = viewModel::setSystemVolume,
                 onToggleMute = viewModel::toggleMute,
                 onToggleAudioMode = viewModel::toggleAudioMode,
-                onDeleteClick = requestDelete,
+                onDeleteClick = executeDelete,
             )
         } else {
             PlayerScreen(
@@ -292,13 +256,18 @@ fun PlayerRoute(
                 },
                 onToggleDebugOverlay = viewModel::toggleDebugOverlay,
                 onToggleAudioMode = viewModel::toggleAudioMode,
-                onDeleteClick = requestDelete,
+                onDeleteClick = executeDelete,
                 onToggleABRepeat = viewModel::toggleABRepeat,
+                onResumePlayback = viewModel::resumePlayback,
+                onStartOver = viewModel::startOverPlayback,
+                onEnterPip = viewModel::prepareForPip,
+                onPipModeChanged = viewModel::setPipMode,
             )
         }
 
         // Shared Sheet Overlay
-        when (uiState.activeSheet) {
+        if (!uiState.isInPipMode) {
+            when (uiState.activeSheet) {
             ActiveSheet.AUDIO_TRACKS -> {
                 AudioTrackSheet(
                     tracks = uiState.tracksState.audioTracks,
@@ -343,7 +312,7 @@ fun PlayerRoute(
                 MediaInfoSheet(
                     uiState = uiState,
                     onDismiss = viewModel::dismissSheet,
-                    onDeleteClick = requestDelete,
+                    onDeleteClick = executeDelete,
                 )
             }
             ActiveSheet.ASPECT_RATIO -> {
@@ -394,9 +363,22 @@ fun PlayerRoute(
                     onDismiss = viewModel::dismissSheet,
                 )
             }
+            ActiveSheet.MORE_OPTIONS -> {
+                org.lumio.feature.player.component.MoreOptionsSheet(
+                    uiState = uiState,
+                    onToggleLock = viewModel::toggleLock,
+                    onSelectDecoder = { viewModel.showSheet(ActiveSheet.DECODER) },
+                    onSelectSleepTimer = { viewModel.showSheet(ActiveSheet.SLEEP_TIMER) },
+                    onSelectMediaInfo = { viewModel.showSheet(ActiveSheet.MEDIA_INFO) },
+                    onToggleStats = viewModel::toggleDebugOverlay,
+                    onDeleteClick = executeDelete,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
             ActiveSheet.NONE -> {}
         }
     }
+}
 }
 
 @Composable
@@ -427,10 +409,33 @@ fun PlayerScreen(
     onToggleAudioMode: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
     onToggleABRepeat: () -> Unit = {},
+    onResumePlayback: () -> Unit = {},
+    onStartOver: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
+    onPipModeChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val activity = context as? android.app.Activity
+    val componentActivity = context as? androidx.activity.ComponentActivity
+    val isActivityInPip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+        activity?.isInPictureInPictureMode == true
+    } else false
+    val isInPip = uiState.isInPipMode || isActivityInPip
+
+    DisposableEffect(componentActivity) {
+        if (componentActivity == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
+            return@DisposableEffect onDispose {}
+        }
+        val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
+            onPipModeChanged(info.isInPictureInPictureMode)
+        }
+        componentActivity.addOnPictureInPictureModeChangedListener(listener)
+        onDispose {
+            componentActivity.removeOnPictureInPictureModeChangedListener(listener)
+        }
+    }
+
     val coroutineScope = rememberCoroutineScope()
 
     var doubleTapFeedback by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
@@ -515,8 +520,8 @@ fun PlayerScreen(
     }
 
     // Auto immersive mode for video playback
-    LaunchedEffect(uiState.isControlsVisible, uiState.mediaItem?.isAudio) {
-        if (uiState.mediaItem?.isAudio != true) {
+    LaunchedEffect(uiState.isControlsVisible, uiState.mediaItem?.isAudio, isInPip) {
+        if (uiState.mediaItem?.isAudio != true && !isInPip) {
             activity?.window?.let { window ->
                 val insetsController = WindowCompat.getInsetsController(window, window.decorView)
                 insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -621,75 +626,88 @@ fun PlayerScreen(
         }
 
         // Layer 2: Gesture Detection
-        GestureOverlay(
-            isLocked = uiState.isLocked,
-            onSingleTap = {
-                if (uiState.isLocked) {
-                    isUnlockButtonVisible = true
-                    unlockHideJob?.cancel()
-                    unlockHideJob = coroutineScope.launch {
-                        delay(2500L)
-                        isUnlockButtonVisible = false
+        if (!isInPip) {
+            GestureOverlay(
+                isLocked = uiState.isLocked,
+                onSingleTap = {
+                    if (uiState.isLocked) {
+                        isUnlockButtonVisible = true
+                        unlockHideJob?.cancel()
+                        unlockHideJob = coroutineScope.launch {
+                            delay(2500L)
+                            isUnlockButtonVisible = false
+                        }
+                    } else {
+                        onSingleTap()
                     }
-                } else {
-                    onSingleTap()
-                }
-            },
-            onDoubleTapSeek = { delta ->
-                val isForward = delta.isPositive()
-                val sec = Math.abs(delta.inWholeSeconds).toInt()
-                val currentSec = if (doubleTapFeedback?.first == isForward) {
-                    (doubleTapFeedback?.second ?: 0) + sec
-                } else {
-                    sec
-                }
-                doubleTapFeedback = Pair(isForward, currentSec)
-                doubleTapJob?.cancel()
-                doubleTapJob = coroutineScope.launch {
-                    delay(800L)
-                    doubleTapFeedback = null
-                }
-                onSeekBy(delta)
-            },
-            onBrightnessDrag = onBrightnessDrag,
-            onVolumeDrag = onVolumeDrag,
-            onSeekDrag = onSeekDrag,
-            onDragEnd = onDragEnd,
-            doubleTapSeekSeconds = uiState.doubleTapSeekSeconds,
-            volumeGestureEnabled = uiState.volumeGestureEnabled,
-            brightnessGestureEnabled = uiState.brightnessGestureEnabled,
-            seekGestureEnabled = uiState.seekGestureEnabled,
-            onFastForwardStart = {
-                speedBeforeFastForward = uiState.playbackSpeed
-                isFastForwardingActive = true
-                onSetSpeed(2.0f)
-            },
-            onFastForwardEnd = {
-                isFastForwardingActive = false
-                onSetSpeed(speedBeforeFastForward)
-            },
-        )
+                },
+                onDoubleTapSeek = { delta ->
+                    val isForward = delta.isPositive()
+                    val sec = Math.abs(delta.inWholeSeconds).toInt()
+                    val currentSec = if (doubleTapFeedback?.first == isForward) {
+                        (doubleTapFeedback?.second ?: 0) + sec
+                    } else {
+                        sec
+                    }
+                    doubleTapFeedback = Pair(isForward, currentSec)
+                    doubleTapJob?.cancel()
+                    doubleTapJob = coroutineScope.launch {
+                        delay(800L)
+                        doubleTapFeedback = null
+                    }
+                    onSeekBy(delta)
+                },
+                onBrightnessDrag = onBrightnessDrag,
+                onVolumeDrag = onVolumeDrag,
+                onSeekDrag = onSeekDrag,
+                onDragEnd = onDragEnd,
+                doubleTapSeekSeconds = uiState.doubleTapSeekSeconds,
+                volumeGestureEnabled = uiState.volumeGestureEnabled,
+                brightnessGestureEnabled = uiState.brightnessGestureEnabled,
+                seekGestureEnabled = uiState.seekGestureEnabled,
+                onFastForwardStart = {
+                    speedBeforeFastForward = uiState.playbackSpeed
+                    isFastForwardingActive = true
+                    onSetSpeed(2.0f)
+                },
+                onFastForwardEnd = {
+                    isFastForwardingActive = false
+                    onSetSpeed(speedBeforeFastForward)
+                },
+            )
+        }
 
         // Layer 3: Controls Overlay
-        PlaybackControls(
-            uiState = uiState,
-            onBackClick = onBackClick,
-            onTogglePlayPause = onTogglePlayPause,
-            onSeekTo = onSeekTo,
-            onSeekBy = onSeekBy,
-            onPlayNext = onPlayNext,
-            onPlayPrevious = onPlayPrevious,
-            onToggleLock = onToggleLock,
-            onShowSheet = onShowSheet,
-            onToggleDebugOverlay = onToggleDebugOverlay,
-            onToggleAudioMode = onToggleAudioMode,
-            onDeleteClick = onDeleteClick,
-            onToggleABRepeat = onToggleABRepeat,
-        )
+        if (!isInPip) {
+            PlaybackControls(
+                uiState = uiState,
+                onBackClick = onBackClick,
+                onTogglePlayPause = onTogglePlayPause,
+                onSeekTo = onSeekTo,
+                onSeekBy = onSeekBy,
+                onPlayNext = onPlayNext,
+                onPlayPrevious = onPlayPrevious,
+                onToggleLock = onToggleLock,
+                onShowSheet = onShowSheet,
+                onToggleDebugOverlay = onToggleDebugOverlay,
+                onToggleAudioMode = onToggleAudioMode,
+                onDeleteClick = onDeleteClick,
+                onToggleABRepeat = onToggleABRepeat,
+                onToggleOrientation = {
+                    val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    activity?.requestedOrientation = if (isLandscape) {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    } else {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+                },
+                onEnterPip = onEnterPip,
+            )
+        }
 
         // Layer 3.4: YouTube-Style 2.0x Fast Forward Pill
         AnimatedVisibility(
-            visible = isFastForwardingActive,
+            visible = isFastForwardingActive && !isInPip,
             enter = fadeIn(tween(150)) + scaleIn(tween(150)),
             exit = fadeOut(tween(150)) + scaleOut(tween(150)),
             modifier = Modifier
@@ -724,7 +742,7 @@ fun PlayerScreen(
 
         // Layer 3.5: Minimal Floating Unlock Button (Left thumb edge access)
         AnimatedVisibility(
-            visible = uiState.isLocked && isUnlockButtonVisible,
+            visible = uiState.isLocked && isUnlockButtonVisible && !isInPip,
             enter = fadeIn(tween(150)) + scaleIn(tween(150)),
             exit = fadeOut(tween(250)) + scaleOut(tween(250)),
             modifier = Modifier
@@ -760,7 +778,7 @@ fun PlayerScreen(
 
         // Volume Indicator HUD
         AnimatedVisibility(
-            visible = uiState.volumePercent != null,
+            visible = uiState.volumePercent != null && !isInPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 48.dp),
@@ -782,7 +800,7 @@ fun PlayerScreen(
 
         // Brightness Indicator HUD
         AnimatedVisibility(
-            visible = uiState.brightnessPercent != null,
+            visible = uiState.brightnessPercent != null && !isInPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 48.dp),
@@ -804,7 +822,7 @@ fun PlayerScreen(
 
         // Double-Tap Seek Indicator HUD
         AnimatedVisibility(
-            visible = doubleTapFeedback != null,
+            visible = doubleTapFeedback != null && !isInPip,
             enter = scaleIn() + fadeIn(),
             exit = scaleOut() + fadeOut(),
             modifier = Modifier
@@ -842,7 +860,7 @@ fun PlayerScreen(
 
         // Horizontal Seek Drag HUD
         AnimatedVisibility(
-            visible = uiState.seekPreviewPosition != null,
+            visible = uiState.seekPreviewPosition != null && !isInPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
@@ -875,7 +893,7 @@ fun PlayerScreen(
 
         // Debug Overlay HUD (Stats for Nerds)
         AnimatedVisibility(
-            visible = uiState.debugOverlayEnabled,
+            visible = uiState.debugOverlayEnabled && !isInPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopStart),
@@ -886,16 +904,84 @@ fun PlayerScreen(
             )
         }
 
+        // Resume Prompt Floating Card
+        AnimatedVisibility(
+            visible = uiState.resumePromptPositionMs != null && !uiState.isLocked && !isInPip,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(250)) { it / 2 },
+            exit = fadeOut(tween(200)) + slideOutVertically(tween(250)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 96.dp)
+                .padding(horizontal = 16.dp),
+        ) {
+            uiState.resumePromptPositionMs?.let { resumeMs ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Black.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
+                    shadowElevation = 8.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column {
+                            Text(
+                                text = "Resume playback?",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "From ${TimeFormatter.formatDuration(resumeMs)}",
+                                style = LumioTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.7f),
+                            )
+                        }
+                        Button(
+                            onClick = onResumePlayback,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LumioTheme.colors.primary,
+                                contentColor = LumioTheme.colors.onPrimary,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Resume",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onStartOver,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = Color.White,
+                            ),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Start Over",
+                                style = LumioTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // Error Recovery Overlay
-        uiState.error?.let { err ->
-            ErrorRecoveryCard(
-                error = err,
-                onRetry = { onSeekTo(uiState.currentPosition) },
-                onTrySoftwareDecoder = { onShowSheet(ActiveSheet.DECODER) },
-                onViewDiagnostics = { onShowSheet(ActiveSheet.MEDIA_INFO) },
-                onRemoveFromLibrary = onDeleteClick,
-            )
+        if (!isInPip) {
+            uiState.error?.let { err ->
+                ErrorRecoveryCard(
+                    error = err,
+                    onRetry = { onSeekTo(uiState.currentPosition) },
+                    onTrySoftwareDecoder = { onShowSheet(ActiveSheet.DECODER) },
+                    onViewDiagnostics = { onShowSheet(ActiveSheet.MEDIA_INFO) },
+                    onRemoveFromLibrary = onDeleteClick,
+                )
+            }
         }
     }
 }
@@ -906,16 +992,27 @@ private fun AudioPlaybackSurface(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LumioTheme.colors.background.luminance() < 0.5f
+    val surfaceColors = if (isDark) {
+        listOf(
+            LumioTheme.colors.primary.copy(alpha = 0.25f),
+            LumioTheme.colors.surfaceContainerLowest,
+            Color.Black,
+        )
+    } else {
+        listOf(
+            LumioTheme.colors.primary.copy(alpha = 0.12f),
+            LumioTheme.colors.surfaceContainerLowest,
+            LumioTheme.colors.background,
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(
-                        LumioTheme.colors.primary.copy(alpha = 0.25f),
-                        LumioTheme.colors.surfaceContainerLowest,
-                        Color.Black,
-                    ),
+                    colors = surfaceColors,
                     radius = 1200f,
                 ),
             ),
@@ -975,7 +1072,7 @@ private fun AudioPlaybackSurface(
             Text(
                 text = mediaItem.title,
                 style = LumioTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = LumioTheme.colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,

@@ -62,6 +62,7 @@ class PlayerViewModel @Inject constructor(
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
     private var lyricsJob: Job? = null
+    private var resumePromptJob: Job? = null
     private var currentMediaItem: MediaItem? = null
 
     init {
@@ -333,19 +334,32 @@ class PlayerViewModel @Inject constructor(
 
             if (item != null) {
                 currentMediaItem = item
-                val startPos = if (item.isAudio) {
-                    Duration.ZERO
-                } else {
-                    val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
-                    savedPos?.let {
-                        if (it.audioDelayMs != 0L) {
-                            setAudioDelay(it.audioDelayMs)
-                        }
-                        if (it.subtitleDelayMs != 0L) {
-                            setSubtitleDelay(it.subtitleDelayMs)
-                        }
+                val savedPos = if (item.isAudio) null else {
+                    mediaRepository.getPlaybackPosition(item.id).first()
+                        ?: (if (item.path.isNotBlank()) mediaRepository.getPlaybackPosition(item.path).first() else null)
+                        ?: (if (item.uri.isNotBlank()) mediaRepository.getPlaybackPosition(item.uri).first() else null)
+                        ?: mediaRepository.getPlaybackPosition(mediaItemId).first()
+                }
+                savedPos?.let {
+                    if (it.audioDelayMs != 0L) {
+                        setAudioDelay(it.audioDelayMs)
                     }
-                    savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+                    if (it.subtitleDelayMs != 0L) {
+                        setSubtitleDelay(it.subtitleDelayMs)
+                    }
+                }
+                val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+                val shouldShowResume = !item.isAudio && savedPos != null && savedPos.positionMs >= 5_000L &&
+                    (item.durationMs <= 0L || savedPos.positionMs < item.durationMs - 10_000L)
+                if (shouldShowResume) {
+                    _uiState.update { it.copy(resumePromptPositionMs = savedPos!!.positionMs) }
+                    resumePromptJob?.cancel()
+                    resumePromptJob = viewModelScope.launch {
+                        delay(6000L)
+                        _uiState.update { it.copy(resumePromptPositionMs = null) }
+                    }
+                } else {
+                    _uiState.update { it.copy(resumePromptPositionMs = null) }
                 }
 
                 val folderItems = if (item.folderId.isNotBlank()) {
@@ -417,6 +431,26 @@ class PlayerViewModel @Inject constructor(
                     mimeType = if (isAudioGuess) "audio/*" else "video/*",
                 )
 
+                val savedPos = if (directItem.isAudio) null else {
+                    mediaRepository.getPlaybackPosition(directItem.id).first()
+                        ?: (if (directItem.path.isNotBlank()) mediaRepository.getPlaybackPosition(directItem.path).first() else null)
+                        ?: (if (directItem.uri.isNotBlank()) mediaRepository.getPlaybackPosition(directItem.uri).first() else null)
+                        ?: mediaRepository.getPlaybackPosition(mediaItemId).first()
+                }
+                val startPos = savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+                val shouldShowResume = !directItem.isAudio && savedPos != null && savedPos.positionMs >= 5_000L &&
+                    (directItem.durationMs <= 0L || savedPos.positionMs < directItem.durationMs - 10_000L)
+                if (shouldShowResume) {
+                    _uiState.update { it.copy(resumePromptPositionMs = savedPos!!.positionMs) }
+                    resumePromptJob?.cancel()
+                    resumePromptJob = viewModelScope.launch {
+                        delay(6000L)
+                        _uiState.update { it.copy(resumePromptPositionMs = null) }
+                    }
+                } else {
+                    _uiState.update { it.copy(resumePromptPositionMs = null) }
+                }
+
                 val siblingQueue = if (localPath != null) {
                     try {
                         val parentFile = java.io.File(localPath).parentFile
@@ -457,7 +491,7 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = directItem
                 _uiState.update { it.copy(mediaItem = directItem) }
                 loadLyricsFor(directItem)
-                playbackEngine.load(directItem, directQueue, Duration.ZERO)
+                playbackEngine.load(directItem, directQueue, startPos)
                 playbackEngine.play()
                 return@launch
             }
@@ -817,7 +851,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleControlsVisibility() {
-        if (_uiState.value.isLocked) return
+        if (_uiState.value.isLocked || _uiState.value.isInPipMode) return
         val newVisibility = !_uiState.value.isControlsVisible
         _uiState.update { it.copy(isControlsVisible = newVisibility) }
         if (newVisibility && _uiState.value.isPlaying) {
@@ -825,6 +859,34 @@ class PlayerViewModel @Inject constructor(
         } else {
             cancelControlsHide()
         }
+    }
+
+    fun setPipMode(isInPip: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                isInPipMode = isInPip,
+                isControlsVisible = if (isInPip) false else current.isControlsVisible,
+                activeSheet = if (isInPip) ActiveSheet.NONE else current.activeSheet,
+                resumePromptPositionMs = if (isInPip) null else current.resumePromptPositionMs,
+            )
+        }
+        if (isInPip) {
+            cancelControlsHide()
+            resumePromptJob?.cancel()
+        }
+    }
+
+    fun prepareForPip() {
+        _uiState.update {
+            it.copy(
+                isInPipMode = true,
+                isControlsVisible = false,
+                activeSheet = ActiveSheet.NONE,
+                resumePromptPositionMs = null,
+            )
+        }
+        cancelControlsHide()
+        resumePromptJob?.cancel()
     }
 
     fun toggleLock() {
@@ -842,13 +904,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun showSheet(sheet: ActiveSheet) {
+        if (_uiState.value.isInPipMode) return
         _uiState.update { it.copy(activeSheet = sheet) }
         cancelControlsHide()
     }
 
     fun dismissSheet() {
         _uiState.update { it.copy(activeSheet = ActiveSheet.NONE) }
-        if (_uiState.value.isPlaying) scheduleControlsHide()
+        if (_uiState.value.isPlaying && !_uiState.value.isInPipMode) scheduleControlsHide()
     }
 
     fun onBrightnessChanged(percent: Float?) {
@@ -949,17 +1012,40 @@ class PlayerViewModel @Inject constructor(
             item.durationMs.milliseconds
         }
         if (dur > Duration.ZERO) {
-            mediaRepository.savePlaybackPosition(
-                PlaybackPosition(
-                    mediaItemId = item.id,
-                    positionMs = pos.inWholeMilliseconds,
-                    durationMs = dur.inWholeMilliseconds,
-                    playbackSpeed = _uiState.value.playbackSpeed,
-                    audioDelayMs = _uiState.value.audioDelayMs,
-                    subtitleDelayMs = _uiState.value.subtitleDelayMs,
-                ),
+            val playbackPos = PlaybackPosition(
+                mediaItemId = item.id,
+                positionMs = pos.inWholeMilliseconds,
+                durationMs = dur.inWholeMilliseconds,
+                playbackSpeed = _uiState.value.playbackSpeed,
+                audioDelayMs = _uiState.value.audioDelayMs,
+                subtitleDelayMs = _uiState.value.subtitleDelayMs,
+                updatedAt = System.currentTimeMillis(),
             )
+            mediaRepository.savePlaybackPosition(playbackPos)
+            if (item.path.isNotBlank() && item.path != item.id) {
+                mediaRepository.savePlaybackPosition(playbackPos.copy(mediaItemId = item.path))
+            }
         }
+    }
+
+    fun resumePlayback() {
+        val pos = _uiState.value.resumePromptPositionMs ?: return
+        resumePromptJob?.cancel()
+        _uiState.update { it.copy(resumePromptPositionMs = null) }
+        seekTo(pos.milliseconds)
+        playbackEngine.play()
+    }
+
+    fun startOverPlayback() {
+        resumePromptJob?.cancel()
+        _uiState.update { it.copy(resumePromptPositionMs = null) }
+        seekTo(Duration.ZERO)
+        playbackEngine.play()
+    }
+
+    fun dismissResumePrompt() {
+        resumePromptJob?.cancel()
+        _uiState.update { it.copy(resumePromptPositionMs = null) }
     }
 
 
@@ -1169,6 +1255,7 @@ class PlayerViewModel @Inject constructor(
         periodicSaveJob?.cancel()
         controlsHideJob?.cancel()
         lyricsJob?.cancel()
+        resumePromptJob?.cancel()
         kotlinx.coroutines.CoroutineScope(ioDispatcher + kotlinx.coroutines.NonCancellable).launch {
             saveCurrentPosition()
         }
