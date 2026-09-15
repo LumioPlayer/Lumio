@@ -71,12 +71,15 @@ data class PlayerUiState(
     val forceAudioMode: Boolean = false,
     val subtitleStyle: org.lumio.feature.player.model.SubtitleStyleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(),
     val subtitleDelayMs: Long = 0L,
+    val audioDelayMs: Long = 0L,
     val subtitleSpeed: Float = 1.0f,
     val activeExternalSubtitleUri: String? = null,
     val activeExternalSubtitleName: String? = null,
     val activeSubtitleCueText: String? = null,
     val isExternalSubtitleActive: Boolean = false,
     val subtitleNotificationMessage: String? = null,
+    val abRepeatStart: Duration? = null,
+    val abRepeatEnd: Duration? = null,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true

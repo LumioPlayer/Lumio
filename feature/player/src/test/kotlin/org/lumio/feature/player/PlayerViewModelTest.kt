@@ -26,6 +26,7 @@ import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import org.lumio.media.playback.api.MockPlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private class FakeMediaRepository : MediaRepository {
@@ -67,6 +68,9 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun deletePlaylist(id: String) {}
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = flowOf(emptyList())
+    override suspend fun deleteMediaItem(id: String) {
+        items.value = items.value.filter { it.id != id }
+    }
 }
 
 private class FakeUserDataRepository : UserDataRepository {
@@ -447,6 +451,24 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun audioDelay_adjustsAndResetsProperly() = runTest(testDispatcher) {
+        viewModel.setAudioDelay(200L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(200L)
+        assertThat(mockEngine.audioDelayMs).isEqualTo(200L)
+
+        viewModel.adjustAudioDelay(-50L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(150L)
+        assertThat(mockEngine.audioDelayMs).isEqualTo(150L)
+
+        viewModel.resetAudioDelay()
+        runCurrent()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(0L)
+        assertThat(mockEngine.audioDelayMs).isEqualTo(0L)
+    }
+
+    @Test
     fun subtitleSpeed_updatesUiStateWithinBounds() = runTest(testDispatcher) {
         viewModel.setSubtitleSpeed(1.25f)
         runCurrent()
@@ -455,6 +477,32 @@ class PlayerViewModelTest {
         viewModel.setSubtitleSpeed(3.0f)
         runCurrent()
         assertThat(viewModel.uiState.value.subtitleSpeed).isEqualTo(2.0f)
+    }
+
+    @Test
+    fun abRepeat_cyclesPointsAndLoopsProperly() = runTest(testDispatcher) {
+        mockEngine.seekTo(10_000.milliseconds)
+        runCurrent()
+
+        // First toggle sets A
+        viewModel.toggleABRepeat()
+        runCurrent()
+        assertThat(viewModel.uiState.value.abRepeatStart).isEqualTo(10_000.milliseconds)
+        assertThat(viewModel.uiState.value.abRepeatEnd).isNull()
+
+        // Advance position and second toggle sets B
+        mockEngine.seekTo(25_000.milliseconds)
+        runCurrent()
+        viewModel.toggleABRepeat()
+        runCurrent()
+        assertThat(viewModel.uiState.value.abRepeatStart).isEqualTo(10_000.milliseconds)
+        assertThat(viewModel.uiState.value.abRepeatEnd).isEqualTo(25_000.milliseconds)
+
+        // Third toggle clears A-B
+        viewModel.toggleABRepeat()
+        runCurrent()
+        assertThat(viewModel.uiState.value.abRepeatStart).isNull()
+        assertThat(viewModel.uiState.value.abRepeatEnd).isNull()
     }
 
     @Test

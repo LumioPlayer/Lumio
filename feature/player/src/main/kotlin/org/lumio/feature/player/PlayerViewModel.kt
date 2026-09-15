@@ -61,7 +61,6 @@ class PlayerViewModel @Inject constructor(
 
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
-    private var sleepTimerJob: Job? = null
     private var lyricsJob: Job? = null
     private var currentMediaItem: MediaItem? = null
 
@@ -102,6 +101,12 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.position.collect { pos ->
+                val startA = _uiState.value.abRepeatStart
+                val endB = _uiState.value.abRepeatEnd
+                if (startA != null && endB != null && pos >= endB) {
+                    playbackEngine.seekTo(startA)
+                    return@collect
+                }
                 val lyrics = _uiState.value.lyrics
                 val activeIdx = if (lyrics != null && lyrics.lines.isNotEmpty()) {
                     val posMs = pos.inWholeMilliseconds
@@ -135,6 +140,12 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackEngine.errors.collect { err ->
                 _uiState.update { it.copy(error = err) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.sleepTimerMinutes.collect { remaining ->
+                _uiState.update { it.copy(sleepTimerRemainingMinutes = remaining) }
             }
         }
 
@@ -326,6 +337,14 @@ class PlayerViewModel @Inject constructor(
                     Duration.ZERO
                 } else {
                     val savedPos = mediaRepository.getPlaybackPosition(mediaItemId).first()
+                    savedPos?.let {
+                        if (it.audioDelayMs != 0L) {
+                            setAudioDelay(it.audioDelayMs)
+                        }
+                        if (it.subtitleDelayMs != 0L) {
+                            setSubtitleDelay(it.subtitleDelayMs)
+                        }
+                    }
                     savedPos?.positionMs?.milliseconds ?: Duration.ZERO
                 }
 
@@ -653,6 +672,45 @@ class PlayerViewModel @Inject constructor(
         setSubtitleDelay(0L)
     }
 
+    fun setAudioDelay(delayMs: Long) {
+        val clamped = delayMs.coerceIn(-1000L, 1000L)
+        _uiState.update { it.copy(audioDelayMs = clamped) }
+        playbackEngine.setAudioDelay(clamped)
+    }
+
+    fun adjustAudioDelay(deltaMs: Long) {
+        setAudioDelay(_uiState.value.audioDelayMs + deltaMs)
+    }
+
+    fun resetAudioDelay() {
+        setAudioDelay(0L)
+    }
+
+    fun toggleABRepeat() {
+        val current = _uiState.value.currentPosition
+        val start = _uiState.value.abRepeatStart
+        val end = _uiState.value.abRepeatEnd
+        when {
+            start == null -> {
+                _uiState.update { it.copy(abRepeatStart = current, abRepeatEnd = null) }
+            }
+            end == null -> {
+                if (current > start) {
+                    _uiState.update { it.copy(abRepeatEnd = current) }
+                } else {
+                    _uiState.update { it.copy(abRepeatStart = current, abRepeatEnd = start) }
+                }
+            }
+            else -> {
+                _uiState.update { it.copy(abRepeatStart = null, abRepeatEnd = null) }
+            }
+        }
+    }
+
+    fun clearABRepeat() {
+        _uiState.update { it.copy(abRepeatStart = null, abRepeatEnd = null) }
+    }
+
     fun setSubtitleSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         _uiState.update { it.copy(subtitleSpeed = clamped) }
@@ -779,39 +837,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setSleepTimer(minutes: Int?) {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-
-        if (minutes == null) {
-            _uiState.update { it.copy(sleepTimerRemainingMinutes = null) }
-            return
-        }
-
-        if (minutes == -1) {
-            // End of Current Video
-            _uiState.update { it.copy(sleepTimerRemainingMinutes = -1) }
-            sleepTimerJob = viewModelScope.launch {
-                playbackEngine.state.collect { state ->
-                    if (state is PlaybackState.Ended) {
-                        playbackEngine.pause()
-                        _uiState.update { it.copy(sleepTimerRemainingMinutes = null) }
-                        sleepTimerJob?.cancel()
-                    }
-                }
-            }
-        } else if (minutes > 0) {
-            _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes) }
-            sleepTimerJob = viewModelScope.launch {
-                var remaining = minutes
-                while (isActive && remaining > 0) {
-                    delay(60_000L)
-                    remaining -= 1
-                    _uiState.update { it.copy(sleepTimerRemainingMinutes = remaining) }
-                }
-                playbackEngine.pause()
-                _uiState.update { it.copy(sleepTimerRemainingMinutes = null) }
-            }
-        }
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes) }
+        playbackEngine.setSleepTimer(minutes)
     }
 
     fun showSheet(sheet: ActiveSheet) {
@@ -869,6 +896,10 @@ class PlayerViewModel @Inject constructor(
         equalizerController?.resetToFlat()
     }
 
+    fun setLoudnessGain(gainMb: Int) {
+        equalizerController?.setLoudnessGain(gainMb)
+    }
+
     fun onSeekPreview(position: Duration?) {
         _uiState.update { it.copy(seekPreviewPosition = position) }
     }
@@ -924,6 +955,8 @@ class PlayerViewModel @Inject constructor(
                     positionMs = pos.inWholeMilliseconds,
                     durationMs = dur.inWholeMilliseconds,
                     playbackSpeed = _uiState.value.playbackSpeed,
+                    audioDelayMs = _uiState.value.audioDelayMs,
+                    subtitleDelayMs = _uiState.value.subtitleDelayMs,
                 ),
             )
         }
@@ -1099,15 +1132,47 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun deleteCurrentMedia(
+        context: android.content.Context,
+        onConsentRequired: (androidx.activity.result.IntentSenderRequest) -> Unit,
+        onDeleted: () -> Unit,
+    ) {
+        val item = _uiState.value.mediaItem ?: return
+        viewModelScope.launch {
+            // Safety check: Stop playback before deletion
+            playbackEngine.stop()
+            _uiState.update { it.copy(mediaItem = null) }
+
+            when (val res = org.lumio.core.platform.storage.FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+                is org.lumio.core.platform.storage.DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onDeleted()
+                }
+                is org.lumio.core.platform.storage.DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is org.lumio.core.platform.storage.DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onDeleted()
+                }
+            }
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemId: String) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
     public override fun onCleared() {
-        super.onCleared()
         periodicSaveJob?.cancel()
         controlsHideJob?.cancel()
-        sleepTimerJob?.cancel()
         lyricsJob?.cancel()
-        viewModelScope.launch {
+        kotlinx.coroutines.CoroutineScope(ioDispatcher + kotlinx.coroutines.NonCancellable).launch {
             saveCurrentPosition()
         }
+        super.onCleared()
     }
 }
 

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -142,6 +144,7 @@ fun LumioAudioPlayer(
     onSetVolume: (Float) -> Unit = {},
     onToggleMute: () -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -236,7 +239,23 @@ fun LumioAudioPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .pointerInput(Unit) {
+                        var dragDistanceY = 0f
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragDistanceY > 60f) {
+                                    onBackClick()
+                                }
+                                dragDistanceY = 0f
+                            },
+                            onDragCancel = { dragDistanceY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragDistanceY += dragAmount
+                            },
+                        )
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -341,6 +360,20 @@ fun LumioAudioPlayer(
                             onClick = {
                                 showActionMenu = false
                                 onShowSheet(ActiveSheet.MEDIA_INFO)
+                            },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete File", color = LumioTheme.colors.error) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete File", tint = LumioTheme.colors.error)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onDeleteClick()
                             },
                         )
                     }

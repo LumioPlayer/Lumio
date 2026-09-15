@@ -133,6 +133,44 @@ fun PlayerRoute(
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
 
+    var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            itemPendingConsentDelete?.let { id ->
+                viewModel.onConsentDeleteSuccess(id)
+                android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+                handleBack()
+            }
+        }
+        itemPendingConsentDelete = null
+    }
+
+    val requestDelete = {
+        showDeleteConfirmDialog = true
+    }
+
+    val executeDelete = {
+        showDeleteConfirmDialog = false
+        val item = uiState.mediaItem
+        if (item != null) {
+            viewModel.deleteCurrentMedia(
+                context = context,
+                onConsentRequired = { request ->
+                    itemPendingConsentDelete = item.id
+                    deleteConsentLauncher.launch(request)
+                },
+                onDeleted = {
+                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+                    handleBack()
+                },
+            )
+        }
+    }
+
     val subtitlePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -146,6 +184,43 @@ fun PlayerRoute(
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             viewModel.clearSubtitleNotification()
         }
+    }
+
+    if (showDeleteConfirmDialog) {
+        val item = uiState.mediaItem
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            title = {
+                Text(
+                    text = "Delete file?",
+                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to permanently delete \"${item?.title ?: "this file"}\" from your device? This action cannot be undone.",
+                    style = LumioTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = executeDelete,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.error,
+                        contentColor = LumioTheme.colors.onError,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteConfirmDialog = false },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -173,6 +248,7 @@ fun PlayerRoute(
                 onSetVolume = viewModel::setSystemVolume,
                 onToggleMute = viewModel::toggleMute,
                 onToggleAudioMode = viewModel::toggleAudioMode,
+                onDeleteClick = requestDelete,
             )
         } else {
             PlayerScreen(
@@ -216,6 +292,8 @@ fun PlayerRoute(
                 },
                 onToggleDebugOverlay = viewModel::toggleDebugOverlay,
                 onToggleAudioMode = viewModel::toggleAudioMode,
+                onDeleteClick = requestDelete,
+                onToggleABRepeat = viewModel::toggleABRepeat,
             )
         }
 
@@ -225,6 +303,9 @@ fun PlayerRoute(
                 AudioTrackSheet(
                     tracks = uiState.tracksState.audioTracks,
                     selectedTrackId = uiState.tracksState.selectedAudioTrackId,
+                    audioDelayMs = uiState.audioDelayMs,
+                    onAdjustAudioDelay = viewModel::adjustAudioDelay,
+                    onResetAudioDelay = viewModel::resetAudioDelay,
                     onTrackSelect = viewModel::selectAudioTrack,
                     onDismiss = viewModel::dismissSheet,
                 )
@@ -262,6 +343,7 @@ fun PlayerRoute(
                 MediaInfoSheet(
                     uiState = uiState,
                     onDismiss = viewModel::dismissSheet,
+                    onDeleteClick = requestDelete,
                 )
             }
             ActiveSheet.ASPECT_RATIO -> {
@@ -302,6 +384,7 @@ fun PlayerRoute(
                     onSelectPreset = viewModel::selectEqualizerPreset,
                     onReset = viewModel::resetEqualizer,
                     onDismiss = viewModel::dismissSheet,
+                    onLoudnessGainChange = viewModel::setLoudnessGain,
                 )
             }
             ActiveSheet.DECODER -> {
@@ -342,6 +425,8 @@ fun PlayerScreen(
     onDragEnd: () -> Unit,
     onToggleDebugOverlay: () -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
+    onToggleABRepeat: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -350,6 +435,8 @@ fun PlayerScreen(
 
     var doubleTapFeedback by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var doubleTapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var isFastForwardingActive by remember { mutableStateOf(false) }
+    var speedBeforeFastForward by remember { mutableStateOf(1.0f) }
 
     // Auto orientation detection based on video dimensions and rotation metadata
     var lastOrientedMediaId by remember { mutableStateOf<String?>(null) }
@@ -399,11 +486,25 @@ fun PlayerScreen(
         }
     }
 
+    // Keep screen on during video playback, release when paused
+    DisposableEffect(uiState.isPlaying, uiState.mediaItem?.isAudio) {
+        val window = activity?.window
+        if (uiState.isPlaying && uiState.mediaItem?.isAudio != true) {
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     // Restore system brightness, orientation & system bars when leaving player
     DisposableEffect(Unit) {
         onDispose {
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.window?.let { window ->
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val layoutParams = window.attributes
                 layoutParams.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 window.attributes = layoutParams
@@ -558,6 +659,15 @@ fun PlayerScreen(
             volumeGestureEnabled = uiState.volumeGestureEnabled,
             brightnessGestureEnabled = uiState.brightnessGestureEnabled,
             seekGestureEnabled = uiState.seekGestureEnabled,
+            onFastForwardStart = {
+                speedBeforeFastForward = uiState.playbackSpeed
+                isFastForwardingActive = true
+                onSetSpeed(2.0f)
+            },
+            onFastForwardEnd = {
+                isFastForwardingActive = false
+                onSetSpeed(speedBeforeFastForward)
+            },
         )
 
         // Layer 3: Controls Overlay
@@ -573,27 +683,63 @@ fun PlayerScreen(
             onShowSheet = onShowSheet,
             onToggleDebugOverlay = onToggleDebugOverlay,
             onToggleAudioMode = onToggleAudioMode,
+            onDeleteClick = onDeleteClick,
+            onToggleABRepeat = onToggleABRepeat,
         )
 
-        // Layer 3.5: Minimal Floating Unlock Button (Clean, unobtrusive, no dimming overlay)
+        // Layer 3.4: YouTube-Style 2.0x Fast Forward Pill
+        AnimatedVisibility(
+            visible = isFastForwardingActive,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+            exit = fadeOut(tween(150)) + scaleOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 16.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "2.0x",
+                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LumioTheme.colors.primary,
+                    )
+                    Icon(
+                        imageVector = Icons.Default.FastForward,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        // Layer 3.5: Minimal Floating Unlock Button (Left thumb edge access)
         AnimatedVisibility(
             visible = uiState.isLocked && isUnlockButtonVisible,
             enter = fadeIn(tween(150)) + scaleIn(tween(150)),
             exit = fadeOut(tween(250)) + scaleOut(tween(250)),
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(20.dp),
+                .align(Alignment.CenterStart)
+                .padding(start = 16.dp),
         ) {
             Surface(
                 onClick = onToggleLock,
                 shape = RoundedCornerShape(20.dp),
-                color = Color.Black.copy(alpha = 0.8f),
+                color = Color.Black.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -746,6 +892,9 @@ fun PlayerScreen(
             ErrorRecoveryCard(
                 error = err,
                 onRetry = { onSeekTo(uiState.currentPosition) },
+                onTrySoftwareDecoder = { onShowSheet(ActiveSheet.DECODER) },
+                onViewDiagnostics = { onShowSheet(ActiveSheet.MEDIA_INFO) },
+                onRemoveFromLibrary = onDeleteClick,
             )
         }
     }

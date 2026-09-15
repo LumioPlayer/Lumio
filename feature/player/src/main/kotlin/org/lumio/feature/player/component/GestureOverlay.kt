@@ -7,13 +7,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+
+private enum class DragType {
+    NONE,
+    VERTICAL_BRIGHTNESS,
+    VERTICAL_VOLUME,
+    HORIZONTAL_SEEK,
+}
 
 @Composable
 fun GestureOverlay(
@@ -29,8 +46,13 @@ fun GestureOverlay(
     volumeGestureEnabled: Boolean = true,
     brightnessGestureEnabled: Boolean = true,
     seekGestureEnabled: Boolean = true,
+    onFastForwardStart: () -> Unit = {},
+    onFastForwardEnd: () -> Unit = {},
 ) {
-    var isDragging by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val edgeMarginPx = with(density) { 28.dp.toPx() }
 
     val anyDragEnabled = volumeGestureEnabled || brightnessGestureEnabled || seekGestureEnabled
 
@@ -39,52 +61,88 @@ fun GestureOverlay(
             .fillMaxSize()
             .pointerInput(isLocked, anyDragEnabled, volumeGestureEnabled, brightnessGestureEnabled, seekGestureEnabled) {
                 if (!isLocked && anyDragEnabled) {
+                    var activeDragType = DragType.NONE
+                    var initialTouchPos = Offset.Zero
                     var accumulatedSeekDeltaMs = 0L
-                    var dragDirectionLocked: Int = 0 // 0 = uncommitted, 1 = vertical, 2 = horizontal
+                    var totalDragDistance = 0f
+
                     detectDragGestures(
-                        onDragStart = {
-                            isDragging = true
+                        onDragStart = { offset ->
+                            initialTouchPos = offset
+                            activeDragType = DragType.NONE
                             accumulatedSeekDeltaMs = 0L
-                            dragDirectionLocked = 0
+                            totalDragDistance = 0f
                         },
                         onDragEnd = {
-                            isDragging = false
+                            activeDragType = DragType.NONE
                             accumulatedSeekDeltaMs = 0L
-                            dragDirectionLocked = 0
                             onDragEnd()
                         },
                         onDragCancel = {
-                            isDragging = false
+                            activeDragType = DragType.NONE
                             accumulatedSeekDeltaMs = 0L
-                            dragDirectionLocked = 0
                             onDragEnd()
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             val screenWidth = size.width
-                            val startX = change.position.x - dragAmount.x
+                            val screenHeight = size.height
 
-                            if (dragDirectionLocked == 0) {
-                                if (Math.abs(dragAmount.y) > Math.abs(dragAmount.x) * 1.1f) {
-                                    dragDirectionLocked = 1
-                                } else if (Math.abs(dragAmount.x) > Math.abs(dragAmount.y) * 1.1f) {
-                                    dragDirectionLocked = 2
+                            // Lock gesture direction and side based on INITIAL touch position
+                            if (activeDragType == DragType.NONE) {
+                                val dx = abs(dragAmount.x)
+                                val dy = abs(dragAmount.y)
+                                val downX = initialTouchPos.x
+
+                                // Prevent gesture collision with Android system edge back gestures
+                                val isNearEdge = downX < edgeMarginPx || downX > screenWidth - edgeMarginPx
+
+                                if (dy > dx * 1.3f && !isNearEdge) {
+                                    activeDragType = if (downX < screenWidth * 0.5f) {
+                                        if (brightnessGestureEnabled) DragType.VERTICAL_BRIGHTNESS else DragType.NONE
+                                    } else {
+                                        if (volumeGestureEnabled) DragType.VERTICAL_VOLUME else DragType.NONE
+                                    }
+                                } else if (dx > dy * 1.3f) {
+                                    activeDragType = if (seekGestureEnabled) DragType.HORIZONTAL_SEEK else DragType.NONE
                                 }
                             }
 
-                            if (dragDirectionLocked == 1) {
-                                // Vertical swipe (Brightness on left, Volume on right)
-                                val delta = -dragAmount.y / size.height
-                                if (startX < screenWidth * 0.5f) {
-                                    if (brightnessGestureEnabled) onBrightnessDrag(delta)
-                                } else {
-                                    if (volumeGestureEnabled) onVolumeDrag(delta)
+                            when (activeDragType) {
+                                DragType.VERTICAL_BRIGHTNESS -> {
+                                    val delta = -dragAmount.y / screenHeight
+                                    onBrightnessDrag(delta)
+                                    totalDragDistance += abs(dragAmount.y)
+                                    if (totalDragDistance > screenHeight * 0.05f) {
+                                        totalDragDistance = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                 }
-                            } else if (dragDirectionLocked == 2) {
-                                // Horizontal swipe (Seek)
-                                if (seekGestureEnabled) {
-                                    accumulatedSeekDeltaMs += (dragAmount.x * 120).toLong()
+                                DragType.VERTICAL_VOLUME -> {
+                                    val delta = -dragAmount.y / screenHeight
+                                    onVolumeDrag(delta)
+                                    totalDragDistance += abs(dragAmount.y)
+                                    if (totalDragDistance > screenHeight * 0.05f) {
+                                        totalDragDistance = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                                DragType.HORIZONTAL_SEEK -> {
+                                    // Fine scrubbing: vertical displacement from touch origin scales scrub speed
+                                    val verticalDisplacement = abs(change.position.y - initialTouchPos.y)
+                                    val speedMultiplier = when {
+                                        verticalDisplacement > screenHeight * 0.35f -> 0.15f
+                                        verticalDisplacement > screenHeight * 0.20f -> 0.35f
+                                        verticalDisplacement > screenHeight * 0.10f -> 0.60f
+                                        else -> 1.0f
+                                    }
+                                    val normalizedDelta = (dragAmount.x / screenWidth) * speedMultiplier
+                                    val stepMs = (normalizedDelta * 90_000L).toLong() // 90s scrub range at 1x
+                                    accumulatedSeekDeltaMs += stepMs
                                     onSeekDrag(accumulatedSeekDeltaMs)
+                                }
+                                DragType.NONE -> {
+                                    // No action
                                 }
                             }
                         },
@@ -98,12 +156,29 @@ fun GestureOverlay(
                     )
                 } else {
                     detectTapGestures(
+                        onPress = {
+                            var isFastForwarding = false
+                            val holdJob = coroutineScope.launch {
+                                kotlinx.coroutines.delay(450L)
+                                isFastForwarding = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onFastForwardStart()
+                            }
+                            tryAwaitRelease()
+                            holdJob.cancel()
+                            if (isFastForwarding) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onFastForwardEnd()
+                            }
+                        },
                         onTap = { onSingleTap() },
                         onDoubleTap = { offset ->
                             val screenWidth = size.width
                             if (offset.x < screenWidth * 0.4f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onDoubleTapSeek((-doubleTapSeekSeconds).seconds)
                             } else if (offset.x > screenWidth * 0.6f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onDoubleTapSeek(doubleTapSeekSeconds.seconds)
                             }
                         },
