@@ -29,6 +29,7 @@ class DefaultMediaRepositoryTest {
     private val mockPlaylistDao = mockk<org.lumio.data.database.dao.PlaylistDao>(relaxed = true)
     private val mockHistoryDao = mockk<org.lumio.data.database.dao.HistoryDao>(relaxed = true)
     private val mockScanner = mockk<MediaStoreScanner>(relaxed = true)
+    private val mockThumbnailCache = mockk<org.lumio.data.thumbnail.ThumbnailCache>(relaxed = true)
 
     private lateinit var repository: DefaultMediaRepository
 
@@ -42,6 +43,7 @@ class DefaultMediaRepositoryTest {
             playlistDao = mockPlaylistDao,
             historyDao = mockHistoryDao,
             mediaStoreScanner = mockScanner,
+            thumbnailCache = mockThumbnailCache,
             ioDispatcher = testDispatcher,
         )
     }

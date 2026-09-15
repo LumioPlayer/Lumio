@@ -8,6 +8,7 @@ enum class ThemeConfig {
     LIGHT,
     DARK,
     BLACK,
+    AMBER,
 }
 
 typealias DecoderPriority = org.lumio.core.model.playback.DecoderPriority

@@ -37,6 +37,7 @@ class DefaultMediaRepository @Inject constructor(
     private val playlistDao: PlaylistDao,
     private val historyDao: org.lumio.data.database.dao.HistoryDao,
     private val mediaStoreScanner: MediaStoreScanner,
+    private val thumbnailCache: org.lumio.data.thumbnail.ThumbnailCache,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) : MediaRepository {
 
@@ -101,6 +102,14 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun clearPlaybackPosition(mediaItemId: String) = withContext(ioDispatcher) {
         playbackPositionDao.deletePosition(mediaItemId)
+    }
+
+    override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
+        mediaDao.deleteMediaItem(id)
+        playbackPositionDao.deletePosition(id)
+        favoriteDao.removeFavorite(id)
+        historyDao.deleteHistoryForMedia(id)
+        thumbnailCache.remove(id)
     }
 
     override suspend fun toggleFavorite(mediaItemId: String) = withContext(ioDispatcher) {

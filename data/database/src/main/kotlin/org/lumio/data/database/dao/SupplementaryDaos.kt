@@ -30,6 +30,9 @@ interface HistoryDao {
     )
     suspend fun pruneHistory(keepCount: Int = 500)
 
+    @Query("DELETE FROM watch_history WHERE mediaItemId = :mediaItemId")
+    suspend fun deleteHistoryForMedia(mediaItemId: String)
+
     @Query("DELETE FROM watch_history")
     suspend fun clearHistory()
 }
