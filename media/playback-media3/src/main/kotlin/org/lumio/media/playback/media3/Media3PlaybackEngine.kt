@@ -353,6 +353,8 @@ class Media3PlaybackEngine @Inject constructor(
     private val _audioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
+    private var isNewMediaLoadedWithPosition = false
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             updatePlaybackState()
@@ -538,6 +540,7 @@ class Media3PlaybackEngine @Inject constructor(
             .build()
         player.setAudioAttributes(updatedAudioAttributes, true)
 
+        isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
@@ -613,16 +616,18 @@ class Media3PlaybackEngine @Inject constructor(
             .build()
         player.setAudioAttributes(updatedAudioAttributes, true)
 
+        isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
 
     override fun play() {
         ensurePlaybackServiceStarted()
-        if (player.playbackState == Player.STATE_ENDED) {
+        if (!isNewMediaLoadedWithPosition && player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0L)
             player.prepare()
         }
+        isNewMediaLoadedWithPosition = false
         player.play()
     }
 
