@@ -84,11 +84,17 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var currentVideoOutput: Any? = null
 
+    private val audioDelayProcessor = AudioDelayProcessor()
+
     private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
 
     private val _videoDimensions = MutableStateFlow(Triple(0, 0, 0))
     override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = _videoDimensions.asStateFlow()
+
+    private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
+    override val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
+    private var sleepTimerJob: Job? = null
 
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
@@ -124,7 +130,19 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun createPlayer(): ExoPlayer {
-        val renderersFactory = DefaultRenderersFactory(context)
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink? {
+                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(audioDelayProcessor))
+                    .build()
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
             .forceEnableMediaCodecAsynchronousQueueing()
@@ -155,7 +173,13 @@ class Media3PlaybackEngine @Inject constructor(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
             )
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
-        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context, extractorsFactory)
+        val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent("Lumio/1.0 (Linux; Android; ExoPlayer)")
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+            .setAllowCrossProtocolRedirects(true)
+        val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
 
         val exo = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -378,6 +402,14 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
+            if ((error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED) &&
+                _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+            ) {
+                LumioLog.w(TAG, "Hardware decoder failed for ${_currentMedia.value?.title}. Falling back to software decoding...")
+                setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
+                return
+            }
             val domainError = mapExoPlayerError(error)
             _state.value = PlaybackState.Error(domainError)
             scope.launch {
@@ -478,10 +510,34 @@ class Media3PlaybackEngine @Inject constructor(
             )
         }
 
-        val mediaItem = ExoMediaItem.Builder()
+        val isHls = effectiveUri.contains(".m3u8", ignoreCase = true)
+        val isDash = effectiveUri.contains(".mpd", ignoreCase = true)
+        val isRtsp = effectiveUri.startsWith("rtsp://", ignoreCase = true)
+
+        val mediaItemBuilder = ExoMediaItem.Builder()
             .setUri(effectiveUri)
             .setMediaMetadata(metadataBuilder.build())
+
+        if (isHls) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        } else if (isDash) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        } else if (isRtsp) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+        }
+
+        val mediaItem = mediaItemBuilder.build()
+
+        val isAudio = effectiveUri.endsWith(".mp3", true) || effectiveUri.endsWith(".flac", true) ||
+            effectiveUri.endsWith(".m4a", true) || effectiveUri.endsWith(".wav", true) ||
+            effectiveUri.endsWith(".aac", true) || effectiveUri.endsWith(".ogg", true)
+        val audioContentType = if (isAudio) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+        val updatedAudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+            .setContentType(audioContentType)
+            .setUsage(C.USAGE_MEDIA)
             .build()
+        player.setAudioAttributes(updatedAudioAttributes, true)
+
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
@@ -532,10 +588,30 @@ class Media3PlaybackEngine @Inject constructor(
             }
         }
 
-        val exoMediaItem = ExoMediaItem.Builder()
+        val isHls = uriToUse.contains(".m3u8", ignoreCase = true)
+        val isDash = uriToUse.contains(".mpd", ignoreCase = true)
+        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true)
+
+        val exoMediaItemBuilder = ExoMediaItem.Builder()
             .setUri(uriToUse)
             .setMediaMetadata(metadataBuilder.build())
+
+        if (isHls) {
+            exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        } else if (isDash) {
+            exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        } else if (isRtsp) {
+            exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+        }
+
+        val exoMediaItem = exoMediaItemBuilder.build()
+
+        val audioContentType = if (item.isAudio) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+        val updatedAudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+            .setContentType(audioContentType)
+            .setUsage(C.USAGE_MEDIA)
             .build()
+        player.setAudioAttributes(updatedAudioAttributes, true)
 
         player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
@@ -705,7 +781,42 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun setAudioDelay(delayMs: Long) {
-        // Audio delay offset handling
+        audioDelayProcessor.setDelayMs(delayMs)
+    }
+
+    override fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+
+        if (minutes == null) {
+            _sleepTimerMinutes.value = null
+            return
+        }
+
+        if (minutes == -1) {
+            _sleepTimerMinutes.value = -1
+            sleepTimerJob = scope.launch {
+                state.collect { st ->
+                    if (st is PlaybackState.Ended) {
+                        pause()
+                        _sleepTimerMinutes.value = null
+                        sleepTimerJob?.cancel()
+                    }
+                }
+            }
+        } else if (minutes > 0) {
+            _sleepTimerMinutes.value = minutes
+            sleepTimerJob = scope.launch {
+                var remaining = minutes
+                while (isActive && remaining > 0) {
+                    delay(60_000L)
+                    remaining -= 1
+                    _sleepTimerMinutes.value = remaining
+                }
+                pause()
+                _sleepTimerMinutes.value = null
+            }
+        }
     }
 
     override fun attachVideoOutput(output: Any) {
@@ -896,22 +1007,108 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun mapExoPlayerError(error: PlaybackException): PlaybackError {
+        var sampleMime: String? = null
+        var codecName: String? = null
+        var current: Throwable? = error.cause
+        while (current != null) {
+            when (current) {
+                is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException -> {
+                    sampleMime = current.mimeType
+                    codecName = current.codecInfo?.name ?: current.diagnosticInfo
+                }
+                is androidx.media3.exoplayer.audio.AudioSink.InitializationException -> {
+                    sampleMime = current.format.sampleMimeType
+                    codecName = current.format.codecs
+                }
+                is androidx.media3.exoplayer.audio.AudioSink.ConfigurationException -> {
+                    sampleMime = current.format.sampleMimeType
+                    codecName = current.format.codecs
+                }
+            }
+            current = current.cause
+        }
+
+        val displayCodec = when (sampleMime) {
+            "audio/eac3", "audio/eac3-joc" -> "Dolby Digital Plus (EAC3)"
+            "audio/ac3" -> "Dolby Digital (AC3)"
+            "audio/ac4" -> "Dolby AC-4"
+            "audio/true-hd" -> "Dolby TrueHD"
+            "audio/vnd.dts", "audio/vnd.dts.hd" -> "DTS / DTS-HD"
+            "video/hevc" -> "HEVC / H.265"
+            "video/av01" -> "AV1"
+            "video/avc" -> "AVC / H.264"
+            else -> codecName ?: sampleMime
+        }
+
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> PlaybackError.FileNotFound
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> PlaybackError.DecoderFailure(
-                decoderName = "MediaCodec",
+                decoderName = displayCodec ?: "MediaCodec",
                 isHardware = true,
             )
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> PlaybackError.UnsupportedFormat(
-                mimeType = null,
-                codec = null,
+                mimeType = sampleMime,
+                codec = displayCodec,
             )
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> PlaybackError.NetworkFailure(
                 message = error.message ?: "Network error",
             )
             else -> PlaybackError.Unknown(error.message ?: "Unknown playback failure")
+        }
+    }
+}
+
+private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProcessor() {
+    @Volatile
+    private var targetDelayMs = 0L
+    private var pendingDelayBytes = 0
+
+    fun setDelayMs(delayMs: Long) {
+        targetDelayMs = delayMs.coerceIn(-1000L, 1000L)
+        updatePendingBytes()
+    }
+
+    private fun updatePendingBytes() {
+        val format = inputAudioFormat
+        if (format.sampleRate > 0 && format.bytesPerFrame > 0) {
+            val bytesPerMs = (format.sampleRate * format.bytesPerFrame) / 1000
+            pendingDelayBytes = (targetDelayMs * bytesPerMs).toInt()
+        }
+    }
+
+    override fun onConfigure(inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat): androidx.media3.common.audio.AudioProcessor.AudioFormat {
+        updatePendingBytes()
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+
+        if (pendingDelayBytes > 0) {
+            val inject = pendingDelayBytes.coerceAtMost(38400)
+            val buffer = replaceOutputBuffer(inject + remaining)
+            val silence = ByteArray(inject)
+            buffer.put(silence)
+            buffer.put(inputBuffer)
+            buffer.flip()
+            pendingDelayBytes -= inject
+        } else if (pendingDelayBytes < 0) {
+            val discard = (-pendingDelayBytes).coerceAtMost(remaining)
+            inputBuffer.position(inputBuffer.position() + discard)
+            pendingDelayBytes += discard
+            val afterDiscard = inputBuffer.remaining()
+            if (afterDiscard > 0) {
+                val buffer = replaceOutputBuffer(afterDiscard)
+                buffer.put(inputBuffer)
+                buffer.flip()
+            }
+        } else {
+            val buffer = replaceOutputBuffer(remaining)
+            buffer.put(inputBuffer)
+            buffer.flip()
         }
     }
 }

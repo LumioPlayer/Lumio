@@ -60,6 +60,9 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableVideoDimensions = MutableStateFlow(Triple(0, 0, 0))
     override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = mutableVideoDimensions.asStateFlow()
 
+    val mutableSleepTimerMinutes = MutableStateFlow<Int?>(null)
+    override val sleepTimerMinutes: StateFlow<Int?> = mutableSleepTimerMinutes.asStateFlow()
+
     var lastLoadedUri: String? = null
         private set
     var playbackSpeed: Float = 1.0f
@@ -173,6 +176,10 @@ class MockPlaybackEngine : PlaybackEngine {
 
     override fun setAudioDelay(delayMs: Long) {
         audioDelayMs = delayMs
+    }
+
+    override fun setSleepTimer(minutes: Int?) {
+        mutableSleepTimerMinutes.value = minutes
     }
 
     var attachedOutput: Any? = null

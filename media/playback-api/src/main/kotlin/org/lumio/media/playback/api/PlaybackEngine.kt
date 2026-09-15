@@ -29,6 +29,7 @@ interface PlaybackEngine {
     val audioSessionId: StateFlow<Int>
     val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority>
     val videoDimensions: StateFlow<Triple<Int, Int, Int>> // width, height, unappliedRotationDegrees
+    val sleepTimerMinutes: StateFlow<Int?>
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
@@ -48,6 +49,7 @@ interface PlaybackEngine {
     fun selectSubtitleTrack(trackId: String?)
     fun setSubtitleDelay(delayMs: Long)
     fun setAudioDelay(delayMs: Long)
+    fun setSleepTimer(minutes: Int?)
 
     fun attachVideoOutput(output: Any)
     fun detachVideoOutput()
