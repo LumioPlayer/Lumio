@@ -35,6 +35,7 @@ data class EqualizerState(
     val bands: List<EqualizerBandModel> = emptyList(),
     val minLevelMb: Int = -1500,
     val maxLevelMb: Int = 1500,
+    val loudnessGainMb: Int = 0, // 0 to 1200 mB (+12 dB Safe Audio Boost)
 )
 
 /**
@@ -51,12 +52,15 @@ class EqualizerController @Inject constructor() {
 
     @Volatile
     private var nativeEqualizer: Equalizer? = null
+    @Volatile
+    private var nativeLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
     private var currentSessionId: Int = 0
 
     // Cache user selections across session recreation
     private var cachedEnabled: Boolean = false
     private var cachedPresetIndex: Int = -1
     private val cachedBandLevels = mutableMapOf<Int, Int>()
+    private var cachedLoudnessGainMb: Int = 0
 
     /**
      * Attach native equalizer to the specified Android audio session ID.
@@ -118,6 +122,17 @@ class EqualizerController @Inject constructor() {
                 }
             }
 
+            // Attach LoudnessEnhancer if available
+            try {
+                val le = android.media.audiofx.LoudnessEnhancer(sessionId).apply {
+                    setTargetGain(cachedLoudnessGainMb)
+                    enabled = cachedLoudnessGainMb > 0
+                }
+                nativeLoudnessEnhancer = le
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "LoudnessEnhancer not supported on this device/session: ${e.message}")
+            }
+
             val bands = buildBandModels(eq, numBands, minRange, maxRange)
 
             _state.value = EqualizerState(
@@ -128,6 +143,7 @@ class EqualizerController @Inject constructor() {
                 bands = bands,
                 minLevelMb = minRange,
                 maxLevelMb = maxRange,
+                loudnessGainMb = cachedLoudnessGainMb,
             )
             LumioLog.i(TAG, "Equalizer attached to session $sessionId with $numBands bands and ${presetList.size} presets.")
         } catch (e: Exception) {
@@ -246,6 +262,20 @@ class EqualizerController @Inject constructor() {
         }
     }
 
+    fun setLoudnessGain(gainMb: Int) {
+        cachedLoudnessGainMb = gainMb.coerceIn(0, 1200)
+        try {
+            val le = nativeLoudnessEnhancer
+            if (le != null) {
+                le.setTargetGain(cachedLoudnessGainMb)
+                le.enabled = cachedLoudnessGainMb > 0
+            }
+            _state.update { it.copy(loudnessGainMb = cachedLoudnessGainMb) }
+        } catch (e: Exception) {
+            LumioLog.e(TAG, "Failed to set loudness gain to $gainMb", e)
+        }
+    }
+
     @Synchronized
     fun release() {
         releaseNative()
@@ -260,5 +290,12 @@ class EqualizerController @Inject constructor() {
             LumioLog.w(TAG, "Error releasing native equalizer: ${e.message}")
         }
         nativeEqualizer = null
+
+        try {
+            nativeLoudnessEnhancer?.release()
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Error releasing native loudness enhancer: ${e.message}")
+        }
+        nativeLoudnessEnhancer = null
     }
 }

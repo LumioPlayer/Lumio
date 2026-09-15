@@ -69,6 +69,14 @@ class ThumbnailCache @Inject constructor(
         }
     }
 
+    suspend fun remove(key: String) = withContext(ioDispatcher) {
+        memoryCache.remove(key)
+        val file = File(diskCacheDir, "$key.webp")
+        if (file.exists()) {
+            file.delete()
+        }
+    }
+
     suspend fun clearDiskCache() = withContext(ioDispatcher) {
         diskCacheDir.listFiles()?.forEach { it.delete() }
         memoryCache.evictAll()

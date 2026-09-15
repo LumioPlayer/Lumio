@@ -10,11 +10,17 @@ val LumioSlateDark = Color(0xFF425C73)
 val LumioSlateContainer = Color(0xFF202A36)
 val LumioOnSlateContainer = Color(0xFFD6E3EF)
 
-// Backwards compatibility aliases
-val LumioAmber = LumioSlate
-val LumioAmberDark = LumioSlateDark
-val LumioAmberContainer = LumioSlateContainer
-val LumioOnAmberContainer = LumioOnSlateContainer
+// Amber Orange Brand Tokens (VLC / Cinematic Vibe)
+val LumioAmberOrange = Color(0xFFFF9800)
+val LumioAmberOrangeLight = Color(0xFFFFB74D)
+val LumioAmberOrangeDark = Color(0xFFF57C00)
+val LumioAmberOrangeDeep = Color(0xFFE65100)
+val LumioAmberContainer = Color(0xFF2E1A05)
+val LumioOnAmberContainer = Color(0xFFFFD8A8)
+
+// Backwards compatibility alias
+val LumioAmber = LumioAmberOrange
+val LumioAmberDark = LumioAmberOrangeDark
 
 // Dark Theme: Deep charcoal surfaces, cool neutral text, muted slate secondary
 val LumioBackground = Color(0xFF111317)
@@ -109,6 +115,7 @@ data class LumioColorPalette(
     val secondary: Color,
     val tertiary: Color,
     val error: Color,
+    val onError: Color = Color.White,
     val outline: Color,
     val outlineVariant: Color,
     val accent: Color,
@@ -136,6 +143,7 @@ val LumioDarkColorPalette = LumioColorPalette(
     secondary = LumioSecondary,
     tertiary = LumioTertiary,
     error = LumioError,
+    onError = Color.White,
     outline = LumioOutline,
     outlineVariant = LumioOutlineVariant,
     accent = LumioSlate,
@@ -159,6 +167,7 @@ val LumioBlackColorPalette = LumioColorPalette(
     secondary = LumioBlackSecondary,
     tertiary = LumioBlackTertiary,
     error = LumioError,
+    onError = Color.White,
     outline = LumioBlackOutline,
     outlineVariant = LumioBlackOutlineVariant,
     accent = LumioBlackPrimary,
@@ -182,8 +191,49 @@ val LumioLightColorPalette = LumioColorPalette(
     secondary = LumioLightSecondary,
     tertiary = LumioLightTertiary,
     error = Color(0xFFBA1A1A),
+    onError = Color.White,
     outline = LumioLightOutline,
     outlineVariant = LumioLightOutlineVariant,
     accent = LumioLightPrimary,
     scrim = Color(0x660F172A),
+)
+
+// Amber Palette Surfaces (Warm Obsidian Charcoal Undertones - VLC Cinematic Vibe)
+val LumioAmberBackground = Color(0xFF100F0D)
+val LumioAmberSurface = Color(0xFF171512)
+val LumioAmberSurfaceDim = Color(0xFF100F0D)
+val LumioAmberSurfaceBright = Color(0xFF353028)
+val LumioAmberSurfaceContainerLowest = Color(0xFF0C0B0A)
+val LumioAmberSurfaceContainerLow = Color(0xFF141310)
+val LumioAmberSurfaceContainer = Color(0xFF1E1B17)
+val LumioAmberSurfaceContainerHigh = Color(0xFF28241F)
+val LumioAmberSurfaceContainerHighest = Color(0xFF332F28)
+
+val LumioAmberOnSurface = Color(0xFFF5EFE6)
+val LumioAmberOnSurfaceVariant = Color(0xFFA69E92)
+val LumioAmberOutline = Color(0xFF61594F)
+val LumioAmberOutlineVariant = Color(0xFF2F2A24)
+
+val LumioAmberColorPalette = LumioColorPalette(
+    background = LumioAmberBackground,
+    surface = LumioAmberSurface,
+    surfaceContainerLowest = LumioAmberSurfaceContainerLowest,
+    surfaceContainerLow = LumioAmberSurfaceContainerLow,
+    surfaceContainer = LumioAmberSurfaceContainer,
+    surfaceContainerHigh = LumioAmberSurfaceContainerHigh,
+    surfaceContainerHighest = LumioAmberSurfaceContainerHighest,
+    onSurface = LumioAmberOnSurface,
+    onSurfaceVariant = LumioAmberOnSurfaceVariant,
+    primary = LumioAmberOrange,
+    onPrimary = Color(0xFF381E00),
+    primaryContainer = LumioAmberContainer,
+    onPrimaryContainer = LumioOnAmberContainer,
+    secondary = LumioAmberOrangeLight,
+    tertiary = Color(0xFFFFCC80),
+    error = LumioError,
+    onError = Color.White,
+    outline = LumioAmberOutline,
+    outlineVariant = LumioAmberOutlineVariant,
+    accent = LumioAmberOrange,
+    scrim = Color(0xCC0F0E0D),
 )
