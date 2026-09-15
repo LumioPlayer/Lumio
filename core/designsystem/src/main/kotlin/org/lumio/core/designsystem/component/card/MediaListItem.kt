@@ -22,12 +22,14 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +40,7 @@ import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,8 +75,11 @@ fun MediaListItem(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
 ) {
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -102,6 +108,18 @@ fun MediaListItem(
                         contentDescription = null,
                         tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
                         modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .align(Alignment.BottomCenter),
+                        color = LumioTheme.colors.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
                     )
                 }
             }
@@ -160,8 +178,11 @@ fun MediaDetailedListItem(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
 ) {
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -190,6 +211,18 @@ fun MediaDetailedListItem(
                         contentDescription = null,
                         tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
                         modifier = Modifier.size(28.dp),
+                    )
+                }
+
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter),
+                        color = LumioTheme.colors.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
                     )
                 }
             }
