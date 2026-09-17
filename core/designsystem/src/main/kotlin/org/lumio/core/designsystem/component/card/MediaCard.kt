@@ -93,25 +93,11 @@ fun MediaCard(
 
     Column(
         modifier = baseModifier
-            .pointerInput(mediaItem.id) {
-                detectTapGestures(
-                    onPress = {
-                        val peekJob = coroutineScope.launch {
-                            delay(350L)
-                            if (!mediaItem.isAudio) {
-                                isPeeking = true
-                            }
-                        }
-                        tryAwaitRelease()
-                        peekJob.cancel()
-                        isPeeking = false
-                    },
-                    onTap = { onClick(mediaItem) },
-                    onLongPress = {
-                        onLongClick?.invoke(mediaItem)
-                    },
-                )
-            },
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            ),
     ) {
         // Thumbnail Container
         val effectiveModel = thumbnailUrl ?: mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
@@ -207,22 +193,24 @@ fun MediaCard(
             }
 
             // Smart Duration / Time-Remaining Pill (Bottom Right)
-            val remainingMs = if (progress in 0.05f..0.92f && mediaItem.durationMs > 0) {
-                (mediaItem.durationMs * (1f - progress)).toLong()
-            } else 0L
+            val pillText = remember(mediaItem.id, mediaItem.durationMs, progress) {
+                val remainingMs = if (progress in 0.05f..0.92f && mediaItem.durationMs > 0) {
+                    (mediaItem.durationMs * (1f - progress)).toLong()
+                } else 0L
 
-            val pillText = when {
-                progress >= 0.92f -> "Watched"
-                remainingMs > 60_000L -> "${remainingMs / 60_000L}m left"
-                mediaItem.durationMs > 0L -> TimeFormatter.formatDuration(mediaItem.durationMs)
-                else -> null
+                when {
+                    progress >= 0.92f -> "Watched"
+                    remainingMs > 60_000L -> "${remainingMs / 60_000L}m left"
+                    mediaItem.durationMs > 0L -> TimeFormatter.formatDuration(mediaItem.durationMs)
+                    else -> null
+                }
             }
 
             if (!pillText.isNullOrBlank()) {
                 Text(
                     text = pillText,
                     style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (progress in 0.05f..0.92f) LumioTheme.colors.primary else Color.White,
+                    color = if (progress in 0.05f..0.92f) org.lumio.core.designsystem.theme.LumioAmberOrange else Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
@@ -242,7 +230,7 @@ fun MediaCard(
                         .fillMaxWidth()
                         .height(3.dp)
                         .align(Alignment.BottomCenter),
-                    color = LumioTheme.colors.primary,
+                    color = org.lumio.core.designsystem.theme.LumioAmberOrange,
                     trackColor = Color.Black.copy(alpha = 0.5f),
                 )
             }
@@ -260,28 +248,30 @@ fun MediaCard(
         )
 
         // Metadata Subtitle
-        val subtitleText = if (mediaItem.isAudio) {
-            buildString {
-                if (!mediaItem.artist.isNullOrBlank()) append(mediaItem.artist)
-                if (!mediaItem.album.isNullOrBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(mediaItem.album)
-                } else if (mediaItem.folderName.isNotBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(mediaItem.folderName)
+        val subtitleText = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.artist, mediaItem.album, mediaItem.folderName) {
+            if (mediaItem.isAudio) {
+                buildString {
+                    if (!mediaItem.artist.isNullOrBlank()) append(mediaItem.artist)
+                    if (!mediaItem.album.isNullOrBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.album)
+                    } else if (mediaItem.folderName.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.folderName)
+                    }
                 }
-            }
-        } else {
-            buildString {
-                mediaItem.formattedResolution?.let { append(it) }
-                if (mediaItem.sizeBytes > 0) {
-                    val mb = mediaItem.sizeBytes / (1024.0 * 1024.0)
-                    val sizeFormatted = if (mb >= 1000) "%.1f GB".format(mb / 1024.0) else "${mb.toInt()} MB"
-                    if (isNotEmpty()) append(" • ")
-                    append(sizeFormatted)
-                } else if (mediaItem.folderName.isNotBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(mediaItem.folderName)
+            } else {
+                buildString {
+                    mediaItem.formattedResolution?.let { append(it) }
+                    if (mediaItem.sizeBytes > 0) {
+                        val mb = mediaItem.sizeBytes / (1024.0 * 1024.0)
+                        val sizeFormatted = if (mb >= 1000) "%.1f GB".format(mb / 1024.0) else "${mb.toInt()} MB"
+                        if (isNotEmpty()) append(" • ")
+                        append(sizeFormatted)
+                    } else if (mediaItem.folderName.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.folderName)
+                    }
                 }
             }
         }
