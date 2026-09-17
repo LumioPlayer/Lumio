@@ -144,14 +144,25 @@ fun LumioThinSlider(
                 )
             }
 
-            // Point A Pin
+            // Point A Pin (High-contrast Outline + Core)
             if (startFrac != null) {
                 val pinAx = (width * startFrac).coerceIn(0f, width)
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    start = Offset(pinAx, cy - 9.dp.toPx()),
+                    end = Offset(pinAx, cy + 9.dp.toPx()),
+                    strokeWidth = 3.5.dp.toPx(),
+                )
                 drawLine(
                     color = Color.White,
                     start = Offset(pinAx, cy - 8.dp.toPx()),
                     end = Offset(pinAx, cy + 8.dp.toPx()),
                     strokeWidth = 2.dp.toPx(),
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    radius = 4.5.dp.toPx(),
+                    center = Offset(pinAx, cy - 8.dp.toPx()),
                 )
                 drawCircle(
                     color = activeTrackColor,
@@ -160,14 +171,25 @@ fun LumioThinSlider(
                 )
             }
 
-            // Point B Pin
+            // Point B Pin (High-contrast Outline + Core)
             if (endFrac != null) {
                 val pinBx = (width * endFrac).coerceIn(0f, width)
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    start = Offset(pinBx, cy - 9.dp.toPx()),
+                    end = Offset(pinBx, cy + 9.dp.toPx()),
+                    strokeWidth = 3.5.dp.toPx(),
+                )
                 drawLine(
                     color = Color.White,
                     start = Offset(pinBx, cy - 8.dp.toPx()),
                     end = Offset(pinBx, cy + 8.dp.toPx()),
                     strokeWidth = 2.dp.toPx(),
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    radius = 4.5.dp.toPx(),
+                    center = Offset(pinBx, cy + 8.dp.toPx()),
                 )
                 drawCircle(
                     color = activeTrackColor,
