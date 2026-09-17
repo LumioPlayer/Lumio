@@ -26,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -272,14 +273,16 @@ fun MediaDetailedListItem(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            val artistAlbum = buildString {
-                mediaItem.artist?.let { append(it) }
-                if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
-                    append(" • ")
+            val artistAlbum = remember(mediaItem.id, mediaItem.artist, mediaItem.album) {
+                buildString {
+                    mediaItem.artist?.let { append(it) }
+                    if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
+                        append(" • ")
+                    }
+                    mediaItem.album?.let { append(it) }
+                }.ifBlank {
+                    if (mediaItem.isVideo) "Video" else "Audio Track"
                 }
-                mediaItem.album?.let { append(it) }
-            }.ifBlank {
-                if (mediaItem.isVideo) "Video" else "Audio Track"
             }
 
             Text(
@@ -293,14 +296,17 @@ fun MediaDetailedListItem(
             Spacer(modifier = Modifier.height(3.dp))
 
             // Metadata row: size • date • duration
-            val metaParts = mutableListOf<String>()
-            if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
-            if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
-            if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+            val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
+                val metaParts = mutableListOf<String>()
+                if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
+                if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
+                if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+                metaParts.joinToString("  •  ")
+            }
 
-            if (metaParts.isNotEmpty()) {
+            if (metaFormatted.isNotEmpty()) {
                 Text(
-                    text = metaParts.joinToString("  •  "),
+                    text = metaFormatted,
                     style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = LumioTheme.colors.outline,
                     maxLines = 1,
@@ -433,11 +439,13 @@ fun FolderDetailedListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
-            val meta = buildString {
-                if (folder.itemCount > 0) append("${folder.itemCount} items")
-                if (folder.totalSizeBytes > 0) {
-                    if (isNotEmpty()) append("  •  ")
-                    append(formatBytes(folder.totalSizeBytes))
+            val meta = remember(folder.id, folder.itemCount, folder.totalSizeBytes) {
+                buildString {
+                    if (folder.itemCount > 0) append("${folder.itemCount} items")
+                    if (folder.totalSizeBytes > 0) {
+                        if (isNotEmpty()) append("  •  ")
+                        append(formatBytes(folder.totalSizeBytes))
+                    }
                 }
             }
             if (meta.isNotEmpty()) {
