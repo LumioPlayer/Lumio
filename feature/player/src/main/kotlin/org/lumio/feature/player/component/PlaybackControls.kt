@@ -87,9 +87,12 @@ import org.lumio.core.common.util.TimeFormatter
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
+import org.lumio.core.designsystem.theme.LumioAmberOrange
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+private val VideoOverlayAccent = LumioAmberOrange
 
 @Composable
 fun PlaybackControls(
@@ -193,7 +196,7 @@ fun PlaybackControls(
                     Icon(
                         imageVector = Icons.Default.GraphicEq,
                         contentDescription = "Equalizer",
-                        tint = if (uiState.equalizerState.isEnabled) LumioTheme.colors.primary else Color.White,
+                        tint = if (uiState.equalizerState.isEnabled) VideoOverlayAccent else Color.White,
                     )
                 }
 
@@ -340,7 +343,7 @@ fun PlaybackControls(
                                     Icon(
                                         imageVector = Icons.Default.SkipPrevious,
                                         contentDescription = "Previous Frame",
-                                        tint = LumioTheme.colors.primary,
+                                        tint = VideoOverlayAccent,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
@@ -370,7 +373,7 @@ fun PlaybackControls(
                                     Icon(
                                         imageVector = Icons.Default.SkipNext,
                                         contentDescription = "Next Frame",
-                                        tint = LumioTheme.colors.primary,
+                                        tint = VideoOverlayAccent,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
@@ -388,7 +391,7 @@ fun PlaybackControls(
                         androidx.compose.material3.Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Black.copy(alpha = 0.85f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
                         ) {
                             Text(
                                 text = buttonFeedback ?: "",
@@ -432,7 +435,7 @@ fun PlaybackControls(
                         androidx.compose.material3.Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Black.copy(alpha = 0.85f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
                             modifier = Modifier.padding(bottom = 6.dp),
                         ) {
                             Row(
@@ -452,7 +455,7 @@ fun PlaybackControls(
                                     Text(
                                         text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
                                         style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = LumioTheme.colors.primary,
+                                        color = VideoOverlayAccent,
                                     )
                                 }
                             }
@@ -506,8 +509,8 @@ fun PlaybackControls(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = LumioTheme.spacing.space8),
-                            activeTrackColor = LumioTheme.colors.primary,
-                            thumbColor = LumioTheme.colors.primary,
+                            activeTrackColor = VideoOverlayAccent,
+                            thumbColor = VideoOverlayAccent,
                             markerStartFraction = startFrac,
                             markerEndFraction = endFrac,
                         )
@@ -520,7 +523,7 @@ fun PlaybackControls(
                                 TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
                             },
                             style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = if (showRemainingTime) LumioTheme.colors.primary else Color.White,
+                            color = if (showRemainingTime) VideoOverlayAccent else Color.White,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable { showRemainingTime = !showRemainingTime }
@@ -567,7 +570,7 @@ fun PlaybackControls(
                                                 Icon(
                                                     imageVector = Icons.Default.ClosedCaption,
                                                     contentDescription = "Subtitles",
-                                                    tint = if (hasSubtitle) LumioTheme.colors.primary else Color.White,
+                                                    tint = if (hasSubtitle) VideoOverlayAccent else Color.White,
                                                     modifier = Modifier.size(20.dp),
                                                 )
                                             }
@@ -581,7 +584,7 @@ fun PlaybackControls(
                                                 Icon(
                                                     imageVector = Icons.Default.Audiotrack,
                                                     contentDescription = "Audio Tracks",
-                                                    tint = if (hasMultiAudio) LumioTheme.colors.primary else Color.White,
+                                                    tint = if (hasMultiAudio) VideoOverlayAccent else Color.White,
                                                     modifier = Modifier.size(20.dp),
                                                 )
                                             }
@@ -596,7 +599,7 @@ fun PlaybackControls(
                                                 Text(
                                                     text = "${uiState.playbackSpeed}x",
                                                     style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (isCustomSpeed) LumioTheme.colors.primary else Color.White,
+                                                    color = if (isCustomSpeed) VideoOverlayAccent else Color.White,
                                                 )
                                             }
                                         }
@@ -615,7 +618,7 @@ fun PlaybackControls(
                                                 Text(
                                                     text = abLabel,
                                                     style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (isABActive) LumioTheme.colors.primary else Color.White,
+                                                    color = if (isABActive) VideoOverlayAccent else Color.White,
                                                 )
                                             }
                                         }
@@ -627,7 +630,7 @@ fun PlaybackControls(
                                                 Icon(
                                                     imageVector = Icons.Default.GraphicEq,
                                                     contentDescription = "Equalizer",
-                                                    tint = LumioTheme.colors.primary,
+                                                    tint = VideoOverlayAccent,
                                                     modifier = Modifier.size(20.dp),
                                                 )
                                             }
@@ -641,7 +644,7 @@ fun PlaybackControls(
                                                 Icon(
                                                     imageVector = Icons.Default.Timer,
                                                     contentDescription = "Sleep Timer",
-                                                    tint = if (isTimerActive) LumioTheme.colors.primary else Color.White,
+                                                    tint = if (isTimerActive) VideoOverlayAccent else Color.White,
                                                     modifier = Modifier.size(20.dp),
                                                 )
                                             }
@@ -680,7 +683,7 @@ fun PlaybackControls(
                                                 Icon(
                                                     imageVector = Icons.Default.AspectRatio,
                                                     contentDescription = "Aspect Ratio",
-                                                    tint = if (uiState.resizeMode != VideoResizeMode.FIT) LumioTheme.colors.primary else Color.White,
+                                                    tint = if (uiState.resizeMode != VideoResizeMode.FIT) VideoOverlayAccent else Color.White,
                                                     modifier = Modifier.size(20.dp),
                                                 )
                                             }
@@ -726,7 +729,7 @@ fun PlaybackControls(
                                     Icon(
                                         imageVector = Icons.Default.AspectRatio,
                                         contentDescription = "Aspect Ratio",
-                                        tint = if (isNonDefaultRatio) LumioTheme.colors.primary else Color.White,
+                                        tint = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
