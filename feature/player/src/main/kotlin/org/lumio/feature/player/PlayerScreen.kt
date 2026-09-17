@@ -118,7 +118,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.ui.CaptionStyleCompat
 import org.lumio.feature.player.component.SubtitleOverlay
 import org.lumio.feature.player.component.SubtitleTrackSheet
+import org.lumio.core.designsystem.theme.LumioAmberOrange
 import kotlin.time.Duration.Companion.milliseconds
+
+private val VideoOverlayAccent = LumioAmberOrange
 
 @Composable
 fun PlayerRoute(
@@ -889,8 +892,8 @@ fun PlayerScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                color = Color.Black.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -900,12 +903,12 @@ fun PlayerScreen(
                     Text(
                         text = "2.0x",
                         style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.primary,
+                        color = VideoOverlayAccent,
                     )
                     Icon(
                         imageVector = Icons.Default.FastForward,
                         contentDescription = null,
-                        tint = LumioTheme.colors.primary,
+                        tint = VideoOverlayAccent,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -925,7 +928,7 @@ fun PlayerScreen(
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -936,7 +939,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Default.CameraAlt,
                         contentDescription = null,
-                        tint = LumioTheme.colors.primary,
+                        tint = VideoOverlayAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -961,7 +964,7 @@ fun PlayerScreen(
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -972,7 +975,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Default.ZoomIn,
                         contentDescription = null,
-                        tint = LumioTheme.colors.primary,
+                        tint = VideoOverlayAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -994,7 +997,7 @@ fun PlayerScreen(
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
                 shadowElevation = 12.dp,
             ) {
                 Row(
@@ -1005,7 +1008,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = if (twoFingerMuteFeedback == true) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                         contentDescription = null,
-                        tint = LumioTheme.colors.primary,
+                        tint = VideoOverlayAccent,
                         modifier = Modifier.size(24.dp),
                     )
                     Text(
@@ -1030,7 +1033,7 @@ fun PlayerScreen(
                 onClick = onToggleLock,
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1040,7 +1043,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = "Unlock Controls",
-                        tint = LumioTheme.colors.primary,
+                        tint = VideoOverlayAccent,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1069,7 +1072,7 @@ fun PlayerScreen(
                 },
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.8f)),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.8f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1080,7 +1083,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Default.ScreenRotation,
                         contentDescription = "Rotate to Landscape",
-                        tint = LumioTheme.colors.primary,
+                        tint = VideoOverlayAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -1160,7 +1163,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = if (isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
                             contentDescription = null,
-                            tint = LumioTheme.colors.primary,
+                            tint = VideoOverlayAccent,
                             modifier = Modifier.size(32.dp),
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1199,7 +1202,7 @@ fun PlayerScreen(
                     if (diffSec != 0L) {
                         Text(
                             text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
-                            color = LumioTheme.colors.primary,
+                            color = VideoOverlayAccent,
                             style = LumioTheme.typography.labelSmall,
                         )
                     }
@@ -1234,7 +1237,7 @@ fun PlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.Black.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.5f)),
                     shadowElevation = 8.dp,
                 ) {
                     Row(
@@ -1257,8 +1260,8 @@ fun PlayerScreen(
                         Button(
                             onClick = onResumePlayback,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = LumioTheme.colors.primary,
-                                contentColor = LumioTheme.colors.onPrimary,
+                                containerColor = VideoOverlayAccent,
+                                contentColor = Color.Black,
                             ),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -1425,7 +1428,7 @@ private fun DebugOverlayHud(
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.88f)),
-        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+        border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.5f)),
         modifier = modifier
             .padding(top = 56.dp, start = 16.dp)
             .widthIn(max = 300.dp),
@@ -1442,7 +1445,7 @@ private fun DebugOverlayHud(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = LumioTheme.colors.primary,
+                    color = VideoOverlayAccent,
                 )
                 IconButton(onClick = onClose, modifier = Modifier.size(20.dp)) {
                     Icon(
