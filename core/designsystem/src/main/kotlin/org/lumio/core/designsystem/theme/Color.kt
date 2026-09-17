@@ -94,7 +94,7 @@ val LumioLightPrimaryContainer = Color(0xFFE2E8F0)
 val LumioLightOnPrimaryContainer = Color(0xFF0F172A)
 val LumioLightSecondary = Color(0xFF334155)
 val LumioLightTertiary = Color(0xFF475569)
-val LumioLightOutline = Color(0xFFCBD5E1)
+val LumioLightOutline = Color(0xFF94A3B8)
 val LumioLightOutlineVariant = Color(0xFFE2E8F0)
 
 @Immutable

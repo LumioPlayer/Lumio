@@ -127,8 +127,6 @@ fun LumioBottomNavigation(
                             .height(52.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
                                 role = Role.Tab,
                                 onClick = { onNavigateToDestination(destination) },
                             ),

@@ -143,12 +143,41 @@ fun LumioTheme(
         else -> LightColorScheme
     }
 
-    val lumioPalette = when (themeMode) {
+    val isDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val basePalette = when (themeMode) {
         ThemeMode.Black -> LumioBlackColorPalette
         ThemeMode.Amber -> LumioAmberColorPalette
         ThemeMode.Light -> LumioLightColorPalette
         ThemeMode.Dark -> LumioDarkColorPalette
         ThemeMode.System -> if (isDark) LumioDarkColorPalette else LumioLightColorPalette
+    }
+
+    val lumioPalette = if (isDynamic) {
+        basePalette.copy(
+            background = colorScheme.background,
+            surface = colorScheme.surface,
+            surfaceContainerLowest = colorScheme.surfaceContainerLowest,
+            surfaceContainerLow = colorScheme.surfaceContainerLow,
+            surfaceContainer = colorScheme.surfaceContainer,
+            surfaceContainerHigh = colorScheme.surfaceContainerHigh,
+            surfaceContainerHighest = colorScheme.surfaceContainerHighest,
+            onSurface = colorScheme.onSurface,
+            onSurfaceVariant = colorScheme.onSurfaceVariant,
+            primary = colorScheme.primary,
+            onPrimary = colorScheme.onPrimary,
+            primaryContainer = colorScheme.primaryContainer,
+            onPrimaryContainer = colorScheme.onPrimaryContainer,
+            secondary = colorScheme.secondary,
+            tertiary = colorScheme.tertiary,
+            error = colorScheme.error,
+            onError = colorScheme.onError,
+            outline = colorScheme.outline,
+            outlineVariant = colorScheme.outlineVariant,
+            accent = colorScheme.primary,
+            scrim = colorScheme.scrim,
+        )
+    } else {
+        basePalette
     }
 
     val spacing = LumioSpacing()

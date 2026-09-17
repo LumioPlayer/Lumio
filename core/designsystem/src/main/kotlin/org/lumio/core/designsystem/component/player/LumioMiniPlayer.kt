@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -202,6 +203,7 @@ private fun LumioMiniPlayerLayout(
 
                 // Differentiated Thumbnail: 48x48 Squircle for Audio, 58x34 16:9 for Video
                 if (item.isAudio) {
+                    var audioImageLoaded by remember(uri) { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
                             .size(48.dp)
@@ -214,17 +216,22 @@ private fun LumioMiniPlayerLayout(
                                 model = uri,
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
+                                onSuccess = { audioImageLoaded = true },
+                                onError = { audioImageLoaded = false },
                                 modifier = Modifier.matchParentSize(),
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(24.dp),
-                        )
+                        if (!audioImageLoaded) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 } else {
+                    var videoImageLoaded by remember(uri) { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
                             .width(58.dp)
@@ -238,15 +245,19 @@ private fun LumioMiniPlayerLayout(
                                 model = uri,
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
+                                onSuccess = { videoImageLoaded = true },
+                                onError = { videoImageLoaded = false },
                                 modifier = Modifier.matchParentSize(),
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Default.Videocam,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(20.dp),
-                        )
+                        if (!videoImageLoaded) {
+                            Icon(
+                                imageVector = Icons.Default.Videocam,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
 

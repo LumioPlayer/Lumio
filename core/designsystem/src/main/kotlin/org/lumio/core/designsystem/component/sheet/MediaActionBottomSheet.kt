@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +50,8 @@ fun MediaActionBottomSheet(
     onPlay: () -> Unit,
     onDelete: () -> Unit,
     onDetails: (() -> Unit)? = null,
+    onMoveToTrash: (() -> Unit)? = null,
+    onMoveToVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LumioBottomSheet(
@@ -142,6 +146,74 @@ fun MediaActionBottomSheet(
                         style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = LumioTheme.colors.onSurface,
                     )
+                }
+            }
+
+            // Move to Trash (7-Day Safety Net)
+            if (onMoveToTrash != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            onDismiss()
+                            onMoveToTrash()
+                        }
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    Column {
+                        Text(
+                            text = "Move to Trash",
+                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Text(
+                            text = "Safe for 7 days before auto-purge",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            // Move to Private Vault
+            if (onMoveToVault != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            onDismiss()
+                            onMoveToVault()
+                        }
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                    )
+                    Column {
+                        Text(
+                            text = "Move to Private Vault",
+                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Text(
+                            text = "Hidden behind biometric security",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
