@@ -36,6 +36,8 @@ data class EqualizerState(
     val minLevelMb: Int = -1500,
     val maxLevelMb: Int = 1500,
     val loudnessGainMb: Int = 0, // 0 to 1200 mB (+12 dB Safe Audio Boost)
+    val isDialogueClarityEnabled: Boolean = false,
+    val isVolumeLevelingEnabled: Boolean = false,
 )
 
 /**
@@ -259,6 +261,40 @@ class EqualizerController @Inject constructor() {
             }
         } catch (e: Exception) {
             LumioLog.e(TAG, "Failed to reset equalizer to flat", e)
+        }
+    }
+
+    fun setDialogueClarity(enabled: Boolean) {
+        if (!enabled) {
+            resetToFlat()
+            _state.update { it.copy(isDialogueClarityEnabled = false) }
+            return
+        }
+
+        setEnabled(true)
+        val bands = _state.value.bands
+        val numBands = bands.size
+        if (numBands == 0) return
+
+        for (i in 0 until numBands) {
+            val centerFreq = bands[i].centerFreqHz
+            val targetLevel = when {
+                centerFreq < 150 -> -300
+                centerFreq in 800..4000 -> 450
+                centerFreq > 4000 -> 150
+                else -> 0
+            }
+            setBandLevel(i, targetLevel)
+        }
+        _state.update { it.copy(isDialogueClarityEnabled = true) }
+    }
+
+    fun setVolumeLeveling(enabled: Boolean) {
+        _state.update { it.copy(isVolumeLevelingEnabled = enabled) }
+        if (enabled) {
+            setLoudnessGain(450) // Normalize and boost lower dynamics (+4.5 dB)
+        } else {
+            setLoudnessGain(0)
         }
     }
 

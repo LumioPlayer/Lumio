@@ -174,10 +174,11 @@ class Media3PlaybackEngine @Inject constructor(
             )
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
         val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-            .setUserAgent("Lumio/1.0 (Linux; Android; ExoPlayer)")
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Lumio/1.0")
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
             .setAllowCrossProtocolRedirects(true)
+            .setKeepPostFor302Redirects(true)
         val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
 
@@ -218,91 +219,99 @@ class Media3PlaybackEngine @Inject constructor(
                 )
             }
 
-            val sessionPlayer = object : ForwardingPlayer(exo) {
-                override fun getAvailableCommands(): Player.Commands {
-                    return super.getAvailableCommands().buildUpon()
-                        .add(Player.COMMAND_PLAY_PAUSE)
-                        .add(Player.COMMAND_PREPARE)
-                        .add(Player.COMMAND_STOP)
-                        .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
-                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_NEXT)
-                        .build()
-                }
+            val sessionPlayer = createSessionPlayer(exo)
 
-                override fun isCommandAvailable(command: @Player.Command Int): Boolean {
-                    return when (command) {
-                        Player.COMMAND_PLAY_PAUSE,
-                        Player.COMMAND_PREPARE,
-                        Player.COMMAND_STOP,
-                        Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
-                        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_PREVIOUS,
-                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_NEXT -> true
-                        else -> super.isCommandAvailable(command)
+            if (_mediaSession != null) {
+                _mediaSession?.player = sessionPlayer
+            } else {
+                val sessionCallback = object : androidx.media3.session.MediaSession.Callback {
+                    override fun onConnect(
+                        session: androidx.media3.session.MediaSession,
+                        controller: androidx.media3.session.MediaSession.ControllerInfo,
+                    ): androidx.media3.session.MediaSession.ConnectionResult {
+                        val availablePlayerCommands = session.player.availableCommands.buildUpon()
+                            .add(Player.COMMAND_PLAY_PAUSE)
+                            .add(Player.COMMAND_STOP)
+                            .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_NEXT)
+                            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                            .build()
+                        return androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                            .setAvailablePlayerCommands(availablePlayerCommands)
+                            .build()
                     }
                 }
 
-                override fun seekToNext() {
-                    playNext()
+                val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
+                    .setId("LumioMediaSession")
+                    .setCallback(sessionCallback)
+
+                if (pendingIntent != null) {
+                    sessionBuilder.setSessionActivity(pendingIntent)
                 }
 
-                override fun seekToNextMediaItem() {
-                    playNext()
-                }
-
-                override fun seekToPrevious() {
-                    playPrevious()
-                }
-
-                override fun seekToPreviousMediaItem() {
-                    playPrevious()
-                }
-
-                override fun stop() {
-                    this@Media3PlaybackEngine.stop()
-                }
+                _mediaSession = sessionBuilder.build()
             }
-
-            val sessionCallback = object : androidx.media3.session.MediaSession.Callback {
-                override fun onConnect(
-                    session: androidx.media3.session.MediaSession,
-                    controller: androidx.media3.session.MediaSession.ControllerInfo,
-                ): androidx.media3.session.MediaSession.ConnectionResult {
-                    val availablePlayerCommands = session.player.availableCommands.buildUpon()
-                        .add(Player.COMMAND_PLAY_PAUSE)
-                        .add(Player.COMMAND_STOP)
-                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_NEXT)
-                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                        .build()
-                    return androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                        .setAvailablePlayerCommands(availablePlayerCommands)
-                        .build()
-                }
-            }
-
-            val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
-                .setId("LumioMediaSession")
-                .setCallback(sessionCallback)
-
-            if (pendingIntent != null) {
-                sessionBuilder.setSessionActivity(pendingIntent)
-            }
-
-            _mediaSession = sessionBuilder.build()
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to initialize MediaSession: ${e.message}")
         }
 
         return exo
+    }
+
+    private fun createSessionPlayer(playerInstance: Player): ForwardingPlayer {
+        return object : ForwardingPlayer(playerInstance) {
+            override fun getAvailableCommands(): Player.Commands {
+                return super.getAvailableCommands().buildUpon()
+                    .add(Player.COMMAND_PLAY_PAUSE)
+                    .add(Player.COMMAND_PREPARE)
+                    .add(Player.COMMAND_STOP)
+                    .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+                    .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_NEXT)
+                    .build()
+            }
+
+            override fun isCommandAvailable(command: @Player.Command Int): Boolean {
+                return when (command) {
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_PREPARE,
+                    Player.COMMAND_STOP,
+                    Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_NEXT -> true
+                    else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun seekToNext() {
+                playNext()
+            }
+
+            override fun seekToNextMediaItem() {
+                playNext()
+            }
+
+            override fun seekToPrevious() {
+                playPrevious()
+            }
+
+            override fun seekToPreviousMediaItem() {
+                playPrevious()
+            }
+
+            override fun stop() {
+                this@Media3PlaybackEngine.stop()
+            }
+        }
     }
 
     private fun ensurePlaybackServiceStarted() {
@@ -484,6 +493,12 @@ class Media3PlaybackEngine @Inject constructor(
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
         _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
+        if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
+            val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
+            _state.value = PlaybackState.Error(domainError)
+            scope.launch { _errors.emit(domainError) }
+            return@withContext
+        }
         if (effectiveUri.contains(".mkv", ignoreCase = true)) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
@@ -560,6 +575,12 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         val effectiveUri = item.uri.ifBlank { item.path }
+        if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
+            val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
+            _state.value = PlaybackState.Error(domainError)
+            scope.launch { _errors.emit(domainError) }
+            return@withContext
+        }
         val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
             .setTitle(item.title)
             .setDisplayTitle(item.title)
@@ -594,17 +615,21 @@ class Media3PlaybackEngine @Inject constructor(
         val isHls = uriToUse.contains(".m3u8", ignoreCase = true)
         val isDash = uriToUse.contains(".mpd", ignoreCase = true)
         val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true)
+        val isMp4 = uriToUse.contains(".mp4", ignoreCase = true) || uriToUse.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
+        val isWebm = uriToUse.contains(".webm", ignoreCase = true) || item.mimeType == "video/webm"
+        val isMkv = uriToUse.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
 
         val exoMediaItemBuilder = ExoMediaItem.Builder()
             .setUri(uriToUse)
             .setMediaMetadata(metadataBuilder.build())
 
-        if (isHls) {
-            exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-        } else if (isDash) {
-            exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
-        } else if (isRtsp) {
-            exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+        when {
+            isHls -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            isDash -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+            isRtsp -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+            isMp4 -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
+            isWebm -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_WEBM)
+            isMkv -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MATROSKA)
         }
 
         val exoMediaItem = exoMediaItemBuilder.build()
@@ -623,8 +648,10 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun play() {
         ensurePlaybackServiceStarted()
-        if (!isNewMediaLoadedWithPosition && player.playbackState == Player.STATE_ENDED) {
-            player.seekTo(0L)
+        if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+            }
             player.prepare()
         }
         isNewMediaLoadedWithPosition = false
@@ -640,7 +667,10 @@ class Media3PlaybackEngine @Inject constructor(
         lastSeekTimestamp = System.currentTimeMillis()
         _position.value = position
         val wasPlaying = player.playWhenReady
-        if (player.playbackState == Player.STATE_ENDED) {
+        if (player.playbackState == Player.STATE_ENDED ||
+            player.playbackState == Player.STATE_IDLE ||
+            player.playerError != null
+        ) {
             player.seekTo(position.inWholeMilliseconds)
             player.prepare()
             if (wasPlaying) {
@@ -863,6 +893,7 @@ class Media3PlaybackEngine @Inject constructor(
                 _player = null
 
                 val newPlayer = player
+                _mediaSession?.player = createSessionPlayer(newPlayer)
                 output?.let { attachVideoOutput(it) }
 
                 if (currentItem != null) {
