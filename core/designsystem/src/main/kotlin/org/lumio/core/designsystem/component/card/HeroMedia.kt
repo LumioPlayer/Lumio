@@ -205,7 +205,7 @@ fun HeroMedia(
                 Button(
                     onClick = { onResumeClick(mediaItem) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primary,
+                        containerColor = org.lumio.core.designsystem.theme.LumioAmberOrange,
                         contentColor = Color.Black,
                     ),
                     shape = RoundedCornerShape(24.dp),
