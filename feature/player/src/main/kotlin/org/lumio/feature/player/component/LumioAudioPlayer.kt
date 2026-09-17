@@ -281,12 +281,32 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                // Centered prominent Lumio Logo
-                LumioLogo(
-                    size = 56.dp,
-                    primaryColor = LumioTheme.colors.primary,
-                    accentColor = LumioTheme.colors.primary,
-                )
+                // Contextual "Playing From" header matching modern audio player standards
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                ) {
+                    Text(
+                        text = "PLAYING FROM".uppercase(),
+                        style = LumioTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = item?.folderName ?: item?.album ?: "Library",
+                        style = LumioTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = LumioTheme.colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
                 Box {
                     IconButton(onClick = { showActionMenu = true }) {

@@ -44,6 +44,7 @@ data class PlayerUiState(
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
     val error: PlaybackError? = null,
     val brightnessPercent: Float? = null,
+    val currentBrightness: Float = 0.5f,
     val volumePercent: Float? = null,
     val seekPreviewPosition: Duration? = null,
     val sleepTimerRemainingMinutes: Int? = null,
@@ -77,16 +78,38 @@ data class PlayerUiState(
     val activeExternalSubtitleUri: String? = null,
     val activeExternalSubtitleName: String? = null,
     val activeSubtitleCueText: String? = null,
+    val activeSecondarySubtitleCueText: String? = null,
+    val selectedSecondarySubtitleTrackId: String? = null,
     val isExternalSubtitleActive: Boolean = false,
     val subtitleNotificationMessage: String? = null,
     val abRepeatStart: Duration? = null,
     val abRepeatEnd: Duration? = null,
     val resumePromptPositionMs: Long? = null,
     val isInPipMode: Boolean = false,
+    val screenshotFeedback: String? = null,
+    val quickActions: List<PlayerQuickAction> = listOf(
+        PlayerQuickAction.SUBTITLES,
+        PlayerQuickAction.AUDIO_TRACK,
+        PlayerQuickAction.SPEED,
+        PlayerQuickAction.AB_LOOP,
+    ),
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering
+}
+
+enum class PlayerQuickAction(val label: String) {
+    SUBTITLES("Subtitles"),
+    AUDIO_TRACK("Audio Track"),
+    SPEED("Speed"),
+    AB_LOOP("A-B Loop"),
+    EQUALIZER("Equalizer"),
+    SLEEP_TIMER("Sleep Timer"),
+    LOCK("Lock"),
+    ORIENTATION("Rotate"),
+    ASPECT_RATIO("Aspect Ratio"),
+    SCREENSHOT("Screenshot"),
 }

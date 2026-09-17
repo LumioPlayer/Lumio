@@ -48,6 +48,11 @@ fun GestureOverlay(
     seekGestureEnabled: Boolean = true,
     onFastForwardStart: () -> Unit = {},
     onFastForwardEnd: () -> Unit = {},
+    onPinchZoomIn: (() -> Unit)? = null,
+    onPinchZoomOut: (() -> Unit)? = null,
+    onTransform: ((zoomFactor: Float, panDelta: Offset) -> Unit)? = null,
+    onTransformEnd: (() -> Unit)? = null,
+    onTwoFingerDoubleTap: (() -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -138,7 +143,12 @@ fun GestureOverlay(
                                     }
                                     val normalizedDelta = (dragAmount.x / screenWidth) * speedMultiplier
                                     val stepMs = (normalizedDelta * 90_000L).toLong() // 90s scrub range at 1x
+                                    val prev10s = (accumulatedSeekDeltaMs / 10_000L)
                                     accumulatedSeekDeltaMs += stepMs
+                                    val new10s = (accumulatedSeekDeltaMs / 10_000L)
+                                    if (prev10s != new10s) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                     onSeekDrag(accumulatedSeekDeltaMs)
                                 }
                                 DragType.NONE -> {
@@ -183,6 +193,58 @@ fun GestureOverlay(
                             }
                         },
                     )
+                }
+            }
+            .pointerInput(isLocked) {
+                if (!isLocked) {
+                    awaitPointerEventScope {
+                        var lastTwoFingerTapTime = 0L
+                        var isTransforming = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val downChanges = event.changes.filter { it.pressed }
+                            if (downChanges.size >= 2) {
+                                val p1 = downChanges[0].position
+                                val p2 = downChanges[1].position
+                                val prevP1 = downChanges[0].previousPosition
+                                val prevP2 = downChanges[1].previousPosition
+                                val currentDist = (p1 - p2).getDistance()
+                                val prevDist = (prevP1 - prevP2).getDistance()
+                                val panDelta = ((p1 + p2) / 2f) - ((prevP1 + prevP2) / 2f)
+
+                                if (prevDist > 8f) {
+                                    val factor = currentDist / prevDist
+                                    if (abs(factor - 1f) > 0.005f || panDelta.getDistance() > 2f) {
+                                        isTransforming = true
+                                        onTransform?.invoke(factor, panDelta)
+                                        if (factor > 1.25f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPinchZoomIn?.invoke()
+                                        } else if (factor < 0.75f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPinchZoomOut?.invoke()
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (isTransforming) {
+                                    isTransforming = false
+                                    onTransformEnd?.invoke()
+                                }
+                                val previousDownCount = event.changes.count { !it.pressed && it.previousPressed }
+                                if (previousDownCount >= 2) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastTwoFingerTapTime in 60L..420L) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onTwoFingerDoubleTap?.invoke()
+                                        lastTwoFingerTapTime = 0L
+                                    } else {
+                                        lastTwoFingerTapTime = now
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
     )

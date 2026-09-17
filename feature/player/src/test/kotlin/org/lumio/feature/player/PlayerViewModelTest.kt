@@ -71,6 +71,17 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun deleteMediaItem(id: String) {
         items.value = items.value.filter { it.id != id }
     }
+    override fun getTrashItems(): Flow<List<MediaItem>> = flowOf(emptyList())
+    override suspend fun moveToTrash(mediaItemId: String) {}
+    override suspend fun restoreFromTrash(mediaItemId: String) {}
+    override suspend fun emptyTrash() {}
+    override suspend fun purgeOldTrash(retentionDays: Int) {}
+    override fun getVaultItems(): Flow<List<MediaItem>> = flowOf(emptyList())
+    override suspend fun moveToVault(mediaItemId: String) {}
+    override suspend fun restoreFromVault(mediaItemId: String) {}
+    override suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult =
+        org.lumio.core.model.storage.StorageAuditResult()
+    override suspend fun cleanGhosts() {}
 }
 
 private class FakeUserDataRepository : UserDataRepository {

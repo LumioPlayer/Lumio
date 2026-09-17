@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FastForward
@@ -67,6 +70,9 @@ import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import org.lumio.feature.player.PlayerQuickAction
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +108,9 @@ fun PlaybackControls(
     onToggleABRepeat: () -> Unit = {},
     onToggleOrientation: () -> Unit = {},
     onEnterPip: () -> Unit = {},
+    onStepFrame: (Int) -> Unit = {},
+    onTakeScreenshot: () -> Unit = {},
+    onRecordGif: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -185,6 +194,35 @@ fun PlaybackControls(
                         imageVector = Icons.Default.GraphicEq,
                         contentDescription = "Equalizer",
                         tint = if (uiState.equalizerState.isEnabled) LumioTheme.colors.primary else Color.White,
+                    )
+                }
+
+                // Screenshot / GIF Action (Tap for Screenshot, Hold for 5s GIF)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { onTakeScreenshot() },
+                                onLongPress = { onRecordGif() },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = "Take Screenshot (Tap) / Record GIF (Hold)",
+                        tint = Color.White,
+                    )
+                }
+
+                // Lock Screen Action
+                IconButton(onClick = onToggleLock) {
+                    Icon(
+                        imageVector = Icons.Default.LockOpen,
+                        contentDescription = "Lock Screen",
+                        tint = Color.White,
                     )
                 }
 
@@ -277,6 +315,65 @@ fun PlaybackControls(
                                     tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.38f),
                                     modifier = Modifier.size(28.dp),
                                 )
+                            }
+                        }
+                    }
+
+                    // Frame-by-Frame Stepper Chips (Visible only when paused)
+                    if (!uiState.isPlaying && !uiState.isBuffering) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 12.dp),
+                        ) {
+                            Surface(
+                                onClick = { onStepFrame(-1) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Black.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipPrevious,
+                                        contentDescription = "Previous Frame",
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "-1 Frame",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = { onStepFrame(1) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Black.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "+1 Frame",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.SkipNext,
+                                        contentDescription = "Next Frame",
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -378,11 +475,28 @@ fun PlaybackControls(
                             color = Color.White,
                         )
 
+                        val haptic = LocalHapticFeedback.current
+                        var lastSeekbarTickSec by remember { mutableStateOf(0L) }
+
+                        val startFrac = uiState.abRepeatStart?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
+                        val endFrac = uiState.abRepeatEnd?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
+
                         LumioThinSlider(
                             value = if (isUserSeeking) seekSliderValue else currentPosMs,
                             onValueChange = { value ->
                                 isUserSeeking = true
                                 seekSliderValue = value
+                                val tick10s = (value / 10_000f).toLong()
+                                if (tick10s != lastSeekbarTickSec) {
+                                    lastSeekbarTickSec = tick10s
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                val aMs = uiState.abRepeatStart?.inWholeMilliseconds?.toFloat()
+                                val bMs = uiState.abRepeatEnd?.inWholeMilliseconds?.toFloat()
+                                if ((aMs != null && kotlin.math.abs(value - aMs) < 600f) ||
+                                    (bMs != null && kotlin.math.abs(value - bMs) < 600f)) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
                             },
                             onValueChangeFinished = {
                                 onSeekTo(seekSliderValue.toLong().milliseconds)
@@ -394,6 +508,8 @@ fun PlaybackControls(
                                 .padding(horizontal = LumioTheme.spacing.space8),
                             activeTrackColor = LumioTheme.colors.primary,
                             thumbColor = LumioTheme.colors.primary,
+                            markerStartFraction = startFrac,
+                            markerEndFraction = endFrac,
                         )
 
                         val remainingMs = (uiState.duration - uiState.currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
@@ -422,7 +538,7 @@ fun PlaybackControls(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Cluster 1: Media Streams (Subtitles & Audio Tracks)
+                        // Cluster 1: Dynamic Customizable Quick-Action Bar
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = Color.Black.copy(alpha = 0.55f),
@@ -432,87 +548,157 @@ fun PlaybackControls(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
-                                IconButton(
-                                    onClick = { onShowSheet(ActiveSheet.SUBTITLE_TRACKS) },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ClosedCaption,
-                                        contentDescription = "Subtitles",
-                                        tint = if (hasSubtitle) LumioTheme.colors.primary else Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .height(16.dp)
-                                        .width(1.dp)
-                                        .background(Color.White.copy(alpha = 0.15f)),
-                                )
-
-                                val hasMultiAudio = uiState.tracksState.audioTracks.size > 1
-                                IconButton(
-                                    onClick = { onShowSheet(ActiveSheet.AUDIO_TRACKS) },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Audiotrack,
-                                        contentDescription = "Audio Tracks",
-                                        tint = if (hasMultiAudio) LumioTheme.colors.primary else Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        // Cluster 2: Playback Behavior (Speed & A-B Repeat Loop)
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color.Black.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val isCustomSpeed = uiState.playbackSpeed != 1.0f
-                                TextButton(
-                                    onClick = { onShowSheet(ActiveSheet.SPEED) },
-                                    modifier = Modifier.height(38.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                ) {
-                                    Text(
-                                        text = "${uiState.playbackSpeed}x",
-                                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isCustomSpeed) LumioTheme.colors.primary else Color.White,
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .height(16.dp)
-                                        .width(1.dp)
-                                        .background(Color.White.copy(alpha = 0.15f)),
-                                )
-
-                                val isABActive = uiState.abRepeatStart != null
-                                val abLabel = when {
-                                    uiState.abRepeatStart != null && uiState.abRepeatEnd != null -> "A⇄B"
-                                    uiState.abRepeatStart != null -> "A→…"
-                                    else -> "A-B"
-                                }
-                                TextButton(
-                                    onClick = onToggleABRepeat,
-                                    modifier = Modifier.height(38.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                ) {
-                                    Text(
-                                        text = abLabel,
-                                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isABActive) LumioTheme.colors.primary else Color.White,
-                                    )
+                                uiState.quickActions.forEachIndexed { index, action ->
+                                    if (index > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .height(16.dp)
+                                                .width(1.dp)
+                                                .background(Color.White.copy(alpha = 0.15f)),
+                                        )
+                                    }
+                                    when (action) {
+                                        PlayerQuickAction.SUBTITLES -> {
+                                            val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
+                                            IconButton(
+                                                onClick = { onShowSheet(ActiveSheet.SUBTITLE_TRACKS) },
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ClosedCaption,
+                                                    contentDescription = "Subtitles",
+                                                    tint = if (hasSubtitle) LumioTheme.colors.primary else Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.AUDIO_TRACK -> {
+                                            val hasMultiAudio = uiState.tracksState.audioTracks.size > 1
+                                            IconButton(
+                                                onClick = { onShowSheet(ActiveSheet.AUDIO_TRACKS) },
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Audiotrack,
+                                                    contentDescription = "Audio Tracks",
+                                                    tint = if (hasMultiAudio) LumioTheme.colors.primary else Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.SPEED -> {
+                                            val isCustomSpeed = uiState.playbackSpeed != 1.0f
+                                            TextButton(
+                                                onClick = { onShowSheet(ActiveSheet.SPEED) },
+                                                modifier = Modifier.height(38.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                            ) {
+                                                Text(
+                                                    text = "${uiState.playbackSpeed}x",
+                                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (isCustomSpeed) LumioTheme.colors.primary else Color.White,
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.AB_LOOP -> {
+                                            val isABActive = uiState.abRepeatStart != null
+                                            val abLabel = when {
+                                                uiState.abRepeatStart != null && uiState.abRepeatEnd != null -> "A⇄B"
+                                                uiState.abRepeatStart != null -> "A→…"
+                                                else -> "A-B"
+                                            }
+                                            TextButton(
+                                                onClick = onToggleABRepeat,
+                                                modifier = Modifier.height(38.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                            ) {
+                                                Text(
+                                                    text = abLabel,
+                                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (isABActive) LumioTheme.colors.primary else Color.White,
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.EQUALIZER -> {
+                                            IconButton(
+                                                onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.GraphicEq,
+                                                    contentDescription = "Equalizer",
+                                                    tint = LumioTheme.colors.primary,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.SLEEP_TIMER -> {
+                                            val isTimerActive = uiState.sleepTimerRemainingMinutes != null
+                                            IconButton(
+                                                onClick = { onShowSheet(ActiveSheet.SLEEP_TIMER) },
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Timer,
+                                                    contentDescription = "Sleep Timer",
+                                                    tint = if (isTimerActive) LumioTheme.colors.primary else Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.LOCK -> {
+                                            IconButton(
+                                                onClick = onToggleLock,
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = "Lock",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.ORIENTATION -> {
+                                            IconButton(
+                                                onClick = onToggleOrientation,
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ScreenRotation,
+                                                    contentDescription = "Rotate",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.ASPECT_RATIO -> {
+                                            IconButton(
+                                                onClick = { onShowSheet(ActiveSheet.ASPECT_RATIO) },
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.AspectRatio,
+                                                    contentDescription = "Aspect Ratio",
+                                                    tint = if (uiState.resizeMode != VideoResizeMode.FIT) LumioTheme.colors.primary else Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        PlayerQuickAction.SCREENSHOT -> {
+                                            IconButton(
+                                                onClick = onTakeScreenshot,
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CameraAlt,
+                                                    contentDescription = "Screenshot",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

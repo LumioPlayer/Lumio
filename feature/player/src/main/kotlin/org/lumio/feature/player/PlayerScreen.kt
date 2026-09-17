@@ -32,11 +32,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -139,6 +152,7 @@ fun PlayerRoute(
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
 
@@ -184,6 +198,15 @@ fun PlayerRoute(
         uiState.subtitleNotificationMessage?.let { msg ->
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             viewModel.clearSubtitleNotification()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val act = context as? android.app.Activity
+        val winBrightness = act?.window?.attributes?.screenBrightness ?: -1f
+        if (winBrightness in 0.01f..1.0f) {
+            viewModel.onBrightnessChanged(winBrightness)
+            viewModel.onBrightnessChanged(null)
         }
     }
 
@@ -235,12 +258,20 @@ fun PlayerRoute(
                 onDetachVideoOutput = viewModel::detachVideoOutput,
                 onSingleTap = viewModel::toggleControlsVisibility,
                 onBrightnessDrag = { delta ->
-                    val current = uiState.brightnessPercent ?: 0.5f
-                    viewModel.onBrightnessChanged((current + delta).coerceIn(0f, 1f))
+                    val current = uiState.brightnessPercent ?: uiState.currentBrightness
+                    val next = (current + delta).coerceIn(0.01f, 1f)
+                    if ((next <= 0.02f && current > 0.02f) || (next >= 0.98f && current < 0.98f)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    viewModel.onBrightnessChanged(next)
                 },
                 onVolumeDrag = { delta ->
-                    val current = uiState.volumePercent ?: 0.5f
-                    viewModel.onVolumeChanged((current + delta).coerceIn(0f, 1f))
+                    val current = uiState.volumePercent ?: uiState.systemVolume
+                    val next = (current + delta).coerceIn(0f, 1f)
+                    if ((next <= 0.01f && current > 0.01f) || (next >= 0.99f && current < 0.99f)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    viewModel.onVolumeChanged(next)
                 },
                 onSeekDrag = { totalDeltaMs ->
                     val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
@@ -262,6 +293,10 @@ fun PlayerRoute(
                 onStartOver = viewModel::startOverPlayback,
                 onEnterPip = viewModel::prepareForPip,
                 onPipModeChanged = viewModel::setPipMode,
+                onStepFrame = viewModel::stepFrame,
+                onTakeScreenshot = { viewModel.captureScreenshot(context) },
+                onRecordGif = { viewModel.recordGif(context) },
+                onToggleMute = viewModel::toggleMute,
             )
         }
 
@@ -283,6 +318,7 @@ fun PlayerRoute(
                 SubtitleTrackSheet(
                     uiState = uiState,
                     onTrackSelect = viewModel::selectSubtitleTrack,
+                    onSecondaryTrackSelect = viewModel::selectSecondarySubtitleTrack,
                     onAddSubtitleClick = {
                         subtitlePickerLauncher.launch(arrayOf("*/*"))
                     },
@@ -296,6 +332,7 @@ fun PlayerRoute(
                     onSetVerticalPlacement = viewModel::setSubtitleVerticalPlacement,
                     onSetVerticalOffset = viewModel::setSubtitleVerticalOffset,
                     onAdjustDelay = viewModel::adjustSubtitleDelay,
+                    onSetSubtitleDelay = viewModel::setSubtitleDelay,
                     onResetDelay = viewModel::resetSubtitleDelay,
                     onSetSubtitleSpeed = viewModel::setSubtitleSpeed,
                     onDismiss = viewModel::dismissSheet,
@@ -354,6 +391,8 @@ fun PlayerRoute(
                     onReset = viewModel::resetEqualizer,
                     onDismiss = viewModel::dismissSheet,
                     onLoudnessGainChange = viewModel::setLoudnessGain,
+                    onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
+                    onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
                 )
             }
             ActiveSheet.DECODER -> {
@@ -371,6 +410,8 @@ fun PlayerRoute(
                     onSelectSleepTimer = { viewModel.showSheet(ActiveSheet.SLEEP_TIMER) },
                     onSelectMediaInfo = { viewModel.showSheet(ActiveSheet.MEDIA_INFO) },
                     onToggleStats = viewModel::toggleDebugOverlay,
+                    onTakeScreenshot = { viewModel.captureScreenshot(context) },
+                    onToggleQuickAction = viewModel::toggleQuickAction,
                     onDeleteClick = executeDelete,
                     onDismiss = viewModel::dismissSheet,
                 )
@@ -413,6 +454,10 @@ fun PlayerScreen(
     onStartOver: () -> Unit = {},
     onEnterPip: () -> Unit = {},
     onPipModeChanged: (Boolean) -> Unit = {},
+    onStepFrame: (Int) -> Unit = {},
+    onTakeScreenshot: () -> Unit = {},
+    onRecordGif: () -> Unit = {},
+    onToggleMute: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -443,6 +488,24 @@ fun PlayerScreen(
     var isFastForwardingActive by remember { mutableStateOf(false) }
     var speedBeforeFastForward by remember { mutableStateOf(1.0f) }
 
+    var zoomScale by remember { mutableFloatStateOf(1.0f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var zoomIndicatorVisible by remember { mutableStateOf(false) }
+    var zoomIndicatorJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var twoFingerMuteFeedback by remember { mutableStateOf<Boolean?>(null) }
+    var twoFingerMuteJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    val animatedZoomScale by animateFloatAsState(
+        targetValue = zoomScale,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "zoomAnimation",
+    )
+    val animatedPanOffset by animateOffsetAsState(
+        targetValue = panOffset,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "panAnimation",
+    )
+
     // Auto orientation detection based on video dimensions and rotation metadata
     var lastOrientedMediaId by remember { mutableStateOf<String?>(null) }
     val rawW = uiState.videoWidth?.takeIf { it > 0 } ?: uiState.mediaItem?.width ?: 0
@@ -450,6 +513,9 @@ fun PlayerScreen(
     val rotation = uiState.videoRotation ?: 0
     val (effW, effH) = if (rotation == 90 || rotation == 270) (rawH to rawW) else (rawW to rawH)
     val currentMediaId = uiState.mediaItem?.id
+
+    var showOrientationOverridePill by remember { mutableStateOf(false) }
+    var orientationPillJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LaunchedEffect(currentMediaId, effW, effH) {
         if (uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
@@ -459,6 +525,16 @@ fun PlayerScreen(
                 ratio > 1.2f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 ratio < 0.83f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+            }
+
+            val isPortrait = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+            if (ratio > 1.2f && isPortrait) {
+                showOrientationOverridePill = true
+                orientationPillJob?.cancel()
+                orientationPillJob = coroutineScope.launch {
+                    delay(3500L)
+                    showOrientationOverridePill = false
+                }
             }
         }
     }
@@ -481,13 +557,11 @@ fun PlayerScreen(
     }
 
     // Synchronize actual window screen brightness
-    LaunchedEffect(uiState.brightnessPercent) {
-        uiState.brightnessPercent?.let { brightness ->
-            activity?.window?.let { window ->
-                val layoutParams = window.attributes
-                layoutParams.screenBrightness = brightness.coerceIn(0.01f, 1.0f)
-                window.attributes = layoutParams
-            }
+    LaunchedEffect(uiState.currentBrightness) {
+        activity?.window?.let { window ->
+            val layoutParams = window.attributes
+            layoutParams.screenBrightness = uiState.currentBrightness.coerceIn(0.01f, 1.0f)
+            window.attributes = layoutParams
         }
     }
 
@@ -550,6 +624,38 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
+                // Layer 0.8: Ambilight Dynamic Edge Glow
+                if (!isInPip && animatedZoomScale <= 1.05f) {
+                    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF1E293B).copy(alpha = 0.75f),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color(0xFF1E293B).copy(alpha = 0.75f),
+                                ),
+                                startY = 0f,
+                                endY = h,
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF0F172A).copy(alpha = 0.55f),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color(0xFF0F172A).copy(alpha = 0.55f),
+                                ),
+                                startX = 0f,
+                                endX = w,
+                            )
+                        )
+                    }
+                }
+
                 val videoModifier = when (uiState.resizeMode) {
                     VideoResizeMode.RATIO_16_9 -> Modifier.fillMaxSize().aspectRatio(16f / 9f)
                     VideoResizeMode.RATIO_4_3 -> Modifier.fillMaxSize().aspectRatio(4f / 3f)
@@ -564,6 +670,17 @@ fun PlayerScreen(
                     }
                     else -> Modifier.fillMaxSize()
                 }
+
+                val scaledVideoModifier = videoModifier.graphicsLayer {
+                    scaleX = animatedZoomScale
+                    scaleY = animatedZoomScale
+                    translationX = animatedPanOffset.x
+                    translationY = animatedPanOffset.y
+                }
+
+                var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
+                var lastSubtitleStyle by remember { mutableStateOf<org.lumio.feature.player.model.SubtitleStyleConfig?>(null) }
+                var lastSubtitleVisible by remember { mutableStateOf<Boolean?>(null) }
 
                 AndroidView(
                     factory = { ctx ->
@@ -580,33 +697,39 @@ fun PlayerScreen(
                         if (playerView.player == null) {
                             onAttachVideoOutput(playerView)
                         }
-                        playerView.resizeMode = when (uiState.resizeMode) {
-                            VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                            VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            VideoResizeMode.RATIO_16_9,
-                            VideoResizeMode.RATIO_4_3,
-                            VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        if (lastResizeMode != uiState.resizeMode) {
+                            playerView.resizeMode = when (uiState.resizeMode) {
+                                VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                VideoResizeMode.RATIO_16_9,
+                                VideoResizeMode.RATIO_4_3,
+                                VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                            lastResizeMode = uiState.resizeMode
                         }
 
+                        val shouldShowSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null
                         playerView.subtitleView?.let { subView ->
-                            val style = CaptionStyleCompat(
-                                uiState.subtitleStyle.foregroundArgb,
-                                uiState.subtitleStyle.background.argbColor,
-                                android.graphics.Color.TRANSPARENT,
-                                uiState.subtitleStyle.edgeType.media3Type,
-                                android.graphics.Color.BLACK,
-                                null,
-                            )
-                            subView.setStyle(style)
-                            subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
-                            subView.setApplyEmbeddedStyles(false)
-                            val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
-                            subView.setBottomPaddingFraction(bottomFraction)
-                            subView.visibility = if (uiState.isExternalSubtitleActive || uiState.tracksState.selectedSubtitleTrackId == null) {
-                                android.view.View.GONE
-                            } else {
-                                android.view.View.VISIBLE
+                            if (lastSubtitleVisible != shouldShowSubs) {
+                                subView.visibility = if (shouldShowSubs) android.view.View.VISIBLE else android.view.View.GONE
+                                lastSubtitleVisible = shouldShowSubs
+                            }
+                            if (lastSubtitleStyle != uiState.subtitleStyle) {
+                                val style = CaptionStyleCompat(
+                                    uiState.subtitleStyle.foregroundArgb,
+                                    uiState.subtitleStyle.background.argbColor,
+                                    android.graphics.Color.TRANSPARENT,
+                                    uiState.subtitleStyle.edgeType.media3Type,
+                                    android.graphics.Color.BLACK,
+                                    null,
+                                )
+                                subView.setStyle(style)
+                                subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
+                                subView.setApplyEmbeddedStyles(true)
+                                val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
+                                subView.setBottomPaddingFraction(bottomFraction)
+                                lastSubtitleStyle = uiState.subtitleStyle
                             }
                         }
                     },
@@ -614,7 +737,7 @@ fun PlayerScreen(
                         playerView.player = null
                         onDetachVideoOutput()
                     },
-                    modifier = videoModifier,
+                    modifier = scaledVideoModifier,
                 )
 
                 // Layer 1.5: Synchronized Subtitle Overlay
@@ -642,20 +765,25 @@ fun PlayerScreen(
                     }
                 },
                 onDoubleTapSeek = { delta ->
-                    val isForward = delta.isPositive()
-                    val sec = Math.abs(delta.inWholeSeconds).toInt()
-                    val currentSec = if (doubleTapFeedback?.first == isForward) {
-                        (doubleTapFeedback?.second ?: 0) + sec
+                    if (zoomScale > 1.05f) {
+                        zoomScale = 1.0f
+                        panOffset = Offset.Zero
                     } else {
-                        sec
+                        val isForward = delta.isPositive()
+                        val sec = Math.abs(delta.inWholeSeconds).toInt()
+                        val currentSec = if (doubleTapFeedback?.first == isForward) {
+                            (doubleTapFeedback?.second ?: 0) + sec
+                        } else {
+                            sec
+                        }
+                        doubleTapFeedback = Pair(isForward, currentSec)
+                        doubleTapJob?.cancel()
+                        doubleTapJob = coroutineScope.launch {
+                            delay(800L)
+                            doubleTapFeedback = null
+                        }
+                        onSeekBy(delta)
                     }
-                    doubleTapFeedback = Pair(isForward, currentSec)
-                    doubleTapJob?.cancel()
-                    doubleTapJob = coroutineScope.launch {
-                        delay(800L)
-                        doubleTapFeedback = null
-                    }
-                    onSeekBy(delta)
                 },
                 onBrightnessDrag = onBrightnessDrag,
                 onVolumeDrag = onVolumeDrag,
@@ -673,6 +801,47 @@ fun PlayerScreen(
                 onFastForwardEnd = {
                     isFastForwardingActive = false
                     onSetSpeed(speedBeforeFastForward)
+                },
+                onTransform = { factor, panDelta ->
+                    zoomScale = (zoomScale * factor).coerceIn(1.0f, 3.0f)
+                    if (zoomScale > 1.02f) {
+                        panOffset = Offset(
+                            panOffset.x + panDelta.x,
+                            panOffset.y + panDelta.y,
+                        )
+                        zoomIndicatorVisible = true
+                        zoomIndicatorJob?.cancel()
+                    }
+                },
+                onTransformEnd = {
+                    if (zoomScale < 1.15f) {
+                        zoomScale = 1.0f
+                        panOffset = Offset.Zero
+                    }
+                    zoomIndicatorJob?.cancel()
+                    zoomIndicatorJob = coroutineScope.launch {
+                        delay(1200L)
+                        zoomIndicatorVisible = false
+                    }
+                },
+                onTwoFingerDoubleTap = {
+                    onToggleMute()
+                    twoFingerMuteFeedback = !uiState.isMuted
+                    twoFingerMuteJob?.cancel()
+                    twoFingerMuteJob = coroutineScope.launch {
+                        delay(1500L)
+                        twoFingerMuteFeedback = null
+                    }
+                },
+                onPinchZoomIn = {
+                    if (uiState.resizeMode != VideoResizeMode.CROP) {
+                        onSetResizeMode(VideoResizeMode.CROP)
+                    }
+                },
+                onPinchZoomOut = {
+                    if (uiState.resizeMode != VideoResizeMode.FIT) {
+                        onSetResizeMode(VideoResizeMode.FIT)
+                    }
                 },
             )
         }
@@ -693,6 +862,9 @@ fun PlayerScreen(
                 onToggleAudioMode = onToggleAudioMode,
                 onDeleteClick = onDeleteClick,
                 onToggleABRepeat = onToggleABRepeat,
+                onStepFrame = onStepFrame,
+                onTakeScreenshot = onTakeScreenshot,
+                onRecordGif = onRecordGif,
                 onToggleOrientation = {
                     val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                     activity?.requestedOrientation = if (isLandscape) {
@@ -740,6 +912,111 @@ fun PlayerScreen(
             }
         }
 
+        // Layer 3.45: Screenshot Feedback Pill
+        AnimatedVisibility(
+            visible = uiState.screenshotFeedback != null && !isInPip,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+            exit = fadeOut(tween(250)) + scaleOut(tween(250)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 16.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = uiState.screenshotFeedback ?: "",
+                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
+        // Layer 3.46: Zoom Scale Indicator Pill
+        AnimatedVisibility(
+            visible = (zoomIndicatorVisible || animatedZoomScale > 1.05f) && !isInPip,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+            exit = fadeOut(tween(250)) + scaleOut(tween(250)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 16.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomIn,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "${(animatedZoomScale * 100).toInt()}%",
+                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
+        // Layer 3.47: Two-Finger Mute Feedback Pill
+        AnimatedVisibility(
+            visible = twoFingerMuteFeedback != null && !isInPip,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+            exit = fadeOut(tween(250)) + scaleOut(tween(250)),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                shadowElevation = 12.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = if (twoFingerMuteFeedback == true) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = if (twoFingerMuteFeedback == true) "Muted" else "Unmuted",
+                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
         // Layer 3.5: Minimal Floating Unlock Button (Left thumb edge access)
         AnimatedVisibility(
             visible = uiState.isLocked && isUnlockButtonVisible && !isInPip,
@@ -770,6 +1047,45 @@ fun PlayerScreen(
                     Text(
                         text = "Unlock",
                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
+        // Layer 3.6: Contextual Orientation Override Pill
+        AnimatedVisibility(
+            visible = showOrientationOverridePill && !isInPip && !uiState.isLocked,
+            enter = fadeIn(tween(250)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(350)) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = 96.dp),
+        ) {
+            Surface(
+                onClick = {
+                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    showOrientationOverridePill = false
+                },
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.8f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ScreenRotation,
+                        contentDescription = "Rotate to Landscape",
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Rotate Landscape",
+                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )
                 }
