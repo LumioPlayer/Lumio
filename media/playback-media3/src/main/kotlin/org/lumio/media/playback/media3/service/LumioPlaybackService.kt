@@ -12,7 +12,13 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.lumio.core.logging.LumioLog
+import org.lumio.media.playback.api.PlaybackState
 import javax.inject.Inject
 
 private const val TAG = "LumioPlaybackService"
@@ -29,6 +35,8 @@ class LumioPlaybackService : MediaSessionService() {
     @Inject
     lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
@@ -42,11 +50,28 @@ class LumioPlaybackService : MediaSessionService() {
 
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() {
-                LumioLog.w(TAG, "Foreground service start not allowed exception")
+                LumioLog.w(TAG, "Foreground service start not allowed exception; stopping service")
+                stopSelf()
             }
         })
 
         registerActiveSession()
+
+        serviceScope.launch {
+            playbackEngine.state.collect { state ->
+                if (state is PlaybackState.Idle) {
+                    val player = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.player
+                    if (player == null || player.playbackState == Player.STATE_IDLE) {
+                        stopSelf()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

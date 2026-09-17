@@ -67,8 +67,11 @@ class Media3PlaybackEngine @Inject constructor(
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
 ) : PlaybackEngine {
 
-    private val scope = CoroutineScope(mainDispatcher + Job())
+    private val scope = CoroutineScope(mainDispatcher + kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+        LumioLog.e(TAG, "Unhandled coroutine error in engine: ${t.message}", t)
+    })
     private var positionTickerJob: Job? = null
+    private var loadJob: Job? = null
     @Volatile
     private var isSeeking = false
     private var lastSeekTimestamp = 0L
@@ -710,6 +713,8 @@ class Media3PlaybackEngine @Inject constructor(
 
         val exoMediaItem = exoMediaItemBuilder.build()
 
+        if (!isActive) return@withContext
+
         val audioContentType = if (item.isAudio) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
         val updatedAudioAttributes = androidx.media3.common.AudioAttributes.Builder()
             .setContentType(audioContentType)
@@ -823,7 +828,8 @@ class Media3PlaybackEngine @Inject constructor(
         val q = _queue.value
         if (index in q.indices) {
             val item = q[index]
-            scope.launch {
+            loadJob?.cancel()
+            loadJob = scope.launch {
                 load(item, q, Duration.ZERO)
                 play()
             }
@@ -831,6 +837,8 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun stop() {
+        loadJob?.cancel()
+        loadJob = null
         player.stop()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
@@ -845,11 +853,13 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun selectAudioTrack(trackId: String) {
         val tracks = player.currentTracks
-        for (group in tracks.groups) {
+        for (groupIndex in 0 until tracks.groups.size) {
+            val group = tracks.groups[groupIndex]
             if (group.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until group.length) {
                     val format = group.getTrackFormat(i)
-                    if (format.id == trackId) {
+                    val id = format.id ?: "audio_${groupIndex}_$i"
+                    if (id == trackId || format.id == trackId) {
                         trackSelector.parameters = trackSelector.buildUponParameters()
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                             .build()
@@ -869,11 +879,13 @@ class Media3PlaybackEngine @Inject constructor(
             _tracks.value = _tracks.value.copy(selectedSubtitleTrackId = null)
         } else {
             val tracks = player.currentTracks
-            for (group in tracks.groups) {
+            for (groupIndex in 0 until tracks.groups.size) {
+                val group = tracks.groups[groupIndex]
                 if (group.type == C.TRACK_TYPE_TEXT) {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        if (format.id == trackId) {
+                        val id = format.id ?: "sub_${groupIndex}_$i"
+                        if (id == trackId || format.id == trackId) {
                             trackSelector.parameters = trackSelector.buildUponParameters()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
@@ -949,40 +961,40 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
-        if (_decoderPriority.value == priority && _player != null) return
+        if (_decoderPriority.value == priority) return
         _decoderPriority.value = priority
+        val oldPlayer = _player ?: return
         scope.launch(mainDispatcher) {
-            val oldPlayer = _player
-            if (oldPlayer != null) {
-                val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
-                val wasPlaying = oldPlayer.isPlaying
-                val currentItem = _currentMedia.value
-                val currentQueue = _queue.value
-                val audioTrackId = _tracks.value.selectedAudioTrackId
-                val subTrackId = _tracks.value.selectedSubtitleTrackId
-                val output = currentVideoOutput
+            val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
+            val wasPlaying = oldPlayer.isPlaying
+            val currentItem = _currentMedia.value
+            val currentQueue = _queue.value
+            val audioTrackId = _tracks.value.selectedAudioTrackId
+            val subTrackId = _tracks.value.selectedSubtitleTrackId
+            val output = currentVideoOutput
 
-                stopPositionTicker()
-                oldPlayer.removeListener(playerListener)
-                oldPlayer.clearVideoSurface()
-                oldPlayer.release()
-                _player = null
+            stopPositionTicker()
+            oldPlayer.removeListener(playerListener)
+            oldPlayer.clearVideoSurface()
+            oldPlayer.release()
+            _player = null
 
-                val newPlayer = player
-                _mediaSession?.player = createSessionPlayer(newPlayer)
-                output?.let { attachVideoOutput(it) }
+            val newPlayer = player
+            _mediaSession?.player = createSessionPlayer(newPlayer)
+            output?.let { attachVideoOutput(it) }
 
-                if (currentItem != null) {
-                    load(currentItem, currentQueue, currentPos)
-                    if (audioTrackId != null) selectAudioTrack(audioTrackId)
-                    if (subTrackId != null) selectSubtitleTrack(subTrackId)
-                    if (wasPlaying) play()
-                }
+            if (currentItem != null) {
+                load(currentItem, currentQueue, currentPos)
+                if (audioTrackId != null) selectAudioTrack(audioTrackId)
+                if (subTrackId != null) selectSubtitleTrack(subTrackId)
+                if (wasPlaying) play()
             }
         }
     }
 
     override fun release() {
+        loadJob?.cancel()
+        loadJob = null
         stopPositionTicker()
         clusterIndexJob?.cancel()
         clusterIndexJob = null
@@ -1027,12 +1039,13 @@ class Media3PlaybackEngine @Inject constructor(
         var selectedAudioId: String? = null
         var selectedSubtitleId: String? = null
 
-        for (group in tracks.groups) {
+        for (groupIndex in 0 until tracks.groups.size) {
+            val group = tracks.groups[groupIndex]
             when (group.type) {
                 C.TRACK_TYPE_AUDIO -> {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        val id = format.id ?: "audio_$i"
+                        val id = format.id ?: "audio_${groupIndex}_$i"
                         val info = TrackInfo(
                             id = id,
                             type = TrackType.AUDIO,
@@ -1054,7 +1067,7 @@ class Media3PlaybackEngine @Inject constructor(
                 C.TRACK_TYPE_TEXT -> {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        val id = format.id ?: "sub_$i"
+                        val id = format.id ?: "sub_${groupIndex}_$i"
                         val info = TrackInfo(
                             id = id,
                             type = TrackType.SUBTITLE,
@@ -1073,7 +1086,7 @@ class Media3PlaybackEngine @Inject constructor(
                 C.TRACK_TYPE_VIDEO -> {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        val id = format.id ?: "video_$i"
+                        val id = format.id ?: "video_${groupIndex}_$i"
                         val info = TrackInfo(
                             id = id,
                             type = TrackType.VIDEO,
@@ -1102,14 +1115,23 @@ class Media3PlaybackEngine @Inject constructor(
         positionTickerJob?.cancel()
         positionTickerJob = scope.launch {
             while (isActive) {
-                val now = System.currentTimeMillis()
-                val isBufferingSeek = isSeeking && player.playbackState == Player.STATE_BUFFERING
-                val seekTimedOut = now - lastSeekTimestamp > 5000L
-                if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
-                    isSeeking = false
-                    _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
+                try {
+                    val p = _player
+                    if (p != null && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED) {
+                        val now = System.currentTimeMillis()
+                        val isBufferingSeek = isSeeking && p.playbackState == Player.STATE_BUFFERING
+                        val seekTimedOut = now - lastSeekTimestamp > 5000L
+                        if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
+                            isSeeking = false
+                            _position.value = p.currentPosition.coerceAtLeast(0L).milliseconds
+                        }
+                        _bufferedPosition.value = p.bufferedPosition.coerceAtLeast(0L).milliseconds
+                    } else {
+                        break
+                    }
+                } catch (_: Throwable) {
+                    break
                 }
-                _bufferedPosition.value = player.bufferedPosition.coerceAtLeast(0L).milliseconds
                 delay(POSITION_TICK_MS)
             }
         }

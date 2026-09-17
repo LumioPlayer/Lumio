@@ -15,6 +15,7 @@ import androidx.media3.extractor.mkv.MatroskaExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.lumio.core.logging.LumioLog
 
@@ -139,6 +140,7 @@ class ResilientMatroskaExtractor(
     }
 
     override fun release() {
+        scope.cancel()
         delegate.release()
     }
 }
