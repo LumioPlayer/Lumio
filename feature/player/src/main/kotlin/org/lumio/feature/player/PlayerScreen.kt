@@ -274,8 +274,11 @@ fun PlayerRoute(
                 },
                 onVolumeDrag = { delta ->
                     val current = uiState.volumePercent ?: uiState.systemVolume
-                    val next = (current + delta).coerceIn(0f, 1f)
-                    if ((next <= 0.01f && current > 0.01f) || (next >= 0.99f && current < 0.99f)) {
+                    val next = (current + delta).coerceIn(0f, 2.0f)
+                    if ((next <= 0.01f && current > 0.01f) ||
+                        (current <= 1.0f && next > 1.0f) ||
+                        (current > 1.0f && next <= 1.0f) ||
+                        (next >= 1.99f && current < 1.99f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                     viewModel.onVolumeChanged(next)
@@ -287,6 +290,12 @@ fun PlayerRoute(
                 },
                 onDragEnd = {
                     uiState.seekPreviewPosition?.let { viewModel.seekTo(it) }
+                    viewModel.onBrightnessChanged(null)
+                    viewModel.onVolumeChanged(null)
+                    viewModel.onSeekPreview(null)
+                    dragStartPosMs = null
+                },
+                onDragCancel = {
                     viewModel.onBrightnessChanged(null)
                     viewModel.onVolumeChanged(null)
                     viewModel.onSeekPreview(null)
@@ -304,6 +313,8 @@ fun PlayerRoute(
                 onTakeScreenshot = { viewModel.captureScreenshot(context) },
                 onRecordGif = { viewModel.recordGif(context) },
                 onToggleMute = viewModel::toggleMute,
+                onSeekToPreviousSubtitleCue = viewModel::seekToPreviousSubtitleCue,
+                onSeekToNextSubtitleCue = viewModel::seekToNextSubtitleCue,
             )
         }
 
@@ -453,6 +464,7 @@ fun PlayerScreen(
     onVolumeDrag: (Float) -> Unit,
     onSeekDrag: (Long) -> Unit,
     onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit = {},
     onToggleDebugOverlay: () -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
@@ -465,6 +477,8 @@ fun PlayerScreen(
     onTakeScreenshot: () -> Unit = {},
     onRecordGif: () -> Unit = {},
     onToggleMute: () -> Unit = {},
+    onSeekToPreviousSubtitleCue: () -> Unit = {},
+    onSeekToNextSubtitleCue: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -512,6 +526,11 @@ fun PlayerScreen(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "panAnimation",
     )
+
+    LaunchedEffect(uiState.zoomResetTrigger, uiState.resizeMode, uiState.mediaItem?.id) {
+        zoomScale = 1.0f
+        panOffset = Offset.Zero
+    }
 
     // Auto orientation detection based on video dimensions and rotation metadata
     var lastOrientedMediaId by remember { mutableStateOf<String?>(null) }
@@ -752,12 +771,6 @@ fun PlayerScreen(
                     },
                     modifier = scaledVideoModifier,
                 )
-
-                // Layer 1.5: Synchronized Subtitle Overlay
-                SubtitleOverlay(
-                    uiState = uiState,
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
         }
 
@@ -846,18 +859,16 @@ fun PlayerScreen(
                         twoFingerMuteFeedback = null
                     }
                 },
-                onPinchZoomIn = {
-                    if (uiState.resizeMode != VideoResizeMode.CROP) {
-                        onSetResizeMode(VideoResizeMode.CROP)
-                    }
-                },
-                onPinchZoomOut = {
-                    if (uiState.resizeMode != VideoResizeMode.FIT) {
-                        onSetResizeMode(VideoResizeMode.FIT)
-                    }
-                },
             )
         }
+
+        // Layer 2.5: Synchronized Subtitle Overlay (above gestures so horizontal swipe and tap-to-inspect work cleanly)
+        SubtitleOverlay(
+            uiState = uiState,
+            modifier = Modifier.fillMaxSize(),
+            onPrevCue = onSeekToPreviousSubtitleCue,
+            onNextCue = onSeekToNextSubtitleCue,
+        )
 
         // Layer 3: Controls Overlay
         if (!isInPip) {
@@ -974,6 +985,10 @@ fun PlayerScreen(
                 .padding(top = 16.dp),
         ) {
             Surface(
+                onClick = {
+                    zoomScale = 1.0f
+                    panOffset = Offset.Zero
+                },
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.88f),
                 border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
@@ -986,7 +1001,7 @@ fun PlayerScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.ZoomIn,
-                        contentDescription = null,
+                        contentDescription = "Reset Zoom",
                         tint = VideoOverlayAccent,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1038,8 +1053,9 @@ fun PlayerScreen(
             enter = fadeIn(tween(150)) + scaleIn(tween(150)),
             exit = fadeOut(tween(250)) + scaleOut(tween(250)),
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 16.dp),
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 20.dp, end = 24.dp),
         ) {
             Surface(
                 onClick = onToggleLock,
@@ -1117,16 +1133,33 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 48.dp),
         ) {
             uiState.volumePercent?.let { vol ->
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.75f))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                val isBoost = vol > 1.0f
+                val percentInt = (vol * 100).toInt()
+                val boostColor = Color(0xFFFFB300)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.Black.copy(alpha = 0.85f),
+                    border = if (isBoost) BorderStroke(1.dp, boostColor.copy(alpha = 0.8f)) else null,
+                    shadowElevation = 6.dp,
                 ) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = Color.White)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "${(vol * 100).toInt()}%", color = Color.White, style = LumioTheme.typography.bodyMedium)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            tint = if (isBoost) boostColor else Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isBoost) "BOOST $percentInt%" else "$percentInt%",
+                            color = if (isBoost) boostColor else Color.White,
+                            fontWeight = if (isBoost) FontWeight.Bold else FontWeight.Medium,
+                            style = LumioTheme.typography.bodyMedium,
+                        )
+                    }
                 }
             }
         }
@@ -1156,21 +1189,21 @@ fun PlayerScreen(
         // Double-Tap Seek Indicator HUD
         AnimatedVisibility(
             visible = doubleTapFeedback != null && !isInPip,
-            enter = scaleIn() + fadeIn(),
-            exit = scaleOut() + fadeOut(),
+            enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
+            exit = scaleOut(tween(180)) + fadeOut(tween(180)),
             modifier = Modifier
                 .align(if (doubleTapFeedback?.first == true) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 48.dp),
+                .padding(horizontal = 40.dp),
         ) {
             doubleTapFeedback?.let { (isForward, seconds) ->
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.75f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.Black.copy(alpha = 0.85f),
+                    border = BorderStroke(1.5.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
+                    shadowElevation = 10.dp,
                 ) {
                     Column(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -1178,13 +1211,13 @@ fun PlayerScreen(
                             imageVector = if (isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
                             contentDescription = null,
                             tint = VideoOverlayAccent,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(36.dp),
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "${if (isForward) "+" else "-"}${seconds}s",
                             color = Color.White,
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
                     }
                 }

@@ -161,6 +161,12 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            playbackEngine.chapterFractions.collect { fractions ->
+                _uiState.update { it.copy(chapterFractions = fractions) }
+            }
+        }
+
+        viewModelScope.launch {
             userDataRepository.userPreferences.collect { prefs ->
                 val subPrefs = prefs.subtitles
                 val styleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(
@@ -336,7 +342,7 @@ class PlayerViewModel @Inject constructor(
             if (prefs.audio.defaultAudioDelayMs != 0L) {
                 playbackEngine.setAudioDelay(prefs.audio.defaultAudioDelayMs)
             }
-            _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed) }
+            _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed, zoomResetTrigger = it.zoomResetTrigger + 1L) }
 
             val allMedia = mediaRepository.getAllMedia().first()
             val item = mediaRepository.getMediaItem(mediaItemId).first()
@@ -572,14 +578,24 @@ class PlayerViewModel @Inject constructor(
         if (newMode) {
             detachVideoOutput()
         }
-        _uiState.update { it.copy(forceAudioMode = newMode) }
+        _uiState.update {
+            it.copy(
+                forceAudioMode = newMode,
+                subtitleNotificationMessage = if (newMode) "Audio-only playback active" else "Video playback active",
+            )
+        }
     }
 
     fun setAudioMode(enabled: Boolean) {
         if (enabled) {
             detachVideoOutput()
         }
-        _uiState.update { it.copy(forceAudioMode = enabled) }
+        _uiState.update {
+            it.copy(
+                forceAudioMode = enabled,
+                subtitleNotificationMessage = if (enabled) "Audio-only playback active" else "Video playback active",
+            )
+        }
     }
 
     fun togglePlayPause() {
@@ -1341,7 +1357,16 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setResizeMode(mode: VideoResizeMode) {
-        _uiState.update { it.copy(resizeMode = mode) }
+        _uiState.update {
+            it.copy(
+                resizeMode = mode,
+                zoomResetTrigger = it.zoomResetTrigger + 1L,
+            )
+        }
+    }
+
+    fun resetZoom() {
+        _uiState.update { it.copy(zoomResetTrigger = it.zoomResetTrigger + 1L) }
     }
 
     fun setSleepTimer(minutes: Int?) {
@@ -1371,11 +1396,56 @@ class PlayerViewModel @Inject constructor(
 
     fun onVolumeChanged(percent: Float?) {
         if (percent != null) {
-            val clamped = percent.coerceIn(0f, 1f)
-            _uiState.update { it.copy(volumePercent = clamped, systemVolume = clamped, isMuted = clamped <= 0.001f) }
-            volumeController?.setVolume(clamped)
+            val clamped = percent.coerceIn(0f, 2.0f)
+            val sysVol = clamped.coerceAtMost(1.0f)
+            val boostGain = if (clamped > 1.0f) {
+                ((clamped - 1.0f) * 1200).toInt().coerceIn(0, 1200)
+            } else {
+                0
+            }
+            _uiState.update {
+                it.copy(
+                    volumePercent = clamped,
+                    systemVolume = sysVol,
+                    isMuted = clamped <= 0.001f,
+                )
+            }
+            volumeController?.setVolume(sysVol)
+            equalizerController?.setLoudnessGain(boostGain)
         } else {
             _uiState.update { it.copy(volumePercent = null) }
+        }
+    }
+
+    fun seekToPreviousSubtitleCue() {
+        val cues = _externalSubtitleCues
+        if (cues.isEmpty()) return
+        val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val targetCue = cues.lastOrNull { it.startTimeMs < currentMs - 1200L } ?: cues.firstOrNull()
+        if (targetCue != null) {
+            seekTo(targetCue.startTimeMs.milliseconds)
+            val cleanSnippet = targetCue.text.replace(Regex("<[^>]*>"), "").replace("\n", " ").trim().take(32)
+            _uiState.update { it.copy(subtitleNotificationMessage = "Prev: $cleanSnippet") }
+            viewModelScope.launch {
+                delay(1500L)
+                _uiState.update { it.copy(subtitleNotificationMessage = null) }
+            }
+        }
+    }
+
+    fun seekToNextSubtitleCue() {
+        val cues = _externalSubtitleCues
+        if (cues.isEmpty()) return
+        val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val targetCue = cues.firstOrNull { it.startTimeMs > currentMs + 400L }
+        if (targetCue != null) {
+            seekTo(targetCue.startTimeMs.milliseconds)
+            val cleanSnippet = targetCue.text.replace(Regex("<[^>]*>"), "").replace("\n", " ").trim().take(32)
+            _uiState.update { it.copy(subtitleNotificationMessage = "Next: $cleanSnippet") }
+            viewModelScope.launch {
+                delay(1500L)
+                _uiState.update { it.copy(subtitleNotificationMessage = null) }
+            }
         }
     }
 

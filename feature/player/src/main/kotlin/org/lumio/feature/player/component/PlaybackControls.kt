@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -192,7 +193,7 @@ fun PlaybackControls(
                     Icon(
                         imageVector = Icons.Default.Headphones,
                         contentDescription = "Play as Audio",
-                        tint = Color.White,
+                        tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
                     )
                 }
 
@@ -327,23 +328,28 @@ fun PlaybackControls(
                         }
                     }
 
-                    // Frame-by-Frame Stepper Chips (Visible only when paused)
-                    if (!uiState.isPlaying && !uiState.isBuffering) {
+                    // Frame-by-Frame Stepper Chips (Visible only when paused in video mode)
+                    AnimatedVisibility(
+                        visible = !uiState.isPlaying && !uiState.isBuffering && uiState.mediaItem?.isAudio != true,
+                        enter = fadeIn(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(150)),
+                        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150)),
+                        modifier = Modifier.offset(y = 72.dp),
+                    ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 12.dp),
                         ) {
                             Surface(
                                 onClick = { onStepFrame(-1) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color.Black.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                                color = Color.Black.copy(alpha = 0.75f),
+                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.45f)),
+                                shadowElevation = 4.dp,
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.SkipPrevious,
@@ -362,13 +368,14 @@ fun PlaybackControls(
                             Surface(
                                 onClick = { onStepFrame(1) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color.Black.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                                color = Color.Black.copy(alpha = 0.75f),
+                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.45f)),
+                                shadowElevation = 4.dp,
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
                                         text = "+1 Frame",
@@ -387,11 +394,11 @@ fun PlaybackControls(
                     }
 
                     // Transport Button Feedback Pill
-                    androidx.compose.animation.AnimatedVisibility(
+                    AnimatedVisibility(
                         visible = buttonFeedback != null,
                         enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100)),
                         exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150)),
-                        modifier = Modifier.padding(bottom = 90.dp),
+                        modifier = Modifier.offset(y = (-72).dp),
                     ) {
                         androidx.compose.material3.Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -518,6 +525,7 @@ fun PlaybackControls(
                             thumbColor = VideoOverlayAccent,
                             markerStartFraction = startFrac,
                             markerEndFraction = endFrac,
+                            chapterFractions = uiState.chapterFractions,
                         )
 
                         val remainingMs = (uiState.duration - uiState.currentPosition).inWholeMilliseconds.coerceAtLeast(0L)

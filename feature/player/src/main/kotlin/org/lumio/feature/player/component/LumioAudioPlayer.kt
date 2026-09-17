@@ -653,6 +653,7 @@ fun LumioAudioPlayer(
                         },
                         valueRange = 0f..durMs,
                         modifier = Modifier.fillMaxWidth(),
+                        chapterFractions = uiState.chapterFractions,
                     )
 
                     Row(

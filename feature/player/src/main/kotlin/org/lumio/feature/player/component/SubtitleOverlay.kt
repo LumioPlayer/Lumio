@@ -8,6 +8,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,8 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +59,8 @@ import org.lumio.feature.player.model.SubtitleVerticalPlacement
 fun SubtitleOverlay(
     uiState: PlayerUiState,
     modifier: Modifier = Modifier,
+    onPrevCue: (() -> Unit)? = null,
+    onNextCue: (() -> Unit)? = null,
 ) {
     val hasPrimary = (uiState.isExternalSubtitleActive || uiState.activeSubtitleCueText != null) && !uiState.activeSubtitleCueText.isNullOrBlank()
     val hasSecondary = !uiState.activeSecondarySubtitleCueText.isNullOrBlank()
@@ -64,8 +71,10 @@ fun SubtitleOverlay(
 
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     var isInspecting by remember { mutableStateOf(false) }
     var copiedFeedback by remember { mutableStateOf(false) }
+    var totalSwipeX by remember { mutableFloatStateOf(0f) }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 1. Dual / Secondary Subtitle (Top Bilingual Display)
@@ -234,6 +243,28 @@ fun SubtitleOverlay(
                                 lineHeight = (style.effectiveSizeSp * 1.3f).sp,
                             ),
                             modifier = Modifier
+                                .pointerInput(onPrevCue, onNextCue) {
+                                    if (onPrevCue != null || onNextCue != null) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { totalSwipeX = 0f },
+                                            onDragEnd = {
+                                                if (totalSwipeX > 45f) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onNextCue?.invoke()
+                                                } else if (totalSwipeX < -45f) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onPrevCue?.invoke()
+                                                }
+                                                totalSwipeX = 0f
+                                            },
+                                            onDragCancel = { totalSwipeX = 0f },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                totalSwipeX += dragAmount
+                                            },
+                                        )
+                                    }
+                                }
                                 .clickable(enabled = !uiState.isPlaying) {
                                     isInspecting = !isInspecting
                                     copiedFeedback = false

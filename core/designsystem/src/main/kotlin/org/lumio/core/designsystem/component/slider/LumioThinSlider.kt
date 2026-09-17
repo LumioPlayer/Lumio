@@ -52,11 +52,13 @@ fun LumioThinSlider(
     thumbColor: Color = LumioTheme.colors.primary,
     markerStartFraction: Float? = null,
     markerEndFraction: Float? = null,
+    chapterFractions: List<Float> = emptyList(),
 ) {
     val haptic = LocalHapticFeedback.current
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
     var lastHapticProgress by remember { mutableFloatStateOf(0f) }
+    var lastHapticChapterIndex by remember { mutableStateOf(-1) }
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -104,10 +106,20 @@ fun LumioThinSlider(
                                 lastHapticProgress = currentFrac
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                            if (chapterFractions.isNotEmpty()) {
+                                val nearestChapter = chapterFractions.indexOfFirst { abs(it - currentFrac) < 0.012f }
+                                if (nearestChapter != -1 && nearestChapter != lastHapticChapterIndex) {
+                                    lastHapticChapterIndex = nearestChapter
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                } else if (nearestChapter == -1) {
+                                    lastHapticChapterIndex = -1
+                                }
+                            }
                             val updatedVal = valueRange.start + (currentFrac * rangeSpan)
                             onValueChange(updatedVal)
                             change.consume()
                         }
+                        lastHapticChapterIndex = -1
                     }
                 }
             },
@@ -207,6 +219,18 @@ fun LumioThinSlider(
                     size = Size(activeWidth, trackH),
                     cornerRadius = cornerRadius,
                 )
+            }
+
+            // 2.5. Chapter Dividers (Notches)
+            for (frac in chapterFractions) {
+                if (frac in 0.005f..0.995f) {
+                    val chapterX = (width * frac).coerceIn(0f, width)
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.90f),
+                        topLeft = Offset(chapterX - 1.dp.toPx(), cy - (trackH * 1.4f)),
+                        size = Size(2.dp.toPx(), trackH * 2.8f),
+                    )
+                }
             }
 
             // 3. Thumb

@@ -188,11 +188,27 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun setResizeMode_updatesUiState() {
+    fun setResizeMode_updatesUiStateAndIncrementsZoomResetTrigger() {
+        val initialTrigger = viewModel.uiState.value.zoomResetTrigger
         viewModel.setResizeMode(VideoResizeMode.RATIO_16_9)
         assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_16_9)
+        assertThat(viewModel.uiState.value.zoomResetTrigger).isEqualTo(initialTrigger + 1L)
+
+        // Setting same mode still increments zoomResetTrigger to ensure pinch-zoom is reset
+        viewModel.setResizeMode(VideoResizeMode.RATIO_16_9)
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_16_9)
+        assertThat(viewModel.uiState.value.zoomResetTrigger).isEqualTo(initialTrigger + 2L)
+
         viewModel.setResizeMode(VideoResizeMode.CROP)
         assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.CROP)
+        assertThat(viewModel.uiState.value.zoomResetTrigger).isEqualTo(initialTrigger + 3L)
+    }
+
+    @Test
+    fun resetZoom_incrementsZoomResetTrigger() {
+        val initialTrigger = viewModel.uiState.value.zoomResetTrigger
+        viewModel.resetZoom()
+        assertThat(viewModel.uiState.value.zoomResetTrigger).isEqualTo(initialTrigger + 1L)
     }
 
     @Test

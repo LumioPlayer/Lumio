@@ -100,6 +100,9 @@ class Media3PlaybackEngine @Inject constructor(
     override val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
     private var sleepTimerJob: Job? = null
 
+    private val _chapterFractions = MutableStateFlow<List<Float>>(emptyList())
+    override val chapterFractions: StateFlow<List<Float>> = _chapterFractions.asStateFlow()
+
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
             if (_player == null) {
@@ -416,6 +419,21 @@ class Media3PlaybackEngine @Inject constructor(
             _videoDimensions.value = Triple(videoSize.width, videoSize.height, videoSize.unappliedRotationDegrees)
         }
 
+        override fun onMetadata(metadata: androidx.media3.common.Metadata) {
+            val totalMs = player.duration.coerceAtLeast(1L)
+            val chapters = mutableListOf<Float>()
+            for (i in 0 until metadata.length()) {
+                val entry = metadata.get(i)
+                if (entry is androidx.media3.extractor.metadata.id3.ChapterFrame) {
+                    val frac = entry.startTimeMs.toFloat() / totalMs
+                    if (frac in 0.005f..0.995f) chapters.add(frac)
+                }
+            }
+            if (chapters.isNotEmpty()) {
+                _chapterFractions.value = (_chapterFractions.value + chapters).distinct().sorted()
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
             if ((error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
@@ -644,6 +662,7 @@ class Media3PlaybackEngine @Inject constructor(
         startPosition: Duration,
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
         _currentMedia.value = item
+        _chapterFractions.value = emptyList()
         _queue.value = queue
         val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
         _currentIndex.value = idx
@@ -842,6 +861,7 @@ class Media3PlaybackEngine @Inject constructor(
         player.stop()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
+        _chapterFractions.value = emptyList()
         try {
             context.stopService(Intent(context, LumioPlaybackService::class.java))
         } catch (e: Exception) {}
