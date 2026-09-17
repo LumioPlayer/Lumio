@@ -107,22 +107,23 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val currentMedia = playbackEngine.currentMedia.value
-            val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
-            if (currentMedia != null && !currentMedia.isAudio && isPlaying) {
-                try {
-                    val w = (currentMedia.width ?: 16).coerceAtLeast(1)
-                    val h = (currentMedia.height ?: 9).coerceAtLeast(1)
-                    val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
-                    val rational = android.util.Rational((clampedRatio * 1000).toInt(), 1000)
-                    val pipBuilder = android.app.PictureInPictureParams.Builder()
-                        .setAspectRatio(rational)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        pipBuilder.setAutoEnterEnabled(true)
+            // On Android 12+ (API 31+), setAutoEnterEnabled handles seamless transition automatically.
+            // Calling enterPictureInPictureMode manually in onUserLeaveHint causes IllegalStateException / transition collision.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                val currentMedia = playbackEngine.currentMedia.value
+                val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+                if (currentMedia != null && !currentMedia.isAudio && isPlaying) {
+                    try {
+                        val w = (currentMedia.width ?: 16).coerceAtLeast(1)
+                        val h = (currentMedia.height ?: 9).coerceAtLeast(1)
+                        val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
+                        val rational = android.util.Rational((clampedRatio * 1000).toInt(), 1000)
+                        val pipBuilder = android.app.PictureInPictureParams.Builder()
+                            .setAspectRatio(rational)
+                        enterPictureInPictureMode(pipBuilder.build())
+                    } catch (e: Exception) {
+                        // Ignore if PiP unavailable
                     }
-                    enterPictureInPictureMode(pipBuilder.build())
-                } catch (e: Exception) {
-                    // Ignore if PiP unavailable
                 }
             }
         }

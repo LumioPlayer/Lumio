@@ -1,5 +1,6 @@
 package org.lumio.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,26 +10,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -41,8 +49,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -50,9 +61,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.storage.StorageAuditResult
 import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
+import java.util.Locale
 
 @Composable
 fun SettingsRoute(
@@ -61,6 +75,10 @@ fun SettingsRoute(
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isRescanning by viewModel.isRescanning.collectAsStateWithLifecycle()
+    val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
+    val vaultItems by viewModel.vaultItems.collectAsStateWithLifecycle()
+    val storageAudit by viewModel.storageAudit.collectAsStateWithLifecycle()
+    val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -80,6 +98,10 @@ fun SettingsRoute(
         SettingsScreen(
             prefs = prefs,
             isRescanning = isRescanning,
+            trashItems = trashItems,
+            vaultItems = vaultItems,
+            storageAudit = storageAudit,
+            isAuditing = isAuditing,
             onThemeChange = viewModel::setTheme,
             onDynamicColorChange = viewModel::setDynamicColor,
             onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
@@ -99,6 +121,12 @@ fun SettingsRoute(
             onClearWatchHistory = viewModel::clearWatchHistory,
             onRescanMedia = viewModel::rescanMedia,
             onViewModeChange = viewModel::setViewMode,
+            onRestoreFromTrash = viewModel::restoreFromTrash,
+            onEmptyTrash = viewModel::emptyTrash,
+            onRestoreFromVault = viewModel::restoreFromVault,
+            onAuditStorage = viewModel::auditStorage,
+            onCleanGhosts = viewModel::cleanGhosts,
+            onDeleteDuplicate = viewModel::deleteDuplicate,
             modifier = Modifier.padding(contentPadding),
         )
     }
@@ -108,6 +136,10 @@ fun SettingsRoute(
 fun SettingsScreen(
     prefs: UserPreferences,
     isRescanning: Boolean,
+    trashItems: List<MediaItem> = emptyList(),
+    vaultItems: List<MediaItem> = emptyList(),
+    storageAudit: StorageAuditResult? = null,
+    isAuditing: Boolean = false,
     onThemeChange: (ThemeConfig) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -127,6 +159,12 @@ fun SettingsScreen(
     onClearWatchHistory: () -> Unit,
     onRescanMedia: () -> Unit,
     onViewModeChange: (String) -> Unit = {},
+    onRestoreFromTrash: (MediaItem) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
+    onRestoreFromVault: (MediaItem) -> Unit = {},
+    onAuditStorage: () -> Unit = {},
+    onCleanGhosts: () -> Unit = {},
+    onDeleteDuplicate: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Dialog state holders
@@ -141,6 +179,9 @@ fun SettingsScreen(
     var showDecoderPriorityDialog by remember { mutableStateOf(false) }
     var showViewModeDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var showTrashDialog by remember { mutableStateOf(false) }
+    var showVaultDialog by remember { mutableStateOf(false) }
+    var showStorageDetectiveDialog by remember { mutableStateOf(false) }
     var showTelemetryDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -260,7 +301,7 @@ fun SettingsScreen(
 
             // 5. Media Library & Storage Section
             item {
-                SettingsSectionHeader(title = "Media Library & Scanning")
+                SettingsSectionHeader(title = "Media Library & Storage")
                 SettingsClickableItem(
                     title = "Rescan Media Library",
                     subtitle = if (isRescanning) "Scanning storage for videos and audio..." else "Index new videos and audio tracks from storage",
@@ -280,6 +321,47 @@ fun SettingsScreen(
                         }
                     },
                     onClick = { if (!isRescanning) onRescanMedia() },
+                )
+                SettingsClickableItem(
+                    title = "Storage Detective",
+                    subtitle = when {
+                        isAuditing -> "Auditing storage for duplicates & ghosts..."
+                        storageAudit != null -> {
+                            val dupeSets = storageAudit.duplicateGroups.size
+                            val ghosts = storageAudit.ghostItems.size
+                            val space = formatBytes(storageAudit.reclaimableBytes)
+                            if (dupeSets == 0 && ghosts == 0) "Storage healthy • 0 issues found"
+                            else "$dupeSets duplicate sets, $ghosts ghost files ($space reclaimable)"
+                        }
+                        else -> "Find duplicate media and 0-byte ghost entries"
+                    },
+                    trailing = {
+                        if (isAuditing) {
+                            CircularProgressIndicator(
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    },
+                    onClick = {
+                        if (storageAudit == null && !isAuditing) {
+                            onAuditStorage()
+                        }
+                        showStorageDetectiveDialog = true
+                    },
+                )
+                SettingsClickableItem(
+                    title = "Trash Bin (7-Day Safety Net)",
+                    subtitle = if (trashItems.isEmpty()) "Empty • Deleted items stay safe for 7 days"
+                    else "${trashItems.size} item(s) pending auto-purge",
+                    onClick = { showTrashDialog = true },
+                )
+                SettingsClickableItem(
+                    title = "Private Vault",
+                    subtitle = if (vaultItems.isEmpty()) "Empty • Hidden media storage"
+                    else "${vaultItems.size} hidden item(s)",
+                    onClick = { showVaultDialog = true },
                 )
                 SettingsSwitchItem(
                     title = "Record Watch History",
@@ -559,6 +641,34 @@ fun SettingsScreen(
         )
     }
 
+    if (showTrashDialog) {
+        TrashBinDialog(
+            items = trashItems,
+            onRestore = onRestoreFromTrash,
+            onEmptyTrash = onEmptyTrash,
+            onDismiss = { showTrashDialog = false },
+        )
+    }
+
+    if (showVaultDialog) {
+        PrivateVaultDialog(
+            items = vaultItems,
+            onRestore = onRestoreFromVault,
+            onDismiss = { showVaultDialog = false },
+        )
+    }
+
+    if (showStorageDetectiveDialog) {
+        StorageDetectiveDialog(
+            audit = storageAudit,
+            isAuditing = isAuditing,
+            onAudit = onAuditStorage,
+            onCleanGhosts = onCleanGhosts,
+            onDeleteDuplicate = onDeleteDuplicate,
+            onDismiss = { showStorageDetectiveDialog = false },
+        )
+    }
+
     if (showTelemetryDialog) {
         AlertDialog(
             onDismissRequest = { showTelemetryDialog = false },
@@ -768,11 +878,522 @@ private fun SettingsSwitchItem(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = LumioTheme.colors.onPrimaryContainer,
-                checkedTrackColor = LumioTheme.colors.primaryContainer,
+                checkedThumbColor = LumioTheme.colors.onPrimary,
+                checkedTrackColor = LumioTheme.colors.primary,
                 uncheckedThumbColor = LumioTheme.colors.outline,
                 uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest,
             ),
         )
+    }
+}
+
+@Composable
+private fun TrashBinDialog(
+    items: List<MediaItem>,
+    onRestore: (MediaItem) -> Unit,
+    onEmptyTrash: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var showConfirmEmpty by remember { mutableStateOf(false) }
+
+    if (showConfirmEmpty) {
+        AlertDialog(
+            onDismissRequest = { showConfirmEmpty = false },
+            title = { Text("Empty Trash Permanently?") },
+            text = { Text("This will permanently delete all ${items.size} item(s) from your device storage. This action cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onEmptyTrash()
+                        showConfirmEmpty = false
+                    },
+                ) {
+                    Text("Empty Trash", color = LumioTheme.colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmEmpty = false }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            containerColor = LumioTheme.colors.surfaceContainer,
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Trash Bin", style = LumioTheme.typography.titleLarge)
+                if (items.isNotEmpty()) {
+                    TextButton(onClick = { showConfirmEmpty = true }) {
+                        Text("Empty Trash", color = LumioTheme.colors.error, style = LumioTheme.typography.labelMedium)
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+            ) {
+                Text(
+                    text = "Items in trash are automatically purged after 7 days. You can restore them to your library at any time.",
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                if (items.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.outline,
+                                modifier = Modifier.size(40.dp),
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Trash is empty",
+                                style = LumioTheme.typography.bodyMedium,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = LumioTheme.colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val meta = buildString {
+                                        if (item.sizeBytes > 0) append(formatBytes(item.sizeBytes))
+                                        if (item.isVideo) {
+                                            if (isNotEmpty()) append(" • ")
+                                            append("Video")
+                                        } else if (item.isAudio) {
+                                            if (isNotEmpty()) append(" • ")
+                                            append("Audio")
+                                        }
+                                    }
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            style = LumioTheme.typography.labelSmall,
+                                            color = LumioTheme.colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TextButton(onClick = { onRestore(item) }) {
+                                    Text("Restore", color = LumioTheme.colors.primary, style = LumioTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = LumioTheme.colors.primary)
+            }
+        },
+        containerColor = LumioTheme.colors.surfaceContainer,
+    )
+}
+
+@Composable
+private fun PrivateVaultDialog(
+    items: List<MediaItem>,
+    onRestore: (MediaItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text("Private Vault", style = LumioTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+            ) {
+                Text(
+                    text = "Vaulted media is hidden from public library and search. You can unhide and restore media anytime.",
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                if (items.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.outline,
+                                modifier = Modifier.size(40.dp),
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Vault is empty",
+                                style = LumioTheme.typography.bodyMedium,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = LumioTheme.colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val meta = buildString {
+                                        if (item.sizeBytes > 0) append(formatBytes(item.sizeBytes))
+                                        if (item.isVideo) {
+                                            if (isNotEmpty()) append(" • ")
+                                            append("Video")
+                                        } else if (item.isAudio) {
+                                            if (isNotEmpty()) append(" • ")
+                                            append("Audio")
+                                        }
+                                    }
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            style = LumioTheme.typography.labelSmall,
+                                            color = LumioTheme.colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TextButton(onClick = { onRestore(item) }) {
+                                    Text("Restore", color = LumioTheme.colors.primary, style = LumioTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = LumioTheme.colors.primary)
+            }
+        },
+        containerColor = LumioTheme.colors.surfaceContainer,
+    )
+}
+
+@Composable
+private fun StorageDetectiveDialog(
+    audit: StorageAuditResult?,
+    isAuditing: Boolean,
+    onAudit: () -> Unit,
+    onCleanGhosts: () -> Unit,
+    onDeleteDuplicate: (MediaItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Storage Detective", style = LumioTheme.typography.titleLarge)
+                if (!isAuditing) {
+                    IconButton(onClick = onAudit, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Re-scan",
+                            tint = LumioTheme.colors.primary,
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp),
+            ) {
+                if (isAuditing) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Scanning storage for duplicates & ghost files...",
+                                style = LumioTheme.typography.bodyMedium,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else if (audit != null) {
+                    // Summary Card
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Reclaimable Storage: ${formatBytes(audit.reclaimableBytes)}",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LumioTheme.colors.primary,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${audit.ghostItems.size} zero-byte/missing ghost entries • ${audit.duplicateGroups.size} duplicate sets",
+                                style = LumioTheme.typography.bodySmall,
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    }
+
+                    if (audit.ghostItems.isEmpty() && audit.duplicateGroups.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Storage is healthy!\nNo duplicates or ghost entries detected.",
+                                style = LumioTheme.typography.bodyMedium,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            // Ghost items section
+                            if (audit.ghostItems.isNotEmpty()) {
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Ghost Files (${audit.ghostItems.size})",
+                                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = LumioTheme.colors.onSurface,
+                                        )
+                                        TextButton(onClick = onCleanGhosts) {
+                                            Text("Clean All", color = LumioTheme.colors.error, style = LumioTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                items(audit.ghostItems.take(5), key = { "ghost_${it.id}" }) { ghost ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.4f))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = ghost.title,
+                                                style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                color = LumioTheme.colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = if (ghost.sizeBytes <= 0) "0-byte file" else "File missing on disk",
+                                                style = LumioTheme.typography.labelSmall,
+                                                color = LumioTheme.colors.outline,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (audit.ghostItems.size > 5) {
+                                    item {
+                                        Text(
+                                            text = "+${audit.ghostItems.size - 5} more ghost files",
+                                            style = LumioTheme.typography.labelSmall,
+                                            color = LumioTheme.colors.outline,
+                                            modifier = Modifier.padding(start = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Duplicate groups section
+                            if (audit.duplicateGroups.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Duplicate Sets (${audit.duplicateGroups.size})",
+                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LumioTheme.colors.onSurface,
+                                        modifier = Modifier.padding(top = 8.dp),
+                                    )
+                                }
+                                items(audit.duplicateGroups) { group ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
+                                            .padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "Set of ${group.size} copies (${formatBytes(group.firstOrNull()?.sizeBytes ?: 0L)} each)",
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.primary,
+                                        )
+                                        group.forEachIndexed { index, copyItem ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = copyItem.title,
+                                                        style = LumioTheme.typography.bodySmall,
+                                                        color = LumioTheme.colors.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = copyItem.path,
+                                                        style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = LumioTheme.colors.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                if (index > 0) {
+                                                    IconButton(
+                                                        onClick = { onDeleteDuplicate(copyItem) },
+                                                        modifier = Modifier.size(28.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = "Delete copy",
+                                                            tint = LumioTheme.colors.error,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TextButton(onClick = onAudit) {
+                            Text("Start Storage Audit", color = LumioTheme.colors.primary)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = LumioTheme.colors.primary)
+            }
+        },
+        containerColor = LumioTheme.colors.surfaceContainer,
+    )
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> String.format(Locale.US, "%.1f GB", gb)
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.1f KB", kb)
+        else -> "$bytes B"
     }
 }

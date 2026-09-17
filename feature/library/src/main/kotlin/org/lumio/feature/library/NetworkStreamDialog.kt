@@ -80,6 +80,9 @@ fun NetworkStreamDialog(
                 mimeType = when {
                     trimmed.contains(".m3u8", ignoreCase = true) -> "application/x-mpegURL"
                     trimmed.contains(".mpd", ignoreCase = true) -> "application/dash+xml"
+                    trimmed.contains(".mp4", ignoreCase = true) || trimmed.contains(".m4v", ignoreCase = true) -> "video/mp4"
+                    trimmed.contains(".mkv", ignoreCase = true) -> "video/x-matroska"
+                    trimmed.contains(".webm", ignoreCase = true) -> "video/webm"
                     else -> "video/*"
                 },
             )

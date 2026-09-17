@@ -194,6 +194,14 @@ fun HomeRoute(
         onQueueItemClick = viewModel::playQueueIndex,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
         onDeleteMedia = executeDeleteMedia,
+        onMoveToTrash = { item ->
+            viewModel.moveToTrash(item)
+            android.widget.Toast.makeText(context, "Moved to Trash (safe for 7 days)", android.widget.Toast.LENGTH_SHORT).show()
+        },
+        onMoveToVault = { item ->
+            viewModel.moveToVault(item)
+            android.widget.Toast.makeText(context, "Moved to Private Vault", android.widget.Toast.LENGTH_SHORT).show()
+        },
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -218,6 +226,8 @@ fun HomeScreen(
     onQueueItemClick: (Int) -> Unit = {},
     onDismissContinueWatching: (MediaItem) -> Unit = {},
     onDeleteMedia: (MediaItem) -> Unit = {},
+    onMoveToTrash: (MediaItem) -> Unit = {},
+    onMoveToVault: (MediaItem) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -424,7 +434,7 @@ fun HomeScreen(
                         }
 
                         // 3. Responsive Media Grid
-                        items(filteredMedia, key = { it.id }) { item ->
+                        items(filteredMedia, key = { it.id }, contentType = { "media_card" }) { item ->
                             val format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE
                             MediaCard(
                                 mediaItem = item,
@@ -432,6 +442,7 @@ fun HomeScreen(
                                 onLongClick = { actionSheetItem = it },
                                 position = uiState.positions[item.id] ?: uiState.positions[item.path],
                                 format = format,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -447,6 +458,8 @@ fun HomeScreen(
             onPlay = { onMediaClick(item) },
             onDetails = { onMediaDetailsClick(item) },
             onDelete = { onDeleteMedia(item) },
+            onMoveToTrash = { onMoveToTrash(item) },
+            onMoveToVault = { onMoveToVault(item) },
         )
     }
 

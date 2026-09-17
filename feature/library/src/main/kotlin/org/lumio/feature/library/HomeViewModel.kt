@@ -26,6 +26,15 @@ private data class MediaData(
     val positionsMap: Map<String, PlaybackPosition>,
 )
 
+private data class CatalogData(
+    val continueWatching: List<org.lumio.core.model.media.MediaItem>,
+    val recentlyAdded: List<org.lumio.core.model.media.MediaItem>,
+    val audioTracks: List<org.lumio.core.model.media.MediaItem>,
+    val videoTracks: List<org.lumio.core.model.media.MediaItem>,
+    val folders: List<org.lumio.core.model.media.Folder>,
+    val allMedia: List<org.lumio.core.model.media.MediaItem>,
+)
+
 private data class PlaybackData(
     val queue: List<org.lumio.core.model.media.MediaItem>,
     val currIndex: Int,
@@ -46,22 +55,35 @@ class HomeViewModel @Inject constructor(
     private val isPlayingFlow = playbackEngine?.state?.map { (it as? PlaybackState.Ready)?.isPlaying == true }
         ?: MutableStateFlow(false)
 
-    private val mediaFlow = combine(
+    private val catalogFlow = combine(
         mediaRepository.getContinueWatching(),
         mediaRepository.getRecentlyAdded(),
         mediaRepository.getFolders(),
         mediaRepository.getAllMedia(),
-        mediaRepository.getAllPlaybackPositions(),
-    ) { continueWatching, recentlyAdded, folders, allMedia, positionsMap ->
+    ) { continueWatching, recentlyAdded, folders, allMedia ->
         val audio = allMedia.filter { it.isAudio }
         val video = allMedia.filter { it.isVideo }
-        MediaData(
+        CatalogData(
             continueWatching = continueWatching,
             recentlyAdded = recentlyAdded,
             audioTracks = audio,
             videoTracks = video,
             folders = folders,
             allMedia = allMedia,
+        )
+    }
+
+    private val mediaFlow = combine(
+        catalogFlow,
+        mediaRepository.getAllPlaybackPositions(),
+    ) { catalog, positionsMap ->
+        MediaData(
+            continueWatching = catalog.continueWatching,
+            recentlyAdded = catalog.recentlyAdded,
+            audioTracks = catalog.audioTracks,
+            videoTracks = catalog.videoTracks,
+            folders = catalog.folders,
+            allMedia = catalog.allMedia,
             positionsMap = positionsMap,
         )
     }
@@ -169,6 +191,24 @@ class HomeViewModel @Inject constructor(
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
             mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
+    fun moveToTrash(item: org.lumio.core.model.media.MediaItem) {
+        viewModelScope.launch {
+            if (playbackEngine?.currentMedia?.value?.id == item.id) {
+                playbackEngine.stop()
+            }
+            mediaRepository.moveToTrash(item.id)
+        }
+    }
+
+    fun moveToVault(item: org.lumio.core.model.media.MediaItem) {
+        viewModelScope.launch {
+            if (playbackEngine?.currentMedia?.value?.id == item.id) {
+                playbackEngine.stop()
+            }
+            mediaRepository.moveToVault(item.id)
         }
     }
 }

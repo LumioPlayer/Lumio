@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -229,13 +230,14 @@ fun FolderScreen(
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
             ) {
-                items(items, key = { it.id }) { item ->
+                items(items, key = { it.id }, contentType = { "media_card" }) { item ->
                     MediaCard(
                         mediaItem = item,
                         onClick = onMediaClick,
                         onLongClick = { actionSheetItem = it },
                         position = positions[item.id] ?: positions[item.path],
                         format = CardFormat.LANDSCAPE,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
