@@ -63,6 +63,7 @@ class PlayerViewModel @Inject constructor(
     private val _externalSubtitleCuesMap = mutableMapOf<String, List<org.lumio.media.subtitles.SubtitleCue>>()
     private var _externalSubtitleTracks: List<org.lumio.core.model.playback.TrackInfo> = emptyList()
 
+    private var loadMediaJob: Job? = null
     private var controlsHideJob: Job? = null
     private var periodicSaveJob: Job? = null
     private var lyricsJob: Job? = null
@@ -292,7 +293,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun loadMedia(mediaItemId: String) {
-        viewModelScope.launch {
+        loadMediaJob?.cancel()
+        loadMediaJob = viewModelScope.launch {
             val current = playbackEngine.currentMedia.value
             if (current != null && current.id == mediaItemId) {
                 currentMediaItem = current
@@ -303,6 +305,7 @@ class PlayerViewModel @Inject constructor(
 
             _externalSubtitleCues = emptyList()
             _externalSubtitleTracks = emptyList()
+            _externalSubtitleCuesMap.clear()
             _uiState.update {
                 it.copy(
                     error = null,
@@ -422,6 +425,9 @@ class PlayerViewModel @Inject constructor(
 
                 _uiState.update { it.copy(mediaItem = item) }
                 loadLyricsFor(item)
+                if (!item.isAudio) {
+                    autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
+                }
                 playbackEngine.load(item, queueToLoad, startPos)
                 playbackEngine.play()
                 return@launch
@@ -515,6 +521,9 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = directItem
                 _uiState.update { it.copy(mediaItem = directItem) }
                 loadLyricsFor(directItem)
+                if (!directItem.isAudio) {
+                    autoDetectExternalSubtitles(directItem.path.ifBlank { directItem.uri })
+                }
                 playbackEngine.load(directItem, directQueue, startPos)
                 playbackEngine.play()
                 return@launch
@@ -526,6 +535,9 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
                 loadLyricsFor(fallbackItem)
+                if (!fallbackItem.isAudio) {
+                    autoDetectExternalSubtitles(fallbackItem.path.ifBlank { fallbackItem.uri })
+                }
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
             } else {
@@ -533,6 +545,9 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = fallbackItem
                 _uiState.update { it.copy(mediaItem = fallbackItem) }
                 loadLyricsFor(fallbackItem)
+                if (!fallbackItem.isAudio) {
+                    autoDetectExternalSubtitles(fallbackItem.path.ifBlank { fallbackItem.uri })
+                }
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
             }
@@ -732,6 +747,78 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private suspend fun autoDetectExternalSubtitles(videoPathOrUri: String) {
+        if (videoPathOrUri.isBlank()) return
+        val rawPath = if (videoPathOrUri.startsWith("file://")) {
+            videoPathOrUri.removePrefix("file://")
+        } else if (videoPathOrUri.startsWith("/")) {
+            videoPathOrUri
+        } else {
+            return
+        }
+
+        withContext(ioDispatcher) {
+            try {
+                val videoFile = File(rawPath)
+                val parent = videoFile.parentFile ?: return@withContext
+                if (!parent.exists() || !parent.isDirectory) return@withContext
+
+                val videoStem = videoFile.nameWithoutExtension.lowercase()
+                val candidateFiles = parent.listFiles { f ->
+                    if (!f.isFile || !f.canRead()) return@listFiles false
+                    val ext = f.extension.lowercase()
+                    if (ext !in setOf("srt", "vtt", "ass", "ssa")) return@listFiles false
+                    val fStem = f.nameWithoutExtension.lowercase()
+                    fStem == videoStem || fStem.startsWith("$videoStem.") || fStem.startsWith("$videoStem-") || fStem.startsWith("${videoStem}_")
+                } ?: emptyArray()
+
+                for (subFile in candidateFiles) {
+                    try {
+                        val ext = subFile.extension.lowercase()
+                        val cues = subFile.inputStream().use { stream ->
+                            subtitleParser.parse(stream, ext)
+                        }
+                        if (cues.isNotEmpty()) {
+                            val trackId = "ext_auto_${subFile.absolutePath.hashCode()}"
+                            val trackInfo = org.lumio.core.model.playback.TrackInfo(
+                                id = trackId,
+                                type = org.lumio.core.model.playback.TrackType.SUBTITLE,
+                                label = subFile.name,
+                                codec = ext.uppercase(),
+                                isExternal = true,
+                            )
+                            _externalSubtitleCuesMap[trackId] = cues
+                            _externalSubtitleTracks = (_externalSubtitleTracks.filter { it.id != trackId } + trackInfo)
+
+                            val shouldAutoSelect = _uiState.value.tracksState.selectedSubtitleTrackId == null
+                            _uiState.update { current ->
+                                val combinedTracks = current.tracksState.subtitleTracks.filter { it.id != trackId } + trackInfo
+                                current.copy(
+                                    tracksState = current.tracksState.copy(
+                                        subtitleTracks = combinedTracks,
+                                        selectedSubtitleTrackId = if (shouldAutoSelect) trackId else current.tracksState.selectedSubtitleTrackId,
+                                    ),
+                                    isExternalSubtitleActive = if (shouldAutoSelect) true else current.isExternalSubtitleActive,
+                                    activeExternalSubtitleUri = if (shouldAutoSelect) subFile.absolutePath else current.activeExternalSubtitleUri,
+                                    activeExternalSubtitleName = if (shouldAutoSelect) subFile.name else current.activeExternalSubtitleName,
+                                )
+                            }
+                            if (shouldAutoSelect) {
+                                _externalSubtitleCues = cues
+                                playbackEngine.selectSubtitleTrack(null)
+                                updateActiveSubtitleCue(_uiState.value.currentPosition)
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        android.util.Log.w("PlayerViewModel", "Failed to parse auto-detected subtitle ${subFile.name}", e)
+                    }
+                }
+            } catch (e: Throwable) {
+                android.util.Log.w("PlayerViewModel", "Error auto-detecting subtitles: ${e.message}")
+            }
+        }
+    }
+
     fun clearSubtitleNotification() {
         _uiState.update { it.copy(subtitleNotificationMessage = null) }
     }
@@ -809,52 +896,104 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun captureScreenshot(context: Context) {
-        val mediaItem = _uiState.value.mediaItem ?: return
+        val mediaItem = _uiState.value.mediaItem
+        if (mediaItem == null) {
+            _uiState.update { it.copy(screenshotFeedback = "No active media") }
+            return
+        }
+        if (mediaItem.isAudio) {
+            _uiState.update { it.copy(screenshotFeedback = "Screenshot is only available for video") }
+            viewModelScope.launch {
+                delay(2500L)
+                _uiState.update { it.copy(screenshotFeedback = null) }
+            }
+            return
+        }
         val currentPosUs = _uiState.value.currentPosition.inWholeMilliseconds * 1000L
         viewModelScope.launch(Dispatchers.IO) {
+            val retriever = android.media.MediaMetadataRetriever()
+            var pfd: android.os.ParcelFileDescriptor? = null
             try {
-                val retriever = android.media.MediaMetadataRetriever()
-                if (mediaItem.path.startsWith("http://") || mediaItem.path.startsWith("https://")) {
-                    retriever.setDataSource(mediaItem.path, emptyMap())
+                val uriString = mediaItem.uri.ifBlank { mediaItem.path }
+                if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
+                    retriever.setDataSource(uriString, emptyMap())
+                } else if (uriString.startsWith("content://")) {
+                    pfd = context.contentResolver.openFileDescriptor(android.net.Uri.parse(uriString), "r")
+                    if (pfd != null) {
+                        retriever.setDataSource(pfd.fileDescriptor)
+                    } else {
+                        retriever.setDataSource(context, android.net.Uri.parse(uriString))
+                    }
                 } else {
-                    val uri = android.net.Uri.parse(mediaItem.path)
-                    retriever.setDataSource(context, uri)
+                    val cleanPath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
+                    retriever.setDataSource(cleanPath)
                 }
+
                 val bitmap = retriever.getFrameAtTime(currentPosUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                retriever.release()
 
                 if (bitmap != null) {
                     val filename = "Lumio_${System.currentTimeMillis()}.jpg"
-                    val contentValues = android.content.ContentValues().apply {
-                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Lumio")
-                            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    var saved = false
+
+                    // Strategy 1: Modern MediaStore
+                    try {
+                        val contentValues = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Lumio")
+                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                        }
+                        val resolver = context.contentResolver
+                        val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                        if (imageUri != null) {
+                            resolver.openOutputStream(imageUri)?.use { outStream ->
+                                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, outStream)
+                            }
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                contentValues.clear()
+                                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                                resolver.update(imageUri, contentValues, null, null)
+                            }
+                            saved = true
+                            _uiState.update { it.copy(screenshotFeedback = "Screenshot saved to Pictures/Lumio") }
+                        }
+                    } catch (secEx: Throwable) {
+                        android.util.Log.w("PlayerViewModel", "MediaStore insert failed: ${secEx.message}")
+                    }
+
+                    // Strategy 2: Fallback to app external files dir if MediaStore threw SecurityException
+                    if (!saved) {
+                        try {
+                            val picturesDir = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Lumio").apply {
+                                if (!exists()) mkdirs()
+                            }
+                            val destFile = File(picturesDir, filename)
+                            java.io.FileOutputStream(destFile).use { fos ->
+                                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, fos)
+                            }
+                            saved = true
+                            _uiState.update { it.copy(screenshotFeedback = "Screenshot saved to Pictures/Lumio") }
+                        } catch (ioEx: Throwable) {
+                            android.util.Log.e("PlayerViewModel", "Fallback file save failed", ioEx)
                         }
                     }
 
-                    val resolver = context.contentResolver
-                    val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                    if (imageUri != null) {
-                        resolver.openOutputStream(imageUri)?.use { outStream ->
-                            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, outStream)
-                        }
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                            contentValues.clear()
-                            contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                            resolver.update(imageUri, contentValues, null, null)
-                        }
-                        _uiState.update { it.copy(screenshotFeedback = "Screenshot saved to Pictures/Lumio") }
-                    } else {
+                    bitmap.recycle()
+
+                    if (!saved) {
                         _uiState.update { it.copy(screenshotFeedback = "Failed to save screenshot") }
                     }
                 } else {
                     _uiState.update { it.copy(screenshotFeedback = "Unable to extract video frame") }
                 }
-            } catch (e: Exception) {
-                android.util.Log.e("PlayerViewModel", "Error capturing screenshot", e)
-                _uiState.update { it.copy(screenshotFeedback = "Screenshot error: ${e.localizedMessage ?: "unknown"}") }
+            } catch (t: Throwable) {
+                android.util.Log.e("PlayerViewModel", "Error capturing screenshot", t)
+                _uiState.update { it.copy(screenshotFeedback = "Screenshot error: ${t.localizedMessage ?: "extraction failed"}") }
+            } finally {
+                try { pfd?.close() } catch (_: Throwable) {}
+                try { retriever.release() } catch (_: Throwable) {}
             }
 
             delay(2500L)
@@ -864,16 +1003,33 @@ class PlayerViewModel @Inject constructor(
 
     fun recordGif(context: Context) {
         val mediaItem = _uiState.value.mediaItem ?: return
+        if (mediaItem.isAudio) {
+            _uiState.update { it.copy(screenshotFeedback = "GIF recording is only available for video") }
+            viewModelScope.launch {
+                delay(2500L)
+                _uiState.update { it.copy(screenshotFeedback = null) }
+            }
+            return
+        }
         val startPosUs = _uiState.value.currentPosition.inWholeMilliseconds * 1000L
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(screenshotFeedback = "Recording 5s GIF...") }
+            val retriever = android.media.MediaMetadataRetriever()
+            var pfd: android.os.ParcelFileDescriptor? = null
             try {
-                val retriever = android.media.MediaMetadataRetriever()
-                if (mediaItem.path.startsWith("http://") || mediaItem.path.startsWith("https://")) {
-                    retriever.setDataSource(mediaItem.path, emptyMap())
+                val uriString = mediaItem.uri.ifBlank { mediaItem.path }
+                if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
+                    retriever.setDataSource(uriString, emptyMap())
+                } else if (uriString.startsWith("content://")) {
+                    pfd = context.contentResolver.openFileDescriptor(android.net.Uri.parse(uriString), "r")
+                    if (pfd != null) {
+                        retriever.setDataSource(pfd.fileDescriptor)
+                    } else {
+                        retriever.setDataSource(context, android.net.Uri.parse(uriString))
+                    }
                 } else {
-                    val uri = android.net.Uri.parse(mediaItem.path)
-                    retriever.setDataSource(context, uri)
+                    val cleanPath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
+                    retriever.setDataSource(cleanPath)
                 }
 
                 val encoder = org.lumio.feature.player.util.AnimatedGifEncoder()
@@ -884,53 +1040,84 @@ class PlayerViewModel @Inject constructor(
                 val stepUs = 333_000L
                 for (i in 0 until totalFrames) {
                     val frameTimeUs = startPosUs + (i * stepUs)
-                    val frameBitmap = retriever.getFrameAtTime(frameTimeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    val frameBitmap = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                        retriever.getScaledFrameAtTime(frameTimeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
+                    } else {
+                        retriever.getFrameAtTime(frameTimeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }
                     if (frameBitmap != null) {
                         val scaled = if (frameBitmap.width > 480) {
                             val scale = 480f / frameBitmap.width
-                            android.graphics.Bitmap.createScaledBitmap(frameBitmap, 480, (frameBitmap.height * scale).toInt(), true)
+                            val s = android.graphics.Bitmap.createScaledBitmap(frameBitmap, 480, (frameBitmap.height * scale).toInt().coerceAtLeast(1), true)
+                            frameBitmap.recycle()
+                            s
                         } else {
                             frameBitmap
                         }
                         encoder.addFrame(scaled)
+                        scaled.recycle()
                         _uiState.update { it.copy(screenshotFeedback = "Creating GIF (${i + 1}/$totalFrames frames)...") }
                     }
                 }
-                retriever.release()
 
                 val gifBytes = encoder.finish()
                 if (gifBytes.isNotEmpty()) {
                     val filename = "Lumio_CLIP_${System.currentTimeMillis()}.gif"
-                    val contentValues = android.content.ContentValues().apply {
-                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/gif")
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Lumio")
-                            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    var saved = false
+                    try {
+                        val contentValues = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/gif")
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Lumio")
+                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                        }
+
+                        val resolver = context.contentResolver
+                        val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                        if (imageUri != null) {
+                            resolver.openOutputStream(imageUri)?.use { outStream ->
+                                outStream.write(gifBytes)
+                            }
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                contentValues.clear()
+                                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                                resolver.update(imageUri, contentValues, null, null)
+                            }
+                            saved = true
+                            _uiState.update { it.copy(screenshotFeedback = "GIF saved to Pictures/Lumio") }
+                        }
+                    } catch (secEx: Throwable) {
+                        android.util.Log.w("PlayerViewModel", "MediaStore GIF save failed: ${secEx.message}")
+                    }
+
+                    if (!saved) {
+                        try {
+                            val picturesDir = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Lumio").apply {
+                                if (!exists()) mkdirs()
+                            }
+                            val destFile = File(picturesDir, filename)
+                            destFile.writeBytes(gifBytes)
+                            saved = true
+                            _uiState.update { it.copy(screenshotFeedback = "GIF saved to Pictures/Lumio") }
+                        } catch (ioEx: Throwable) {
+                            android.util.Log.e("PlayerViewModel", "Fallback GIF save failed", ioEx)
                         }
                     }
 
-                    val resolver = context.contentResolver
-                    val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                    if (imageUri != null) {
-                        resolver.openOutputStream(imageUri)?.use { outStream ->
-                            outStream.write(gifBytes)
-                        }
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                            contentValues.clear()
-                            contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                            resolver.update(imageUri, contentValues, null, null)
-                        }
-                        _uiState.update { it.copy(screenshotFeedback = "GIF saved to Pictures/Lumio") }
-                    } else {
+                    if (!saved) {
                         _uiState.update { it.copy(screenshotFeedback = "Failed to save GIF") }
                     }
                 } else {
                     _uiState.update { it.copy(screenshotFeedback = "No frames captured for GIF") }
                 }
-            } catch (e: Exception) {
-                android.util.Log.e("PlayerViewModel", "Error creating GIF", e)
-                _uiState.update { it.copy(screenshotFeedback = "GIF error: ${e.localizedMessage ?: "unknown"}") }
+            } catch (t: Throwable) {
+                android.util.Log.e("PlayerViewModel", "Error creating GIF", t)
+                _uiState.update { it.copy(screenshotFeedback = "GIF error: ${t.localizedMessage ?: "extraction failed"}") }
+            } finally {
+                try { pfd?.close() } catch (_: Throwable) {}
+                try { retriever.release() } catch (_: Throwable) {}
             }
 
             delay(2500L)
@@ -1518,6 +1705,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     public override fun onCleared() {
+        loadMediaJob?.cancel()
         periodicSaveJob?.cancel()
         controlsHideJob?.cancel()
         lyricsJob?.cancel()
