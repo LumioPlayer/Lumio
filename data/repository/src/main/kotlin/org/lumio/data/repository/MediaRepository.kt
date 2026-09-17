@@ -31,4 +31,20 @@ interface MediaRepository {
     suspend fun deletePlaylist(id: String)
     suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
     fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
+
+    // Trash (7-day safety net)
+    fun getTrashItems(): Flow<List<MediaItem>>
+    suspend fun moveToTrash(mediaItemId: String)
+    suspend fun restoreFromTrash(mediaItemId: String)
+    suspend fun emptyTrash()
+    suspend fun purgeOldTrash(retentionDays: Int = 7)
+
+    // Private Vault (Biometric hidden media)
+    fun getVaultItems(): Flow<List<MediaItem>>
+    suspend fun moveToVault(mediaItemId: String)
+    suspend fun restoreFromVault(mediaItemId: String)
+
+    // Storage Detective (Duplicates & Ghost cleaner)
+    suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult
+    suspend fun cleanGhosts()
 }
