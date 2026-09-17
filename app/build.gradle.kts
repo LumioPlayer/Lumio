@@ -14,6 +14,10 @@ android {
         versionName = "1.0.0"
     }
 
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -21,6 +25,8 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.android.desugar.jdk.libs)
+
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:coroutine"))
@@ -35,6 +41,7 @@ dependencies {
     implementation(project(":media:metadata"))
     implementation(project(":media:subtitles"))
     implementation(project(":media:network"))
+    implementation(project(":native:ffmpeg"))
 
     implementation(project(":data:database"))
     implementation(project(":data:datastore"))

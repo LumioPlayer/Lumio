@@ -1,5 +1,7 @@
 package org.lumio.nativeffmpeg
 
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
+
 /**
  * FFmpeg native decoding extension indicator for the extended build variant (ADR-003).
  */
@@ -7,9 +9,8 @@ object FfmpegDecoderExtension {
 
     val isAvailable: Boolean by lazy {
         try {
-            System.loadLibrary("ffmpeg_lumio")
-            true
-        } catch (e: UnsatisfiedLinkError) {
+            FfmpegLibrary.isAvailable()
+        } catch (_: Throwable) {
             false
         }
     }

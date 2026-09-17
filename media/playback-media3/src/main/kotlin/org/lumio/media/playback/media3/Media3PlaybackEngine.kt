@@ -137,6 +137,12 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun createPlayer(): ExoPlayer {
+        val extensionRendererMode = when (_decoderPriority.value) {
+            org.lumio.core.model.playback.DecoderPriority.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        }
+
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -150,7 +156,7 @@ class Media3PlaybackEngine @Inject constructor(
                     .build()
             }
         }
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
             .forceEnableMediaCodecAsynchronousQueueing()
             .setAllowedVideoJoiningTimeMs(5000L)
@@ -1198,10 +1204,22 @@ class Media3PlaybackEngine @Inject constructor(
 
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> PlaybackError.FileNotFound
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> PlaybackError.DecoderFailure(
-                decoderName = displayCodec ?: "MediaCodec",
-                isHardware = true,
-            )
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> {
+                val decoderInitException = generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException>()
+                    .firstOrNull()
+                if (decoderInitException != null && decoderInitException.codecInfo == null) {
+                    PlaybackError.UnsupportedFormat(
+                        mimeType = sampleMime,
+                        codec = displayCodec,
+                    )
+                } else {
+                    PlaybackError.DecoderFailure(
+                        decoderName = displayCodec ?: decoderInitException?.codecInfo?.name ?: "MediaCodec",
+                        isHardware = decoderInitException?.codecInfo?.hardwareAccelerated ?: true,
+                    )
+                }
+            }
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> PlaybackError.UnsupportedFormat(
                 mimeType = sampleMime,
