@@ -332,7 +332,7 @@ fun HomeScreen(
                     val filteredMedia = when (selectedFilter) {
                         "Videos" -> uiState.videoTracks
                         "Audio" -> uiState.audioTracks
-                        else -> uiState.recentlyAdded.ifEmpty { uiState.allVideos }
+                        else -> uiState.allVideos.ifEmpty { uiState.recentlyAdded }
                     }
 
                     LazyVerticalGrid(
