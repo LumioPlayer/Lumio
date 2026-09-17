@@ -87,12 +87,17 @@ import org.lumio.core.common.util.TimeFormatter
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
-import org.lumio.core.designsystem.theme.LumioAmberOrange
+import androidx.compose.ui.graphics.luminance
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private val VideoOverlayAccent = LumioAmberOrange
+private val VideoOverlayAccent: Color
+    @Composable
+    get() {
+        val primary = LumioTheme.colors.primary
+        return if (primary.luminance() > 0.35f) primary else Color.White
+    }
 
 @Composable
 fun PlaybackControls(

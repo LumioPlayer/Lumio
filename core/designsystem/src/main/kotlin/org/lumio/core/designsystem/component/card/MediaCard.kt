@@ -210,7 +210,7 @@ fun MediaCard(
                 Text(
                     text = pillText,
                     style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (progress in 0.05f..0.92f) org.lumio.core.designsystem.theme.LumioAmberOrange else Color.White,
+                    color = if (progress in 0.05f..0.92f) LumioTheme.colors.primary else Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
@@ -230,7 +230,7 @@ fun MediaCard(
                         .fillMaxWidth()
                         .height(3.dp)
                         .align(Alignment.BottomCenter),
-                    color = org.lumio.core.designsystem.theme.LumioAmberOrange,
+                    color = LumioTheme.colors.primary,
                     trackColor = Color.Black.copy(alpha = 0.5f),
                 )
             }

@@ -118,10 +118,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.ui.CaptionStyleCompat
 import org.lumio.feature.player.component.SubtitleOverlay
 import org.lumio.feature.player.component.SubtitleTrackSheet
-import org.lumio.core.designsystem.theme.LumioAmberOrange
 import kotlin.time.Duration.Companion.milliseconds
 
-private val VideoOverlayAccent = LumioAmberOrange
+private val VideoOverlayAccent: Color
+    @Composable
+    get() {
+        val primary = LumioTheme.colors.primary
+        return if (primary.luminance() > 0.35f) primary else Color.White
+    }
 
 @Composable
 fun PlayerRoute(
@@ -524,11 +528,15 @@ fun PlayerScreen(
         if (uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
             lastOrientedMediaId = currentMediaId
             val ratio = effW.toFloat() / effH.toFloat()
-            activity?.requestedOrientation = when {
-                ratio > 1.2f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                ratio < 0.83f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
-            }
+            try {
+                if (!isInPip && activity?.isInPictureInPictureMode != true) {
+                    activity?.requestedOrientation = when {
+                        ratio > 1.2f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        ratio < 0.83f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+                    }
+                }
+            } catch (_: Throwable) {}
 
             val isPortrait = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
             if (ratio > 1.2f && isPortrait) {
@@ -584,7 +592,9 @@ fun PlayerScreen(
     // Restore system brightness, orientation & system bars when leaving player
     DisposableEffect(Unit) {
         onDispose {
-            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            try {
+                activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            } catch (_: Throwable) {}
             activity?.window?.let { window ->
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val layoutParams = window.attributes
@@ -869,12 +879,14 @@ fun PlayerScreen(
                 onTakeScreenshot = onTakeScreenshot,
                 onRecordGif = onRecordGif,
                 onToggleOrientation = {
-                    val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                    activity?.requestedOrientation = if (isLandscape) {
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                    } else {
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    }
+                    try {
+                        val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                        activity?.requestedOrientation = if (isLandscape) {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        } else {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
+                    } catch (_: Throwable) {}
                 },
                 onEnterPip = onEnterPip,
             )
@@ -1067,7 +1079,9 @@ fun PlayerScreen(
         ) {
             Surface(
                 onClick = {
-                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    try {
+                        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    } catch (_: Throwable) {}
                     showOrientationOverridePill = false
                 },
                 shape = RoundedCornerShape(20.dp),
