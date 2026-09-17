@@ -3,6 +3,7 @@ package org.lumio.media.playback.media3
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import org.lumio.media.playback.media3.service.LumioPlaybackService
@@ -363,6 +364,7 @@ class Media3PlaybackEngine @Inject constructor(
     override val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
     private var isNewMediaLoadedWithPosition = false
+    private var clusterIndexJob: Job? = null
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -429,37 +431,107 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    private fun downsampleArtwork(rawBytes: ByteArray, maxDim: Int = 256): ByteArray? {
+        if (rawBytes.isEmpty()) return null
+        try {
+            val boundsOptions = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOptions)
+            val w = boundsOptions.outWidth
+            val h = boundsOptions.outHeight
+            if (w <= 0 || h <= 0) return null
+
+            var sampleSize = 1
+            while ((w / sampleSize) > maxDim * 2 || (h / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOptions) ?: return null
+
+            val scaledBitmap = if (bitmap.width > maxDim || bitmap.height > maxDim) {
+                val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+                val targetW: Int
+                val targetH: Int
+                if (aspect >= 1f) {
+                    targetW = maxDim
+                    targetH = (maxDim / aspect).toInt().coerceAtLeast(1)
+                } else {
+                    targetH = maxDim
+                    targetW = (maxDim * aspect).toInt().coerceAtLeast(1)
+                }
+                val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                if (scaled != bitmap) {
+                    bitmap.recycle()
+                }
+                scaled
+            } else {
+                bitmap
+            }
+
+            val out = ByteArrayOutputStream()
+            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
+            scaledBitmap.recycle()
+            val result = out.toByteArray()
+            return if (result.isNotEmpty() && result.size <= 48 * 1024) result else null
+        } catch (_: Throwable) {
+            return null
+        }
+    }
+
     private fun extractArtworkBytes(uriString: String): ByteArray? {
         if (uriString.isBlank()) return null
 
+        // Video files do not need album artwork embedded in MediaMetadata / Notification
+        val isVideo = uriString.endsWith(".mp4", true) || uriString.endsWith(".mkv", true) ||
+            uriString.endsWith(".webm", true) || uriString.endsWith(".avi", true) ||
+            uriString.endsWith(".mov", true) || uriString.endsWith(".ts", true) ||
+            uriString.endsWith(".flv", true) || uriString.endsWith(".3gp", true) ||
+            uriString.contains("video", true)
+        if (isVideo) return null
+
         val retriever = MediaMetadataRetriever()
+        var pfd: android.os.ParcelFileDescriptor? = null
         try {
             if (uriString.startsWith("content://")) {
-                retriever.setDataSource(context, android.net.Uri.parse(uriString))
+                val parsedUri = android.net.Uri.parse(uriString)
+                pfd = try {
+                    context.contentResolver.openFileDescriptor(parsedUri, "r")
+                } catch (_: Throwable) { null }
+                if (pfd != null) {
+                    retriever.setDataSource(pfd.fileDescriptor)
+                } else {
+                    retriever.setDataSource(context, parsedUri)
+                }
             } else {
                 val path = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
                 retriever.setDataSource(path)
             }
             val embedded = retriever.embeddedPicture
             if (embedded != null && embedded.isNotEmpty()) {
-                return embedded
+                val downsampled = downsampleArtwork(embedded, 256)
+                if (downsampled != null) return downsampled
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         } finally {
-            try {
-                retriever.release()
-            } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Throwable) {}
+            try { retriever.release() } catch (_: Throwable) {}
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uriString.startsWith("content://")) {
             try {
                 val uri = android.net.Uri.parse(uriString)
-                val bitmap = context.contentResolver.loadThumbnail(uri, android.util.Size(512, 512), null)
+                val bitmap = context.contentResolver.loadThumbnail(uri, android.util.Size(256, 256), null)
                 val stream = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 75, stream)
+                bitmap.recycle()
                 val bytes = stream.toByteArray()
-                if (bytes.isNotEmpty()) return bytes
-            } catch (_: Exception) {}
+                if (bytes.isNotEmpty() && bytes.size <= 48 * 1024) return bytes
+            } catch (_: Throwable) {}
         }
 
         val localPath = when {
@@ -480,11 +552,13 @@ class Media3PlaybackEngine @Inject constructor(
                     for (name in coverNames) {
                         val imgFile = File(parent, name)
                         if (imgFile.exists() && imgFile.canRead()) {
-                            return imgFile.readBytes()
+                            val raw = imgFile.readBytes()
+                            val downsampled = downsampleArtwork(raw, 256)
+                            if (downsampled != null) return downsampled
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         return null
@@ -500,7 +574,8 @@ class Media3PlaybackEngine @Inject constructor(
             return@withContext
         }
         if (effectiveUri.contains(".mkv", ignoreCase = true)) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            clusterIndexJob?.cancel()
+            clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
                     context,
                     android.net.Uri.parse(effectiveUri)
@@ -604,7 +679,8 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         if (uriToUse.contains(".mkv", ignoreCase = true)) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            clusterIndexJob?.cancel()
+            clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
                     context,
                     android.net.Uri.parse(uriToUse)
@@ -908,6 +984,8 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun release() {
         stopPositionTicker()
+        clusterIndexJob?.cancel()
+        clusterIndexJob = null
         synchronized(this) {
             _mediaSession?.run {
                 release()
