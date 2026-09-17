@@ -193,6 +193,7 @@ class EqualizerController @Inject constructor() {
         return bands
     }
 
+    @Synchronized
     fun setEnabled(enabled: Boolean) {
         cachedEnabled = enabled
         try {
@@ -203,6 +204,7 @@ class EqualizerController @Inject constructor() {
         }
     }
 
+    @Synchronized
     fun setBandLevel(bandIndex: Int, levelMb: Int) {
         cachedBandLevels[bandIndex] = levelMb
         cachedPresetIndex = -1 // Switched to custom curve
@@ -223,6 +225,7 @@ class EqualizerController @Inject constructor() {
         }
     }
 
+    @Synchronized
     fun selectPreset(presetIndex: Int) {
         cachedPresetIndex = presetIndex
         cachedBandLevels.clear()
@@ -241,6 +244,7 @@ class EqualizerController @Inject constructor() {
         }
     }
 
+    @Synchronized
     fun resetToFlat() {
         cachedPresetIndex = -1
         cachedBandLevels.clear()
@@ -268,6 +272,7 @@ class EqualizerController @Inject constructor() {
         }
     }
 
+    @Synchronized
     fun setDialogueClarity(enabled: Boolean) {
         if (!enabled) {
             resetToFlat()
@@ -293,6 +298,7 @@ class EqualizerController @Inject constructor() {
         _state.update { it.copy(isDialogueClarityEnabled = true) }
     }
 
+    @Synchronized
     fun setVolumeLeveling(enabled: Boolean) {
         _state.update { it.copy(isVolumeLevelingEnabled = enabled) }
         if (enabled) {
@@ -302,6 +308,7 @@ class EqualizerController @Inject constructor() {
         }
     }
 
+    @Synchronized
     fun setLoudnessGain(gainMb: Int) {
         cachedLoudnessGainMb = gainMb.coerceIn(0, 1200)
         try {
