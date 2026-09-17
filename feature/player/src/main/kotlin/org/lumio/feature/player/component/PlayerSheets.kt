@@ -130,7 +130,7 @@ fun AudioTrackSheet(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(tracks, key = { it.id }) { track ->
+                itemsIndexed(tracks, key = { index, track -> "${track.id}_$index" }) { _, track ->
                     val isSelected = track.id == selectedTrackId
                     val subtitle = buildString {
                         track.codec?.let { append(it) }
