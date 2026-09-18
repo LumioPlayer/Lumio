@@ -392,7 +392,7 @@ fun HomeScreen(
                                         containerColor = LumioTheme.colors.surfaceContainerHigh,
                                         labelColor = LumioTheme.colors.onSurface,
                                     ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 )
                                 AssistChip(
                                     onClick = onFavoritesClick,
@@ -409,7 +409,7 @@ fun HomeScreen(
                                         containerColor = LumioTheme.colors.surfaceContainerHigh,
                                         labelColor = LumioTheme.colors.onSurface,
                                     ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 )
                                 AssistChip(
                                     onClick = onHistoryClick,
@@ -426,7 +426,7 @@ fun HomeScreen(
                                         containerColor = LumioTheme.colors.surfaceContainerHigh,
                                         labelColor = LumioTheme.colors.onSurface,
                                     ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 )
                                 AssistChip(
                                     onClick = { showStreamDialog = true },
@@ -443,7 +443,7 @@ fun HomeScreen(
                                         containerColor = LumioTheme.colors.surfaceContainerHigh,
                                         labelColor = LumioTheme.colors.onSurface,
                                     ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 )
                                 AssistChip(
                                     onClick = { onCategoryClick("Files") },
@@ -460,7 +460,7 @@ fun HomeScreen(
                                         containerColor = LumioTheme.colors.surfaceContainerHigh,
                                         labelColor = LumioTheme.colors.onSurface,
                                     ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 )
                             }
                         }

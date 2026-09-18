@@ -21,7 +21,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.card.FolderCard
 import org.lumio.core.designsystem.component.card.MediaCard
@@ -63,8 +71,6 @@ import androidx.compose.material.icons.filled.Settings
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.model.playlist.Playlist
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -263,24 +269,65 @@ fun LibraryScreen(
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
     onSettingsClick: () -> Unit = {},
 ) {
-    var selectedCategory by remember { mutableStateOf(initialCategory) }
+    val isVideoTab = initialCategory.equals("Videos", ignoreCase = true)
+    val isAudioTab = initialCategory.equals("Audio", ignoreCase = true)
+
+    val screenTitle = when {
+        isVideoTab -> "Videos"
+        isAudioTab -> "Music"
+        else -> "Library"
+    }
+
+    val categories = when {
+        isVideoTab -> listOf("All", "Movies", "Shows", "Shorts", "Folders")
+        isAudioTab -> listOf("All Songs", "Albums", "Artists", "Folders")
+        else -> listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Files")
+    }
+
+    var selectedCategory by remember(initialCategory) {
+        mutableStateOf(if (isAudioTab) "All Songs" else if (isVideoTab) "All" else initialCategory)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(initialCategory) {
+        selectedCategory = if (isAudioTab) "All Songs" else if (isVideoTab) "All" else initialCategory
+    }
+
     var sortOrder by remember { mutableStateOf(LibrarySortOrder.DATE_DESC) }
     var showSortDialog by remember { mutableStateOf(false) }
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var localViewModeOverride by remember { mutableStateOf<String?>(null) }
-    val effectiveViewMode = localViewModeOverride ?: if (selectedCategory == "Audio") "LIST" else viewMode
+    val effectiveViewMode = localViewModeOverride ?: if (isAudioTab || selectedCategory == "Audio" || selectedCategory == "All Songs") "LIST" else viewMode
 
-    val categories = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Files")
-
-    val categoryFiltered = remember(items, selectedCategory) {
-        when (selectedCategory) {
-            "Videos" -> items.filter { it.isVideo }
-            "Audio" -> items.filter { it.isAudio }
-            "Movies" -> items.filter { it.isVideo && it.durationMs >= 60 * 60 * 1000L }
-            "Shows" -> items.filter { it.isVideo && (it.title.contains("S0", ignoreCase = true) || it.title.contains("E0", ignoreCase = true)) }
-            "Shorts" -> items.filter { it.isVideo && it.durationMs < 5 * 60 * 1000L }
-            else -> items
+    val categoryFiltered = remember(items, selectedCategory, isVideoTab, isAudioTab) {
+        when {
+            isVideoTab -> {
+                when (selectedCategory) {
+                    "Movies" -> items.filter { it.isVideo && it.durationMs >= 60 * 60 * 1000L }
+                    "Shows" -> items.filter { it.isVideo && (it.title.contains("S0", ignoreCase = true) || it.title.contains("E0", ignoreCase = true)) }
+                    "Shorts" -> items.filter { it.isVideo && it.durationMs < 5 * 60 * 1000L }
+                    "Folders" -> emptyList()
+                    else -> items.filter { it.isVideo }
+                }
+            }
+            isAudioTab -> {
+                when (selectedCategory) {
+                    "Albums" -> items.filter { it.isAudio }.sortedBy { it.album ?: "" }
+                    "Artists" -> items.filter { it.isAudio }.sortedBy { it.artist ?: "" }
+                    "Folders" -> emptyList()
+                    else -> items.filter { it.isAudio }
+                }
+            }
+            else -> {
+                when (selectedCategory) {
+                    "Videos" -> items.filter { it.isVideo }
+                    "Audio" -> items.filter { it.isAudio }
+                    "Movies" -> items.filter { it.isVideo && it.durationMs >= 60 * 60 * 1000L }
+                    "Shows" -> items.filter { it.isVideo && (it.title.contains("S0", ignoreCase = true) || it.title.contains("E0", ignoreCase = true)) }
+                    "Shorts" -> items.filter { it.isVideo && it.durationMs < 5 * 60 * 1000L }
+                    else -> items
+                }
+            }
         }
     }
 
@@ -338,7 +385,7 @@ fun LibraryScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(
-            title = "Library",
+            title = screenTitle,
             actions = {
                 // View Mode Toggle Button
                 IconButton(
@@ -413,11 +460,26 @@ fun LibraryScreen(
 
         val listBottomPadding = 168.dp
 
-        if (selectedCategory == "Files") {
-            if (isLoading && folders.isEmpty()) {
+        val isFoldersCategory = selectedCategory == "Files" || selectedCategory == "Folders"
+        val displayedFolders = remember(folders, isAudioTab, isVideoTab, items) {
+            if (isAudioTab) {
+                val audioFolderIds = items.filter { it.isAudio }.map { it.folderId }.toSet()
+                val filtered = folders.filter { it.id in audioFolderIds }
+                if (filtered.isNotEmpty()) filtered else folders
+            } else if (isVideoTab) {
+                val videoFolderIds = items.filter { it.isVideo }.map { it.folderId }.toSet()
+                val filtered = folders.filter { it.id in videoFolderIds }
+                if (filtered.isNotEmpty()) filtered else folders
+            } else {
+                folders
+            }
+        }
+
+        if (isFoldersCategory) {
+            if (isLoading && displayedFolders.isEmpty()) {
                 FoldersSkeleton(viewMode = effectiveViewMode)
-            } else if (folders.isEmpty()) {
-                EmptyState(title = "No files found", description = "No media files were discovered on device.")
+            } else if (displayedFolders.isEmpty()) {
+                EmptyState(title = "No folders found", description = "No media folders were discovered on device.")
             } else {
                 when (effectiveViewMode) {
                     "LIST" -> {
@@ -425,7 +487,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(folders, key = { it.id }, contentType = { "folder_item" }) { folder ->
+                            items(displayedFolders, key = { it.id }, contentType = { "folder_item" }) { folder ->
                                 FolderListItem(folder = folder, onClick = onFolderClick)
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -436,7 +498,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(folders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
+                            items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
                                 FolderDetailedListItem(folder = folder, onClick = onFolderClick)
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -454,7 +516,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         ) {
-                            items(folders, key = { it.id }, contentType = { "folder_card" }) { folder ->
+                            items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
                                 FolderCard(folder = folder, onClick = onFolderClick)
                             }
                         }
@@ -462,6 +524,43 @@ fun LibraryScreen(
                 }
             }
         } else {
+            if (isAudioTab && filteredItems.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = { filteredItems.firstOrNull()?.let(onMediaClick) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LumioTheme.colors.primary,
+                            contentColor = LumioTheme.colors.onPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Play All", style = LumioTheme.typography.labelLarge)
+                    }
+
+                    OutlinedButton(
+                        onClick = { filteredItems.shuffled().firstOrNull()?.let(onMediaClick) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Shuffle", style = LumioTheme.typography.labelLarge)
+                    }
+                }
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+            }
             if (isLoading && filteredItems.isEmpty()) {
                 when (effectiveViewMode) {
                     "LIST", "DETAILED" -> {
