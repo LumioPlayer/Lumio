@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -290,6 +291,13 @@ fun LumioApp(
                 )
             }
 
+            composable<Route.Playlists> {
+                org.lumio.feature.playlists.PlaylistsRoute(
+                    onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
+                    onBackClick = { navController.popBackStack() },
+                )
+            }
+
             composable<Route.Playlist> {
                 val route = it.toRoute<Route.Playlist>()
                 if (route.playlistId.isNotBlank()) {
@@ -299,8 +307,9 @@ fun LumioApp(
                         onBackClick = { navController.popBackStack() },
                     )
                 } else {
-                    PlaylistsRoute(
+                    org.lumio.feature.playlists.PlaylistsRoute(
                         onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
+                        onBackClick = { navController.popBackStack() },
                     )
                 }
             }
@@ -409,42 +418,45 @@ fun LumioApp(
                     onNavigateToDestination = { destination ->
                         when (destination) {
                             LumioNavDestination.HOME -> navController.navigate(Route.Home) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = false
+                                    saveState = false
+                                }
                                 launchSingleTop = true
-                                restoreState = true
+                                restoreState = false
                             }
                             LumioNavDestination.VIDEOS -> navController.navigate(Route.Library("Videos")) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                             LumioNavDestination.MUSIC -> navController.navigate(Route.Library("Audio")) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                             LumioNavDestination.LIBRARY -> navController.navigate(Route.Library()) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                             LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                             LumioNavDestination.SEARCH -> navController.navigate(Route.Search()) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                             LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                             LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings) {
-                                popUpTo(Route.Home) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
