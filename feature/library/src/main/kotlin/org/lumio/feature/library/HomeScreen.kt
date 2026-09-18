@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,9 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
@@ -36,6 +42,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -179,9 +187,12 @@ fun HomeRoute(
         )
     }
 
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+
     HomeScreen(
         uiState = uiState,
         hasPermission = hasPermission,
+        playlists = playlists,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         onMediaDetailsClick = onMediaDetailsClick,
@@ -194,6 +205,8 @@ fun HomeRoute(
         onQueueItemClick = viewModel::playQueueIndex,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
         onDeleteMedia = executeDeleteMedia,
+        onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
         onMoveToTrash = { item ->
             viewModel.moveToTrash(item)
             android.widget.Toast.makeText(context, "Moved to Trash (safe for 7 days)", android.widget.Toast.LENGTH_SHORT).show()
@@ -214,6 +227,7 @@ fun HomeRoute(
 fun HomeScreen(
     uiState: HomeUiState,
     hasPermission: Boolean,
+    playlists: List<org.lumio.core.model.playlist.Playlist> = emptyList(),
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
@@ -226,13 +240,17 @@ fun HomeScreen(
     onQueueItemClick: (Int) -> Unit = {},
     onDismissContinueWatching: (MediaItem) -> Unit = {},
     onDeleteMedia: (MediaItem) -> Unit = {},
+    onAddToPlaylist: (org.lumio.core.model.playlist.Playlist, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
     onMoveToTrash: (MediaItem) -> Unit = {},
     onMoveToVault: (MediaItem) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -262,6 +280,13 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Default.History,
                         contentDescription = "History",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
@@ -335,115 +360,324 @@ fun HomeScreen(
                         else -> uiState.allVideos.ifEmpty { uiState.recentlyAdded }
                     }
 
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(160.dp),
+                    LazyColumn(
                         contentPadding = PaddingValues(
-                            start = LumioTheme.spacing.marginMobile,
-                            end = LumioTheme.spacing.marginMobile,
                             top = 4.dp,
                             bottom = 168.dp,
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        // 1. Compact Continue Watching Card (Active progress) with Swipe-to-Dismiss
-                        if (continueItem != null && continuePos != null && continuePos.positionMs > 0L) {
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "compact_continue_${continueItem.id}") {
-                                val dismissState = rememberSwipeToDismissBoxState(
-                                    confirmValueChange = { value ->
-                                        if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
-                                            onDismissContinueWatching(continueItem)
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    },
-                                )
-
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    enableDismissFromStartToEnd = true,
-                                    enableDismissFromEndToStart = true,
-                                    backgroundContent = {
-                                        val alignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
-                                            Alignment.CenterStart
-                                        } else {
-                                            Alignment.CenterEnd
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(LumioTheme.colors.surfaceContainerHighest)
-                                                .padding(horizontal = 20.dp),
-                                            contentAlignment = alignment,
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Close,
-                                                    contentDescription = "Dismiss",
-                                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                                Text(
-                                                    text = "Dismiss",
-                                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                                    color = LumioTheme.colors.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    CompactContinueCard(
-                                        mediaItem = continueItem,
-                                        position = continuePos,
-                                        onClick = onMediaClick,
-                                    )
-                                }
-                            }
-                        }
-
-                        // 2. Minimalist Filter Chips Row
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "filter_chips") {
+                        // 1. Quick Jump Action Chips
+                        item(key = "quick_jump_chips") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = LumioTheme.spacing.marginMobile),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                listOf("All", "Videos", "Audio").forEach { filter ->
-                                    val isSelected = filter == selectedFilter
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedFilter = filter },
-                                        label = { Text(filter) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LumioTheme.colors.primary,
-                                            selectedLabelColor = LumioTheme.colors.onPrimary,
-                                            containerColor = LumioTheme.colors.surfaceContainerHigh,
-                                            labelColor = LumioTheme.colors.onSurface,
-                                        ),
-                                    )
+                                AssistChip(
+                                    onClick = onPlaylistsClick,
+                                    label = { Text("Playlists") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = LumioTheme.colors.primary,
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                        labelColor = LumioTheme.colors.onSurface,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                AssistChip(
+                                    onClick = onFavoritesClick,
+                                    label = { Text("Favorites") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Favorite,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = Color(0xFFFF5252),
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                        labelColor = LumioTheme.colors.onSurface,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                AssistChip(
+                                    onClick = onHistoryClick,
+                                    label = { Text("History") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.History,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = LumioTheme.colors.primary,
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                        labelColor = LumioTheme.colors.onSurface,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                AssistChip(
+                                    onClick = { showStreamDialog = true },
+                                    label = { Text("Stream") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Language,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = LumioTheme.colors.primary,
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                        labelColor = LumioTheme.colors.onSurface,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                AssistChip(
+                                    onClick = { onCategoryClick("Files") },
+                                    label = { Text("Folders") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = LumioTheme.colors.primary,
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                        labelColor = LumioTheme.colors.onSurface,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                            }
+                        }
+
+                        // 2. Continue Watching (if available)
+                        if (uiState.continueWatching.isNotEmpty()) {
+                            if (uiState.continueWatching.size == 1) {
+                                val singleItem = uiState.continueWatching.first()
+                                val singlePos = uiState.positions[singleItem.id] ?: uiState.positions[singleItem.path]
+                                if (singlePos != null && singlePos.positionMs > 0L) {
+                                    item(key = "single_continue_${singleItem.id}") {
+                                        Box(modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile)) {
+                                            val dismissState = rememberSwipeToDismissBoxState(
+                                                confirmValueChange = { value ->
+                                                    if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
+                                                        onDismissContinueWatching(singleItem)
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                },
+                                            )
+                                            SwipeToDismissBox(
+                                                state = dismissState,
+                                                enableDismissFromStartToEnd = true,
+                                                enableDismissFromEndToStart = true,
+                                                backgroundContent = {
+                                                    val alignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                                                        Alignment.CenterStart
+                                                    } else {
+                                                        Alignment.CenterEnd
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .clip(RoundedCornerShape(16.dp))
+                                                            .background(LumioTheme.colors.surfaceContainerHighest)
+                                                            .padding(horizontal = 20.dp),
+                                                        contentAlignment = alignment,
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Close,
+                                                                contentDescription = "Dismiss",
+                                                                tint = LumioTheme.colors.onSurfaceVariant,
+                                                                modifier = Modifier.size(20.dp),
+                                                            )
+                                                            Text(
+                                                                text = "Dismiss",
+                                                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                                                color = LumioTheme.colors.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                CompactContinueCard(
+                                                    mediaItem = singleItem,
+                                                    position = singlePos,
+                                                    onClick = onMediaClick,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                item(key = "continue_watching_rail") {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        HomeSectionHeader(title = "Continue Watching")
+                                        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                        ) {
+                                            items(uiState.continueWatching, key = { it.id }) { item ->
+                                                ContinueWatchingCard(
+                                                    mediaItem = item,
+                                                    position = uiState.positions[item.id] ?: uiState.positions[item.path],
+                                                    onClick = onMediaClick,
+                                                    onDismiss = onDismissContinueWatching,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        // 3. Responsive Media Grid
-                        items(filteredMedia, key = { it.id }, contentType = { "media_card" }) { item ->
-                            val format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE
-                            MediaCard(
-                                mediaItem = item,
-                                onClick = onMediaClick,
-                                onLongClick = { actionSheetItem = it },
-                                position = uiState.positions[item.id] ?: uiState.positions[item.path],
-                                format = format,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        // 3. Recently Added Videos Rail
+                        val recentVideos = uiState.recentlyAdded.filter { !it.isAudio }.ifEmpty { uiState.videoTracks }.take(10)
+                        if (recentVideos.isNotEmpty()) {
+                            item(key = "recently_added_videos") {
+                                MediaRail(
+                                    title = "Recently Added Videos",
+                                    items = recentVideos,
+                                    onItemClick = onMediaClick,
+                                    onItemLongClick = { actionSheetItem = it },
+                                    onSeeAllClick = { onCategoryClick("Videos") },
+                                    positions = uiState.positions,
+                                    format = CardFormat.LANDSCAPE,
+                                )
+                            }
+                        }
+
+                        // 4. Quick Tunes / Audio Shelf
+                        if (uiState.audioTracks.isNotEmpty()) {
+                            item(key = "quick_tunes") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HomeSectionHeader(
+                                        title = "Quick Tunes",
+                                        onSeeAllClick = { onCategoryClick("Audio") },
+                                    )
+                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    ) {
+                                        items(uiState.audioTracks.take(8), key = { it.id }) { item ->
+                                            QuickAudioCard(
+                                                mediaItem = item,
+                                                onClick = onMediaClick,
+                                                onLongClick = { actionSheetItem = item },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 5. Media Folders Shelf
+                        val mediaFolders = uiState.folders.filter { it.itemCount > 0 }.take(8)
+                        if (mediaFolders.isNotEmpty()) {
+                            item(key = "media_folders") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HomeSectionHeader(
+                                        title = "Media Folders",
+                                        onSeeAllClick = { onCategoryClick("Files") },
+                                    )
+                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    ) {
+                                        items(mediaFolders, key = { it.id }) { folder ->
+                                            FolderCard(
+                                                folder = folder,
+                                                onClick = onFolderClick,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6. Explore Media Section with Filter Chips
+                        item(key = "explore_section_header") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = LumioTheme.spacing.marginMobile),
+                            ) {
+                                HomeSectionHeader(
+                                    title = "Explore Media",
+                                    modifier = Modifier.padding(horizontal = 0.dp),
+                                )
+                                Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf("All", "Videos", "Audio").forEach { filter ->
+                                        val isSelected = filter == selectedFilter
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { selectedFilter = filter },
+                                            label = { Text(filter) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = LumioTheme.colors.primary,
+                                                selectedLabelColor = LumioTheme.colors.onPrimary,
+                                                containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                                labelColor = LumioTheme.colors.onSurface,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 7. Grid items chunked by 2
+                        val chunkedMedia = filteredMedia.chunked(2)
+                        items(chunkedMedia, key = { chunk -> "grid_row_${chunk.first().id}" }) { rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = LumioTheme.spacing.marginMobile),
+                                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                            ) {
+                                rowItems.forEach { item ->
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        val format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE
+                                        MediaCard(
+                                            mediaItem = item,
+                                            onClick = onMediaClick,
+                                            onLongClick = { actionSheetItem = item },
+                                            position = uiState.positions[item.id] ?: uiState.positions[item.path],
+                                            format = format,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -458,8 +692,26 @@ fun HomeScreen(
             onPlay = { onMediaClick(item) },
             onDetails = { onMediaDetailsClick(item) },
             onDelete = { onDeleteMedia(item) },
+            onAddToPlaylist = { addToPlaylistItem = item },
             onMoveToTrash = { onMoveToTrash(item) },
             onMoveToVault = { onMoveToVault(item) },
+        )
+    }
+
+    addToPlaylistItem?.let { item ->
+        org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddToPlaylist(playlist, item)
+                addToPlaylistItem = null
+                android.widget.Toast.makeText(context, "Added to ${playlist.title}", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onCreatePlaylist = { title ->
+                onCreatePlaylistAndAdd(title, item)
+                addToPlaylistItem = null
+                android.widget.Toast.makeText(context, "Created & added to $title", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { addToPlaylistItem = null },
         )
     }
 
@@ -574,6 +826,210 @@ private fun CompactContinueCard(
                     color = LumioTheme.colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingCard(
+    mediaItem: MediaItem,
+    position: PlaybackPosition?,
+    onClick: (MediaItem) -> Unit,
+    onDismiss: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    Surface(
+        onClick = { onClick(mediaItem) },
+        shape = RoundedCornerShape(14.dp),
+        color = LumioTheme.colors.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        modifier = modifier.width(220.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    .background(LumioTheme.colors.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                val uri = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                if (uri != null) {
+                    AsyncImage(
+                        model = uri,
+                        contentDescription = mediaItem.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Resume",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(6.dp),
+                )
+                IconButton(
+                    onClick = { onDismiss(mediaItem) },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter),
+                        color = LumioTheme.colors.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.padding(10.dp)) {
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val posText = position?.let {
+                    val remainingMs = (it.durationMs - it.positionMs).coerceAtLeast(0L)
+                    val remainingMin = remainingMs / 60_000L
+                    if (remainingMin > 0) "$remainingMin min left" else "Almost done"
+                } ?: "Resume"
+                Text(
+                    text = posText,
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAudioCard(
+    mediaItem: MediaItem,
+    onClick: (MediaItem) -> Unit,
+    onLongClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = { onClick(mediaItem) },
+        shape = RoundedCornerShape(12.dp),
+        color = LumioTheme.colors.surfaceContainerHigh,
+        tonalElevation = 1.dp,
+        modifier = modifier.width(200.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(LumioTheme.colors.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val uri = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                if (uri != null) {
+                    AsyncImage(
+                        model = uri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = mediaItem.artist ?: if (mediaItem.durationMs > 0) org.lumio.core.platform.util.TimeFormatter.formatDuration(mediaItem.durationMs) else "Audio",
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onSeeAllClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = LumioTheme.spacing.marginMobile),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = LumioTheme.colors.onSurface,
+        )
+        if (onSeeAllClick != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onSeeAllClick() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "See all",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(10.dp),
                 )
             }
         }

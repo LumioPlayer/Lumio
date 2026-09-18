@@ -54,10 +54,14 @@ import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.UserDataRepository
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material.icons.filled.Settings
+import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
+import org.lumio.core.model.playlist.Playlist
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -149,6 +153,25 @@ class LibraryViewModel @Inject constructor(
             mediaRepository.deleteMediaItem(itemId)
         }
     }
+
+    val playlists: StateFlow<List<org.lumio.core.model.playlist.Playlist>> = mediaRepository.getPlaylists().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {
+        viewModelScope.launch {
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
 }
 
 @Composable
@@ -156,6 +179,7 @@ fun LibraryRoute(
     initialCategory: String = "All",
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
@@ -163,6 +187,7 @@ fun LibraryRoute(
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val positions by viewModel.positions.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -197,6 +222,7 @@ fun LibraryRoute(
     LibraryScreen(
         items = items,
         folders = folders,
+        playlists = playlists,
         positions = positions,
         viewMode = viewMode,
         isLoading = isLoading,
@@ -204,6 +230,9 @@ fun LibraryRoute(
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         onDeleteMedia = executeDeleteMedia,
+        onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onSettingsClick = onSettingsClick,
         initialCategory = initialCategory,
         modifier = modifier,
     )
@@ -229,11 +258,18 @@ fun LibraryScreen(
     positions: Map<String, PlaybackPosition> = emptyMap(),
     onViewModeChange: (String) -> Unit = {},
     onDeleteMedia: (MediaItem) -> Unit = {},
+    playlists: List<Playlist> = emptyList(),
+    onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onSettingsClick: () -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(initialCategory) }
     var sortOrder by remember { mutableStateOf(LibrarySortOrder.DATE_DESC) }
     var showSortDialog by remember { mutableStateOf(false) }
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
+    var localViewModeOverride by remember { mutableStateOf<String?>(null) }
+    val effectiveViewMode = localViewModeOverride ?: if (selectedCategory == "Audio") "LIST" else viewMode
 
     val categories = listOf("All", "Videos", "Audio", "Movies", "Shows", "Shorts", "Files")
 
@@ -307,20 +343,21 @@ fun LibraryScreen(
                 // View Mode Toggle Button
                 IconButton(
                     onClick = {
-                        val nextMode = when (viewMode) {
+                        val nextMode = when (effectiveViewMode) {
                             "GRID" -> "LIST"
                             "LIST" -> "DETAILED"
                             else -> "GRID"
                         }
+                        localViewModeOverride = nextMode
                         onViewModeChange(nextMode)
                     },
                 ) {
-                    val icon = when (viewMode) {
+                    val icon = when (effectiveViewMode) {
                         "LIST" -> Icons.AutoMirrored.Filled.ViewList
                         "DETAILED" -> Icons.Default.ViewStream
                         else -> Icons.Default.GridView
                     }
-                    val description = when (viewMode) {
+                    val description = when (effectiveViewMode) {
                         "LIST" -> "View Mode: List"
                         "DETAILED" -> "View Mode: Detailed"
                         else -> "View Mode: Grid"
@@ -336,6 +373,14 @@ fun LibraryScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Sort,
                         contentDescription = "Sort",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
@@ -370,11 +415,11 @@ fun LibraryScreen(
 
         if (selectedCategory == "Files") {
             if (isLoading && folders.isEmpty()) {
-                FoldersSkeleton(viewMode = viewMode)
+                FoldersSkeleton(viewMode = effectiveViewMode)
             } else if (folders.isEmpty()) {
                 EmptyState(title = "No files found", description = "No media files were discovered on device.")
             } else {
-                when (viewMode) {
+                when (effectiveViewMode) {
                     "LIST" -> {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = listBottomPadding),
@@ -418,7 +463,7 @@ fun LibraryScreen(
             }
         } else {
             if (isLoading && filteredItems.isEmpty()) {
-                when (viewMode) {
+                when (effectiveViewMode) {
                     "LIST", "DETAILED" -> {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = 80.dp),
@@ -446,7 +491,7 @@ fun LibraryScreen(
                 }
                 EmptyState(title = emptyTitle, description = emptyDesc)
             } else {
-                when (viewMode) {
+                when (effectiveViewMode) {
                     "LIST" -> {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = listBottomPadding),
@@ -515,6 +560,10 @@ fun LibraryScreen(
                 actionSheetItem = null
                 onMediaClick(item)
             },
+            onAddToPlaylist = {
+                actionSheetItem = null
+                addToPlaylistItem = item
+            },
             onDetails = {
                 actionSheetItem = null
             },
@@ -522,6 +571,21 @@ fun LibraryScreen(
                 actionSheetItem = null
                 onDeleteMedia(item)
             },
+        )
+    }
+
+    addToPlaylistItem?.let { item ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddToPlaylist(playlist, item)
+                addToPlaylistItem = null
+            },
+            onCreatePlaylist = { title ->
+                onCreatePlaylistAndAdd(title, item)
+                addToPlaylistItem = null
+            },
+            onDismiss = { addToPlaylistItem = null },
         )
     }
 }

@@ -211,4 +211,23 @@ class HomeViewModel @Inject constructor(
             mediaRepository.moveToVault(item.id)
         }
     }
+
+    val playlists: StateFlow<List<org.lumio.core.model.playlist.Playlist>> = mediaRepository.getPlaylists().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {
+        viewModelScope.launch {
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
 }

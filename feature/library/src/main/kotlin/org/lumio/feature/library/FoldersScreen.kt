@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -209,18 +210,21 @@ class FoldersViewModel @Inject constructor(
                             val fsFiles = currentDir.listFiles()
                             if (fsFiles != null) {
                                 for (file in fsFiles) {
-                                    if (file.isDirectory && !file.name.startsWith(".")) {
+                                    if (file.isDirectory && !file.name.startsWith(".") && !file.name.startsWith("Android")) {
                                         val subPath = file.absolutePath
                                         if (!subfolderMap.containsKey(subPath)) {
-                                            // Count direct children if possible
-                                            val childCount = file.listFiles()?.count { !it.name.startsWith(".") } ?: 0
-                                            subfolderMap[subPath] = Folder(
-                                                id = subPath,
-                                                name = file.name,
-                                                path = subPath,
-                                                uri = subPath,
-                                                itemCount = childCount,
-                                            )
+                                            // Only add if it contains supported media files
+                                            val directMedia = file.listFiles()?.filter { it.isFile && isSupportedMediaExtension(it.extension) } ?: emptyList()
+                                            if (directMedia.isNotEmpty()) {
+                                                subfolderMap[subPath] = Folder(
+                                                    id = subPath,
+                                                    name = file.name,
+                                                    path = subPath,
+                                                    uri = subPath,
+                                                    itemCount = directMedia.size,
+                                                    totalSizeBytes = directMedia.sumOf { it.length() },
+                                                )
+                                            }
                                         }
                                     } else if (file.isFile && isSupportedMediaExtension(file.extension)) {
                                         if (filesInCurrentDir.none { it.path == file.absolutePath }) {
@@ -244,13 +248,15 @@ class FoldersViewModel @Inject constructor(
                         // Ignore filesystem read restrictions and rely on database
                     }
 
-                    // 3. Sort subfolders and files according to sortOrder
+                    // 3. Filter out any folders with 0 playable media files
+                    val activeFolders = subfolderMap.values.filter { it.itemCount > 0 }
+
                     val sortedFolders = when (sort) {
-                        FolderSortOrder.NAME_ASC -> subfolderMap.values.sortedBy { it.name.lowercase() }
-                        FolderSortOrder.NAME_DESC -> subfolderMap.values.sortedByDescending { it.name.lowercase() }
-                        FolderSortOrder.DATE_DESC -> subfolderMap.values.sortedByDescending { File(it.path).lastModified() }
-                        FolderSortOrder.SIZE_DESC -> subfolderMap.values.sortedByDescending { it.totalSizeBytes }
-                        FolderSortOrder.TYPE -> subfolderMap.values.sortedBy { it.name.lowercase() }
+                        FolderSortOrder.NAME_ASC -> activeFolders.sortedBy { it.name.lowercase() }
+                        FolderSortOrder.NAME_DESC -> activeFolders.sortedByDescending { it.name.lowercase() }
+                        FolderSortOrder.DATE_DESC -> activeFolders.sortedByDescending { File(it.path).lastModified() }
+                        FolderSortOrder.SIZE_DESC -> activeFolders.sortedByDescending { it.totalSizeBytes }
+                        FolderSortOrder.TYPE -> activeFolders.sortedBy { it.name.lowercase() }
                     }
 
                     val sortedFiles = when (sort) {
@@ -361,6 +367,7 @@ class FoldersViewModel @Inject constructor(
 fun FoldersRoute(
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: FoldersViewModel = hiltViewModel(),
 ) {
@@ -387,6 +394,7 @@ fun FoldersRoute(
         onViewModeChange = viewModel::setViewMode,
         onSortOrderChange = viewModel::setSortOrder,
         onMediaClick = onMediaClick,
+        onSettingsClick = onSettingsClick,
         modifier = modifier,
     )
 }
@@ -401,6 +409,7 @@ fun FoldersScreen(
     onViewModeChange: (String) -> Unit,
     onSortOrderChange: (FolderSortOrder) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showSortDialog by remember { mutableStateOf(false) }
@@ -484,6 +493,14 @@ fun FoldersScreen(
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
+
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
             },
         )
 
@@ -544,7 +561,7 @@ fun FoldersScreen(
                 "LIST" -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 80.dp),
+                        contentPadding = PaddingValues(bottom = 168.dp),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
                             item(contentType = "section_header") {
@@ -576,7 +593,7 @@ fun FoldersScreen(
                 "DETAILED" -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 80.dp),
+                        contentPadding = PaddingValues(bottom = 168.dp),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
                             item(contentType = "section_header") {
@@ -608,7 +625,12 @@ fun FoldersScreen(
                 else -> {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(150.dp),
-                        contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = LumioTheme.spacing.marginMobile,
+                            bottom = 168.dp,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         modifier = Modifier.fillMaxSize(),
