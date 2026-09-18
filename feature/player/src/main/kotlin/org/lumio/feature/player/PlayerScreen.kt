@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -104,6 +105,7 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.media.playback.api.PlaybackState
 import org.lumio.feature.player.component.AspectRatioSheet
+import org.lumio.feature.player.component.AudioQualityBadge
 import org.lumio.feature.player.component.AudioTrackSheet
 import org.lumio.feature.player.component.GestureOverlay
 import org.lumio.feature.player.component.LumioAudioPlayer
@@ -112,6 +114,7 @@ import org.lumio.feature.player.component.MediaInfoSheet
 import org.lumio.feature.player.component.PlaybackControls
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.player.component.SleepTimerBottomSheet
+import org.lumio.core.model.playback.AudioQualityResolver
 import org.lumio.feature.player.component.SpeedSheet
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -274,11 +277,12 @@ fun PlayerRoute(
                 },
                 onVolumeDrag = { delta ->
                     val current = uiState.volumePercent ?: uiState.systemVolume
-                    val next = (current + delta).coerceIn(0f, 2.0f)
+                    val maxVolume = (uiState.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
+                    val next = (current + delta).coerceIn(0f, maxVolume)
                     if ((next <= 0.01f && current > 0.01f) ||
                         (current <= 1.0f && next > 1.0f) ||
                         (current > 1.0f && next <= 1.0f) ||
-                        (next >= 1.99f && current < 1.99f)) {
+                        (next >= maxVolume - 0.01f && current < maxVolume - 0.01f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                     viewModel.onVolumeChanged(next)
@@ -380,6 +384,7 @@ fun PlayerRoute(
             ActiveSheet.SLEEP_TIMER -> {
                 SleepTimerBottomSheet(
                     remainingMinutes = uiState.sleepTimerRemainingMinutes,
+                    defaultMinutes = uiState.defaultSleepTimerMinutes,
                     onSetTimer = viewModel::setSleepTimer,
                     onDismiss = viewModel::dismissSheet,
                 )
@@ -650,6 +655,8 @@ fun PlayerScreen(
             AudioPlaybackSurface(
                 mediaItem = uiState.mediaItem,
                 isPlaying = uiState.isPlaying,
+                trackInfo = uiState.tracksState.selectedAudioTrack ?: uiState.tracksState.audioTracks.firstOrNull(),
+                onShowInfo = { onShowSheet(ActiveSheet.MEDIA_INFO) },
             )
         } else {
             Box(
@@ -1186,6 +1193,41 @@ fun PlayerScreen(
             }
         }
 
+        // YouTube-style curved side ripple background
+        AnimatedVisibility(
+            visible = doubleTapFeedback != null && !isInPip,
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(250)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            doubleTapFeedback?.let { (isForward, _) ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.42f)
+                            .align(if (isForward) Alignment.CenterEnd else Alignment.CenterStart)
+                            .clip(
+                                if (isForward) {
+                                    RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
+                                } else {
+                                    RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
+                                }
+                            )
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = if (isForward) {
+                                        listOf(Color.Transparent, VideoOverlayAccent.copy(alpha = 0.22f))
+                                    } else {
+                                        listOf(VideoOverlayAccent.copy(alpha = 0.22f), Color.Transparent)
+                                    }
+                                )
+                            )
+                    )
+                }
+            }
+        }
+
         // Double-Tap Seek Indicator HUD
         AnimatedVisibility(
             visible = doubleTapFeedback != null && !isInPip,
@@ -1197,13 +1239,17 @@ fun PlayerScreen(
         ) {
             doubleTapFeedback?.let { (isForward, seconds) ->
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color.Black.copy(alpha = 0.85f),
+                    shape = if (isForward) {
+                        RoundedCornerShape(topStart = 48.dp, bottomStart = 48.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+                    } else {
+                        RoundedCornerShape(topEnd = 48.dp, bottomEnd = 48.dp, topStart = 24.dp, bottomStart = 24.dp)
+                    },
+                    color = Color.Black.copy(alpha = 0.88f),
                     border = BorderStroke(1.5.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
                     shadowElevation = 10.dp,
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        modifier = Modifier.padding(horizontal = 26.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -1356,6 +1402,8 @@ fun PlayerScreen(
 private fun AudioPlaybackSurface(
     mediaItem: MediaItem,
     isPlaying: Boolean,
+    trackInfo: org.lumio.core.model.playback.TrackInfo? = null,
+    onShowInfo: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = LumioTheme.colors.background.luminance() < 0.5f
@@ -1419,21 +1467,14 @@ private fun AudioPlaybackSurface(
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = LumioTheme.colors.primaryContainer.copy(alpha = 0.8f),
-                modifier = Modifier.padding(bottom = 8.dp),
-            ) {
-                Text(
-                    text = "AUDIO TRACK",
-                    style = LumioTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
-                    ),
-                    color = LumioTheme.colors.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+            val qualityInfo = remember(mediaItem, trackInfo) {
+                AudioQualityResolver.resolve(mediaItem, trackInfo)
             }
+            AudioQualityBadge(
+                qualityInfo = qualityInfo,
+                onClick = onShowInfo,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
 
             Text(
                 text = mediaItem.title,

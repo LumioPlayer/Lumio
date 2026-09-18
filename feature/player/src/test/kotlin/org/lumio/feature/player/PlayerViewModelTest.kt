@@ -64,9 +64,11 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun rescanMedia() {}
     override suspend fun clearWatchHistory() { positions.value = emptyMap() }
     override fun getPlaylists(): Flow<List<Playlist>> = flowOf(emptyList())
+    override fun getPlaylist(id: String): Flow<Playlist?> = flowOf(null)
     override suspend fun createPlaylist(title: String, description: String?): String = "p1"
     override suspend fun deletePlaylist(id: String) {}
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
+    override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) {}
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = flowOf(emptyList())
     override suspend fun deleteMediaItem(id: String) {
         items.value = items.value.filter { it.id != id }

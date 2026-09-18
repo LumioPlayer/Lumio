@@ -621,6 +621,16 @@ fun LumioAudioPlayer(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
+
+                        val activeAudioTrack = uiState.tracksState.selectedAudioTrack ?: uiState.tracksState.audioTracks.firstOrNull()
+                        val qualityInfo = remember(item, activeAudioTrack) {
+                            org.lumio.core.model.playback.AudioQualityResolver.resolve(item, activeAudioTrack)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        AudioQualityBadge(
+                            qualityInfo = qualityInfo,
+                            onClick = { onShowSheet(ActiveSheet.MEDIA_INFO) },
+                        )
                     }
                 }
 

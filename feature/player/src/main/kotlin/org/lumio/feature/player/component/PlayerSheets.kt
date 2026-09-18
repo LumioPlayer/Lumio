@@ -1288,10 +1288,11 @@ fun AspectRatioSheet(
 @Composable
 fun SleepTimerBottomSheet(
     remainingMinutes: Int?,
+    defaultMinutes: Int = 30,
     onSetTimer: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var customMinutes by remember { mutableFloatStateOf(20f) }
+    var customMinutes by remember { mutableFloatStateOf(defaultMinutes.toFloat().coerceIn(1f, 120f)) }
     var showCustomPicker by remember { mutableStateOf(false) }
 
     LumioBottomSheet(onDismissRequest = onDismiss) {
@@ -1328,8 +1329,10 @@ fun SleepTimerBottomSheet(
             val presets = listOf(15, 30, 45, 60)
             presets.forEach { minutes ->
                 val isSelected = remainingMinutes == minutes
+                val isDefault = minutes == defaultMinutes
                 LumioSheetTile(
                     title = "$minutes minutes",
+                    subtitle = if (isDefault) "Default preference" else null,
                     isSelected = isSelected,
                     leadingIcon = Icons.Default.Timer,
                     onClick = {
@@ -1414,6 +1417,9 @@ fun MediaInfoSheet(
     val isAudio = item.isAudio
     val vTrack = uiState.tracksState.videoTracks.firstOrNull()
     val aTrack = uiState.tracksState.audioTracks.firstOrNull()
+    val qualityInfo = remember(item, aTrack) {
+        org.lumio.core.model.playback.AudioQualityResolver.resolve(item, aTrack)
+    }
 
     val container = item.container ?: item.mimeType ?: if (isAudio) "Audio Stream" else "Media Container"
     val videoCodec = if (isAudio) "None (Audio File)" else (item.videoCodec ?: vTrack?.codec?.substringAfterLast('/') ?: "Auto")
@@ -1433,28 +1439,35 @@ fun MediaInfoSheet(
         null -> if (isAudio) "Stereo" else "Auto"
         else -> "${aTrack.channels} Channels"
     }
-    val sampleRate = aTrack?.sampleRate?.let { "${it / 1000} kHz" } ?: "48 kHz"
+    val sampleRate = qualityInfo.sampleRateFormatted ?: aTrack?.sampleRate?.let { "${it / 1000} kHz" } ?: "48 kHz"
     val itemBitrate = item.bitrate
-    val audioBitrate = aTrack?.bitrate?.let { "${it / 1000} kbps" } ?: if (isAudio && itemBitrate != null) "${itemBitrate / 1000} kbps" else "Dynamic"
+    val audioBitrate = qualityInfo.bitrateFormatted ?: aTrack?.bitrate?.let { "${it / 1000} kbps" } ?: if (isAudio && itemBitrate != null) "${itemBitrate / 1000} kbps" else "Dynamic"
 
     val subtitles = uiState.tracksState.subtitleTracks
 
     val mediaInfoText = buildString {
-        appendLine("VIDEO")
-        appendLine("  Container      $container")
-        appendLine("  Codec          $videoCodec")
-        appendLine("  Profile        $videoProfile")
-        appendLine("  Resolution     $resolution")
-        appendLine("  Frame rate     $frameRate")
-        appendLine("  Bitrate        $videoBitrate")
-        appendLine("  Color Space    $colorSpace")
-        appendLine("  HDR Format     $hdrFormat")
-        appendLine()
-        appendLine("AUDIO")
-        appendLine("  Codec          $audioCodec")
-        appendLine("  Channels       $audioChannels")
+        if (!isAudio) {
+            appendLine("VIDEO")
+            appendLine("  Container      $container")
+            appendLine("  Codec          $videoCodec")
+            appendLine("  Profile        $videoProfile")
+            appendLine("  Resolution     $resolution")
+            appendLine("  Frame rate     $frameRate")
+            appendLine("  Bitrate        $videoBitrate")
+            appendLine("  Color Space    $colorSpace")
+            appendLine("  HDR Format     $hdrFormat")
+            appendLine()
+        }
+        appendLine("AUDIO & DECODING")
+        appendLine("  Quality Tier   ${qualityInfo.badgeText}")
+        appendLine("  Format         ${qualityInfo.formatFormatted}")
+        if (qualityInfo.bitDepthFormatted != null) {
+            appendLine("  Bit Depth      ${qualityInfo.bitDepthFormatted}")
+        }
         appendLine("  Sample rate    $sampleRate")
+        appendLine("  Channels       ${qualityInfo.channelLayoutFormatted ?: audioChannels}")
         appendLine("  Bitrate        $audioBitrate")
+        appendLine("  Decoder Engine ${if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform"}")
         appendLine()
         appendLine("SUBTITLES")
         if (subtitles.isEmpty()) {
@@ -1486,25 +1499,49 @@ fun MediaInfoSheet(
                     .padding(horizontal = LumioTheme.spacing.marginMobile),
             ) {
                 item {
-                    // Video Section
-                    SectionHeader(title = "VIDEO")
-                    MonoInfoRow(label = "Container", value = container)
-                    MonoInfoRow(label = "Codec", value = videoCodec)
-                    MonoInfoRow(label = "Profile", value = videoProfile)
-                    MonoInfoRow(label = "Resolution", value = resolution)
-                    MonoInfoRow(label = "Frame rate", value = frameRate)
-                    MonoInfoRow(label = "Bitrate", value = videoBitrate)
-                    MonoInfoRow(label = "Color Space", value = colorSpace)
-                    MonoInfoRow(label = "HDR Format", value = hdrFormat)
+                    if (isAudio) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AudioQualityBadge(
+                                qualityInfo = qualityInfo,
+                                onClick = null,
+                            )
+                        }
+                    }
 
-                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                    if (!isAudio) {
+                        // Video Section
+                        SectionHeader(title = "VIDEO")
+                        MonoInfoRow(label = "Container", value = container)
+                        MonoInfoRow(label = "Codec", value = videoCodec)
+                        MonoInfoRow(label = "Profile", value = videoProfile)
+                        MonoInfoRow(label = "Resolution", value = resolution)
+                        MonoInfoRow(label = "Frame rate", value = frameRate)
+                        MonoInfoRow(label = "Bitrate", value = videoBitrate)
+                        MonoInfoRow(label = "Color Space", value = colorSpace)
+                        MonoInfoRow(label = "HDR Format", value = hdrFormat)
+
+                        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                    }
 
                     // Audio Section
-                    SectionHeader(title = "AUDIO")
-                    MonoInfoRow(label = "Codec", value = audioCodec)
-                    MonoInfoRow(label = "Channels", value = audioChannels)
+                    SectionHeader(title = "AUDIO & DECODING")
+                    MonoInfoRow(label = "Quality Tier", value = qualityInfo.badgeText)
+                    MonoInfoRow(label = "Format", value = qualityInfo.formatFormatted)
+                    if (qualityInfo.bitDepthFormatted != null) {
+                        MonoInfoRow(label = "Bit Depth", value = qualityInfo.bitDepthFormatted!!)
+                    }
                     MonoInfoRow(label = "Sample rate", value = sampleRate)
+                    MonoInfoRow(label = "Channels", value = qualityInfo.channelLayoutFormatted ?: audioChannels)
                     MonoInfoRow(label = "Bitrate", value = audioBitrate)
+                    MonoInfoRow(
+                        label = "Decoder Engine",
+                        value = if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform",
+                    )
 
                     Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 

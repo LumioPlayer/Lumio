@@ -180,6 +180,7 @@ class PlayerViewModel @Inject constructor(
                     verticalPlacement = org.lumio.feature.player.model.SubtitleVerticalPlacement.fromLabel(subPrefs.verticalPlacement),
                     verticalOffsetPercent = subPrefs.verticalOffsetPercent,
                 )
+                equalizerController?.setVolumeLeveling(prefs.audio.normalizationEnabled)
                 _uiState.update { current ->
                     current.copy(
                         subtitleStyle = styleConfig,
@@ -188,6 +189,9 @@ class PlayerViewModel @Inject constructor(
                         brightnessGestureEnabled = prefs.gestures.brightnessGestureEnabled,
                         seekGestureEnabled = prefs.gestures.seekGestureEnabled,
                         debugOverlayEnabled = prefs.advanced.debugOverlayEnabled,
+                        volumeBoostLimit = prefs.audio.volumeBoostLimit,
+                        defaultSleepTimerMinutes = prefs.playback.defaultSleepTimerMinutes,
+                        subtitleEncoding = prefs.subtitles.defaultEncoding,
                     )
                 }
             }
@@ -255,6 +259,8 @@ class PlayerViewModel @Inject constructor(
             playbackEngine.audioSessionId.collect { sessionId ->
                 try {
                     equalizerController?.attachAudioSession(sessionId)
+                    val prefs = userDataRepository.userPreferences.first()
+                    equalizerController?.setVolumeLeveling(prefs.audio.normalizationEnabled)
                 } catch (t: Throwable) {
                     android.util.Log.w("PlayerViewModel", "Failed to attach audio session $sessionId: ${t.message}")
                 }
@@ -377,7 +383,13 @@ class PlayerViewModel @Inject constructor(
                 } else {
                     Duration.ZERO
                 }
-                val shouldShowResume = qualifiesForResume && savedPos != null && savedPos.positionMs >= 10_000L &&
+                val minPercent = prefs.playback.resumeMinPercent / 100f
+                val maxPercent = prefs.playback.resumeMaxPercent / 100f
+                val minPosMs = ((effectiveDur * minPercent).toLong()).coerceIn(5_000L, 30_000L)
+                val maxPosMs = if (effectiveDur > 0L) (effectiveDur * maxPercent).toLong() else Long.MAX_VALUE
+                val shouldShowResume = qualifiesForResume && savedPos != null &&
+                    savedPos.positionMs >= minPosMs &&
+                    savedPos.positionMs <= maxPosMs &&
                     (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
                 if (shouldShowResume) {
                     _uiState.update { it.copy(resumePromptPositionMs = savedPos!!.positionMs) }
@@ -475,7 +487,14 @@ class PlayerViewModel @Inject constructor(
                 } else {
                     Duration.ZERO
                 }
-                val shouldShowResume = qualifiesForResume && savedPos != null && savedPos.positionMs >= 10_000L &&
+                val prefs = userDataRepository.userPreferences.first()
+                val minPercent = prefs.playback.resumeMinPercent / 100f
+                val maxPercent = prefs.playback.resumeMaxPercent / 100f
+                val minPosMs = ((effectiveDur * minPercent).toLong()).coerceIn(5_000L, 30_000L)
+                val maxPosMs = if (effectiveDur > 0L) (effectiveDur * maxPercent).toLong() else Long.MAX_VALUE
+                val shouldShowResume = qualifiesForResume && savedPos != null &&
+                    savedPos.positionMs >= minPosMs &&
+                    savedPos.positionMs <= maxPosMs &&
                     (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
                 if (shouldShowResume) {
                     _uiState.update { it.copy(resumePromptPositionMs = savedPos!!.positionMs) }
@@ -722,7 +741,9 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 val stream = context.contentResolver.openInputStream(uri) ?: return@launch
-                val cues = subtitleParser.parse(stream, ext)
+                val charset = runCatching { java.nio.charset.Charset.forName(_uiState.value.subtitleEncoding) }
+                    .getOrDefault(Charsets.UTF_8)
+                val cues = subtitleParser.parse(stream, ext, charset)
                 if (cues.isEmpty()) {
                     _uiState.update {
                         it.copy(subtitleNotificationMessage = "No subtitle cues found in file.")
@@ -791,11 +812,13 @@ class PlayerViewModel @Inject constructor(
                     fStem == videoStem || fStem.startsWith("$videoStem.") || fStem.startsWith("$videoStem-") || fStem.startsWith("${videoStem}_")
                 } ?: emptyArray()
 
+                val charset = runCatching { java.nio.charset.Charset.forName(_uiState.value.subtitleEncoding) }
+                    .getOrDefault(Charsets.UTF_8)
                 for (subFile in candidateFiles) {
                     try {
                         val ext = subFile.extension.lowercase()
                         val cues = subFile.inputStream().use { stream ->
-                            subtitleParser.parse(stream, ext)
+                            subtitleParser.parse(stream, ext, charset)
                         }
                         if (cues.isNotEmpty()) {
                             val trackId = "ext_auto_${subFile.absolutePath.hashCode()}"
@@ -1560,8 +1583,10 @@ class PlayerViewModel @Inject constructor(
             if (!shouldRememberPosition(item, durMs, width, height)) return
 
             val posMs = pos.inWholeMilliseconds
-            // If user completed >= 95% of the video or reached last 15 seconds (credits roll)
-            val isCompleted = durMs > 0L && (posMs >= durMs - 15_000L || (posMs.toFloat() / durMs.toFloat()) >= 0.95f)
+            val maxPercent = prefs.playback.resumeMaxPercent / 100f
+            val minPercent = prefs.playback.resumeMinPercent / 100f
+            // If user completed past resumeMaxPercent of the video or reached last 15 seconds (credits roll)
+            val isCompleted = durMs > 0L && (posMs >= durMs - 15_000L || (posMs.toFloat() / durMs.toFloat()) >= maxPercent)
             if (isCompleted) {
                 mediaRepository.clearPlaybackPosition(item.id)
                 if (item.path.isNotBlank() && item.path != item.id) {
@@ -1570,8 +1595,9 @@ class PlayerViewModel @Inject constructor(
                 return
             }
 
-            // Intelligently save progress only when watched for at least 10 seconds
-            if (posMs >= 10_000L) {
+            // Intelligently save progress only when watched past resumeMinPercent threshold (min 5s)
+            val minWatchedMs = ((durMs * minPercent).toLong()).coerceIn(5_000L, 30_000L)
+            if (posMs >= minWatchedMs) {
                 val playbackPos = PlaybackPosition(
                     mediaItemId = item.id,
                     positionMs = posMs,
