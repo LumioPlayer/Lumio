@@ -153,7 +153,12 @@ fun PlaylistsScreen(
                 )
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                    contentPadding = PaddingValues(
+                        start = LumioTheme.spacing.marginMobile,
+                        end = LumioTheme.spacing.marginMobile,
+                        top = LumioTheme.spacing.marginMobile,
+                        bottom = 168.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
                 ) {
                     items(playlists, key = { it.id }) { playlist ->
