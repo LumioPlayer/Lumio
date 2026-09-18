@@ -174,7 +174,13 @@ class DefaultMediaRepository @Inject constructor(
         try {
             purgeOldTrash(7)
         } catch (_: Exception) {}
-        val result = mediaStoreScanner.performFullScan()
+        val existingItems = mediaDao.getAllMediaItems().first()
+        val existingLookup = mutableMapOf<String, String>()
+        existingItems.forEach { entity ->
+            if (entity.uri.isNotBlank()) existingLookup[entity.uri] = entity.id
+            if (entity.path.isNotBlank()) existingLookup[entity.path] = entity.id
+        }
+        val result = mediaStoreScanner.performFullScan(existingLookup)
         mediaDao.upsertMediaItems(result.items)
         mediaDao.upsertMediaFiles(result.files)
         folderDao.upsertFolders(result.folders)
@@ -208,6 +214,9 @@ class DefaultMediaRepository @Inject constructor(
     override fun getPlaylists(): Flow<List<Playlist>> =
         playlistDao.getAllPlaylists().map { list -> list.map { it.asExternalModel() } }
 
+    override fun getPlaylist(id: String): Flow<Playlist?> =
+        playlistDao.getPlaylist(id).map { it?.asExternalModel() }
+
     override suspend fun createPlaylist(title: String, description: String?): String = withContext(ioDispatcher) {
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -234,6 +243,10 @@ class DefaultMediaRepository @Inject constructor(
             addedAt = System.currentTimeMillis(),
         )
         playlistDao.insertEntries(listOf(entry))
+    }
+
+    override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+        playlistDao.removeEntry(playlistId, mediaItemId)
     }
 
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =

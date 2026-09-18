@@ -27,9 +27,11 @@ interface MediaRepository {
     suspend fun clearWatchHistory()
 
     fun getPlaylists(): Flow<List<Playlist>>
+    fun getPlaylist(id: String): Flow<Playlist?>
     suspend fun createPlaylist(title: String, description: String? = null): String
     suspend fun deletePlaylist(id: String)
     suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
+    suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String)
     fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
 
     // Trash (7-day safety net)
