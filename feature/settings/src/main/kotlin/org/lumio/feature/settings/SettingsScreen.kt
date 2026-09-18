@@ -186,6 +186,9 @@ fun SettingsScreen(
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val fragmentActivity = context as? androidx.fragment.app.FragmentActivity
+
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(title = "Settings")
 
@@ -360,8 +363,22 @@ fun SettingsScreen(
                 SettingsClickableItem(
                     title = "Private Vault",
                     subtitle = if (vaultItems.isEmpty()) "Empty • Hidden media storage"
-                    else "${vaultItems.size} hidden item(s)",
-                    onClick = { showVaultDialog = true },
+                    else "${vaultItems.size} hidden item(s) • Protected",
+                    onClick = {
+                        if (fragmentActivity != null) {
+                            org.lumio.core.platform.security.BiometricAuthHelper.authenticate(
+                                activity = fragmentActivity,
+                                title = "Unlock Private Vault",
+                                subtitle = "Verify your biometric credentials or device PIN",
+                                onSuccess = { showVaultDialog = true },
+                                onError = { errorMsg ->
+                                    android.widget.Toast.makeText(context, errorMsg, android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        } else {
+                            showVaultDialog = true
+                        }
+                    },
                 )
                 SettingsSwitchItem(
                     title = "Record Watch History",
@@ -427,7 +444,7 @@ fun SettingsScreen(
                     subtitle = "Version 1.0.0 (Production Build)",
                     onClick = { showAboutDialog = true },
                 )
-                Spacer(modifier = Modifier.height(LumioTheme.spacing.space32))
+                Spacer(modifier = Modifier.height(168.dp))
             }
         }
     }

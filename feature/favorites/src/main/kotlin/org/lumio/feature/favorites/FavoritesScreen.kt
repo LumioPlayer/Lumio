@@ -75,7 +75,7 @@ fun FavoritesScreen(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,
                     top = LumioTheme.spacing.marginMobile,
-                    bottom = 120.dp,
+                    bottom = 168.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
