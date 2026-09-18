@@ -1,0 +1,688 @@
+package org.lumio.feature.library
+
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.lumio.core.common.util.TimeFormatter
+import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.card.FolderCard
+import org.lumio.core.designsystem.component.card.FolderDetailedListItem
+import org.lumio.core.designsystem.component.card.FolderListItem
+import org.lumio.core.designsystem.component.card.MediaCard
+import org.lumio.core.designsystem.component.card.MediaDetailedListItem
+import org.lumio.core.designsystem.component.card.MediaListItem
+import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
+import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
+import org.lumio.core.designsystem.component.state.EmptyState
+import org.lumio.core.designsystem.component.state.FoldersSkeleton
+import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
+import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.Folder
+import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
+import org.lumio.core.model.playlist.Playlist
+import org.lumio.core.platform.storage.DeletionResult
+import org.lumio.core.platform.storage.FileDeletionHelper
+import org.lumio.data.repository.MediaRepository
+import org.lumio.data.repository.UserDataRepository
+import java.io.File
+import javax.inject.Inject
+
+@HiltViewModel
+class VideosViewModel @Inject constructor(
+    private val mediaRepository: MediaRepository,
+    private val userDataRepository: UserDataRepository,
+) : ViewModel() {
+
+    private val _isLoading = MutableStateFlow(true)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow("All")
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    val categories = listOf("All", "Movies", "Shows", "Shorts", "Folders")
+
+    val allVideos: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
+        .map { list -> list.filter { it.isVideo } }
+        .onEach { _isLoading.value = false }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val positions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
+
+    val videoFolders: StateFlow<List<Folder>> = combine(
+        allVideos,
+        mediaRepository.getFolders(),
+    ) { videos, folders ->
+        val videoFolderPaths = videos.mapNotNull {
+            val path = it.path.ifBlank { it.uri }
+            File(path).parent
+        }.toSet()
+        folders.filter { folder ->
+            folder.path in videoFolderPaths || videos.any { it.path.startsWith(folder.path) }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val resumeVideo: StateFlow<Pair<MediaItem, PlaybackPosition>?> = combine(
+        allVideos,
+        positions,
+    ) { videos, posMap ->
+        val videoMap = videos.associateBy { it.id }
+        posMap.values
+            .filter { pos ->
+                val total = pos.durationMs
+                total > 0 && (pos.positionMs.toFloat() / total.toFloat()) in 0.03f..0.92f
+            }
+            .maxByOrNull { it.updatedAt }
+            ?.let { pos ->
+                val item = videoMap[pos.mediaItemId]
+                if (item != null) item to pos else null
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
+    val viewMode: StateFlow<String> = userDataRepository.userPreferences
+        .map { it.library.viewMode }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = "GRID",
+        )
+
+    val filteredVideos: StateFlow<List<MediaItem>> = combine(
+        allVideos,
+        _selectedCategory,
+    ) { videos, category ->
+        when (category) {
+            "Movies" -> videos.filter { it.durationMs >= 40 * 60 * 1000L }
+            "Shorts" -> videos.filter {
+                val isShortDuration = it.durationMs in 1L..(120 * 1000L)
+                val isVertical = (it.height ?: 0) > (it.width ?: 0) && (it.height ?: 0) > 0
+                isShortDuration || isVertical
+            }
+            "Shows" -> videos.filter {
+                val title = it.title.lowercase()
+                val path = it.path.lowercase()
+                title.contains(Regex("""s\d{1,2}e\d{1,2}""")) ||
+                    title.contains(Regex("""\d{1,2}x\d{1,2}""")) ||
+                    path.contains("/shows/") ||
+                    path.contains("/tv/") ||
+                    path.contains("/series/")
+            }
+            else -> videos
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    fun selectCategory(category: String) {
+        _selectedCategory.value = category
+    }
+
+    fun setViewMode(mode: String) {
+        viewModelScope.launch {
+            userDataRepository.setViewMode(mode)
+        }
+    }
+
+    fun deleteMediaItem(
+        item: MediaItem,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            when (val res = FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+                is DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    val playlists: StateFlow<List<Playlist>> = mediaRepository.getPlaylists()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {
+        viewModelScope.launch {
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemId: String) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+}
+
+@Composable
+fun VideosRoute(
+    onMediaClick: (MediaItem) -> Unit,
+    onFolderClick: (Folder) -> Unit,
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onMediaDetailsClick: (MediaItem) -> Unit = {},
+    modifier: Modifier = Modifier,
+    viewModel: VideosViewModel = hiltViewModel(),
+) {
+    val videos by viewModel.filteredVideos.collectAsStateWithLifecycle()
+    val videoFolders by viewModel.videoFolders.collectAsStateWithLifecycle()
+    val positions by viewModel.positions.collectAsStateWithLifecycle()
+    val resumeVideo by viewModel.resumeVideo.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    var pendingDeleteItem by remember { mutableStateOf<MediaItem?>(null) }
+
+    val consentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            pendingDeleteItem?.let { viewModel.onConsentDeleteSuccess(it.id) }
+        }
+        pendingDeleteItem = null
+    }
+
+    VideosScreen(
+        videos = videos,
+        folders = videoFolders,
+        positions = positions,
+        resumeVideo = resumeVideo,
+        playlists = playlists,
+        categories = viewModel.categories,
+        selectedCategory = selectedCategory,
+        viewMode = viewMode,
+        isLoading = isLoading,
+        onCategorySelect = viewModel::selectCategory,
+        onViewModeChange = viewModel::setViewMode,
+        onMediaClick = onMediaClick,
+        onFolderClick = onFolderClick,
+        onSearchClick = onSearchClick,
+        onSettingsClick = onSettingsClick,
+        onMediaDetailsClick = onMediaDetailsClick,
+        onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onDeleteMediaItem = { item ->
+            pendingDeleteItem = item
+            viewModel.deleteMediaItem(
+                item = item,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = { pendingDeleteItem = null },
+            )
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun VideosScreen(
+    videos: List<MediaItem>,
+    folders: List<Folder>,
+    positions: Map<String, PlaybackPosition>,
+    resumeVideo: Pair<MediaItem, PlaybackPosition>?,
+    playlists: List<Playlist> = emptyList(),
+    categories: List<String>,
+    selectedCategory: String,
+    viewMode: String,
+    isLoading: Boolean,
+    onCategorySelect: (String) -> Unit,
+    onViewModeChange: (String) -> Unit,
+    onMediaClick: (MediaItem) -> Unit,
+    onFolderClick: (Folder) -> Unit,
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onMediaDetailsClick: (MediaItem) -> Unit,
+    onDeleteMediaItem: (MediaItem) -> Unit,
+    onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier,
+) {
+    var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+
+    if (playlistTargetItem != null) {
+        val target = playlistTargetItem!!
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddToPlaylist(playlist, target)
+                playlistTargetItem = null
+            },
+            onCreatePlaylist = { name ->
+                onCreatePlaylistAndAdd(name, target)
+                playlistTargetItem = null
+            },
+            onDismiss = { playlistTargetItem = null },
+        )
+    }
+
+    if (activeBottomSheetItem != null) {
+        val item = activeBottomSheetItem!!
+        MediaActionBottomSheet(
+            mediaItem = item,
+            onDismiss = { activeBottomSheetItem = null },
+            onPlay = {
+                activeBottomSheetItem = null
+                onMediaClick(item)
+            },
+            onAddToPlaylist = {
+                val target = activeBottomSheetItem
+                activeBottomSheetItem = null
+                playlistTargetItem = target
+            },
+            onDelete = {
+                val target = activeBottomSheetItem
+                activeBottomSheetItem = null
+                if (target != null) onDeleteMediaItem(target)
+            },
+            onDetails = {
+                val target = activeBottomSheetItem
+                activeBottomSheetItem = null
+                if (target != null) onMediaDetailsClick(target)
+            },
+        )
+    }
+
+
+    Column(modifier = modifier.fillMaxSize()) {
+        LumioTopBar(
+            title = "Videos",
+            actions = {
+                IconButton(onClick = onSearchClick) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search Videos",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        val nextMode = when (viewMode) {
+                            "GRID" -> "LIST"
+                            "LIST" -> "DETAILED"
+                            else -> "GRID"
+                        }
+                        onViewModeChange(nextMode)
+                    },
+                ) {
+                    val icon = when (viewMode) {
+                        "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                        "DETAILED" -> Icons.Default.ViewStream
+                        else -> Icons.Default.GridView
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = "View Mode",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+            },
+        )
+
+        // Category Filter Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
+        ) {
+            categories.forEach { category ->
+                val isSelected = category == selectedCategory
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onCategorySelect(category) },
+                    label = {
+                        Text(
+                            text = category,
+                            style = LumioTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = LumioTheme.colors.primaryContainer,
+                        selectedLabelColor = LumioTheme.colors.primary,
+                        containerColor = LumioTheme.colors.surfaceContainerLow,
+                        labelColor = LumioTheme.colors.onSurfaceVariant,
+                    ),
+                    border = null,
+                    shape = RoundedCornerShape(8.dp),
+                )
+            }
+        }
+
+        // Resume Watching Card (Hero Banner) when viewing All category
+        if (selectedCategory == "All" && resumeVideo != null) {
+            val (media, pos) = resumeVideo
+            ResumeWatchingBanner(
+                mediaItem = media,
+                position = pos,
+                onClick = { onMediaClick(media) },
+                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
+            )
+        }
+
+        val isFoldersTab = selectedCategory == "Folders"
+
+        if (isLoading && videos.isEmpty() && folders.isEmpty()) {
+            if (isFoldersTab) {
+                FoldersSkeleton(viewMode = viewMode)
+            } else {
+                MediaListItemSkeleton()
+            }
+        } else if (isFoldersTab) {
+            if (folders.isEmpty()) {
+                EmptyState(
+                    title = "No Video Folders",
+                    description = "No folders containing video files found on this device.",
+                )
+            } else {
+                when (viewMode) {
+                    "LIST" -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 168.dp),
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                FolderListItem(
+                                    folder = folder,
+                                    onClick = onFolderClick,
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    "DETAILED" -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 168.dp),
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                FolderDetailedListItem(
+                                    folder = folder,
+                                    onClick = onFolderClick,
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(150.dp),
+                            contentPadding = PaddingValues(
+                                start = LumioTheme.spacing.marginMobile,
+                                end = LumioTheme.spacing.marginMobile,
+                                top = 8.dp,
+                                bottom = 168.dp,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                FolderCard(
+                                    folder = folder,
+                                    onClick = onFolderClick,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (videos.isEmpty()) {
+                EmptyState(
+                    title = "No $selectedCategory Videos",
+                    description = "No videos matching '$selectedCategory' found on this device.",
+                )
+            } else {
+                when (viewMode) {
+                    "LIST" -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 168.dp),
+                        ) {
+                            items(videos, key = { it.id }) { item ->
+                                MediaListItem(
+                                    mediaItem = item,
+                                    onClick = onMediaClick,
+                                    onMoreClick = { activeBottomSheetItem = item },
+                                    position = positions[item.id],
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    "DETAILED" -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 168.dp),
+                        ) {
+                            items(videos, key = { it.id }) { item ->
+                                MediaDetailedListItem(
+                                    mediaItem = item,
+                                    onClick = onMediaClick,
+                                    onMoreClick = { activeBottomSheetItem = item },
+                                    position = positions[item.id],
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(160.dp),
+                            contentPadding = PaddingValues(
+                                start = LumioTheme.spacing.marginMobile,
+                                end = LumioTheme.spacing.marginMobile,
+                                top = 8.dp,
+                                bottom = 168.dp,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(videos, key = { it.id }) { item ->
+                                MediaCard(
+                                    mediaItem = item,
+                                    onClick = onMediaClick,
+                                    format = CardFormat.LANDSCAPE,
+                                    position = positions[item.id],
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeWatchingBanner(
+    mediaItem: MediaItem,
+    position: PlaybackPosition,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
+        shape = RoundedCornerShape(12.dp),
+        color = LumioTheme.colors.surfaceContainer,
+        tonalElevation = 2.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 80.dp, height = 48.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            ) {
+                AsyncImage(
+                    model = mediaItem.uri,
+                    contentDescription = mediaItem.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = LumioTheme.colors.scrim.copy(alpha = 0.6f),
+                    modifier = Modifier.align(Alignment.Center).size(24.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Resume Watching",
+                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.primary,
+                )
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val remainingMs = (position.durationMs - position.positionMs).coerceAtLeast(0L)
+                Text(
+                    text = "${TimeFormatter.formatDuration(remainingMs)} left",
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
