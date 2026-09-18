@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -74,26 +75,35 @@ import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.repository.MediaRepository
 import javax.inject.Inject
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlaylistDetailViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val playlistId: String = savedStateHandle.get<String>("playlistId") ?: ""
+    private val initialPlaylistId: String = savedStateHandle.get<String>("playlistId") ?: ""
+    private val _playlistId = MutableStateFlow(initialPlaylistId)
 
-    private val _playlist = MutableStateFlow<Playlist?>(null)
-    val playlist: StateFlow<Playlist?> = _playlist.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            mediaRepository.getPlaylists().collect { list ->
-                _playlist.value = list.firstOrNull { it.id == playlistId }
-            }
+    fun setPlaylistId(id: String) {
+        if (id.isNotBlank() && _playlistId.value != id) {
+            _playlistId.value = id
         }
     }
 
-    val items: StateFlow<List<MediaItem>> = mediaRepository.getPlaylistItems(playlistId).stateIn(
+    val playlist: StateFlow<Playlist?> = _playlistId.flatMapLatest { id ->
+        if (id.isBlank()) kotlinx.coroutines.flow.flowOf(null)
+        else mediaRepository.getPlaylist(id)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
+    val items: StateFlow<List<MediaItem>> = _playlistId.flatMapLatest { id ->
+        if (id.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
+        else mediaRepository.getPlaylistItems(id)
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -101,13 +111,13 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun removeItem(mediaItemId: String) {
         viewModelScope.launch {
-            mediaRepository.removeMediaFromPlaylist(playlistId, mediaItemId)
+            mediaRepository.removeMediaFromPlaylist(_playlistId.value, mediaItemId)
         }
     }
 
     fun deletePlaylist(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            mediaRepository.deletePlaylist(playlistId)
+            mediaRepository.deletePlaylist(_playlistId.value)
             onDeleted()
         }
     }
@@ -121,6 +131,12 @@ fun PlaylistDetailRoute(
     modifier: Modifier = Modifier,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
 ) {
+    androidx.compose.runtime.LaunchedEffect(playlistId) {
+        if (playlistId.isNotBlank()) {
+            viewModel.setPlaylistId(playlistId)
+        }
+    }
+
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
 
