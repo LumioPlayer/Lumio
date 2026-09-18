@@ -22,12 +22,13 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.designsystem.theme.ThemeMode
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
+import androidx.fragment.app.FragmentActivity
 import org.lumio.data.repository.UserDataRepository
 import org.lumio.player.navigation.LumioApp
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var userDataRepository: UserDataRepository

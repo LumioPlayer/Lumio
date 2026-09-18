@@ -141,9 +141,12 @@ fun LumioApp(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
     val currentDestination = when {
+        currentRoute?.contains("Folders") == true || currentRoute?.contains("Folder") == true -> LumioNavDestination.FOLDERS
+        currentRoute?.contains("Library") == true -> {
+            val cat = runCatching { navBackStackEntry?.toRoute<Route.Library>()?.category }.getOrNull()
+            if (cat == "Audio") LumioNavDestination.MUSIC else LumioNavDestination.VIDEOS
+        }
         currentRoute?.contains("Search") == true -> LumioNavDestination.SEARCH
-        currentRoute?.contains("Folders") == true -> LumioNavDestination.FOLDERS
-        currentRoute?.contains("Library") == true || currentRoute?.contains("Folder") == true -> LumioNavDestination.LIBRARY
         currentRoute?.contains("Favorites") == true -> LumioNavDestination.FAVORITES
         currentRoute?.contains("Settings") == true -> LumioNavDestination.SETTINGS
         else -> LumioNavDestination.HOME
@@ -204,6 +207,7 @@ fun LumioApp(
                     initialCategory = route.category ?: "All",
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
                 )
             }
 
@@ -251,6 +255,7 @@ fun LumioApp(
                 FoldersRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
                     onBackClick = { navController.popBackStack() },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
                 )
             }
 
@@ -286,9 +291,18 @@ fun LumioApp(
             }
 
             composable<Route.Playlist> {
-                PlaylistsRoute(
-                    onPlaylistClick = { _ -> },
-                )
+                val route = it.toRoute<Route.Playlist>()
+                if (route.playlistId.isNotBlank()) {
+                    org.lumio.feature.playlists.PlaylistDetailRoute(
+                        playlistId = route.playlistId,
+                        onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                        onBackClick = { navController.popBackStack() },
+                    )
+                } else {
+                    PlaylistsRoute(
+                        onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
+                    )
+                }
             }
 
             composable<Route.Favorites>(
@@ -395,6 +409,16 @@ fun LumioApp(
                     onNavigateToDestination = { destination ->
                         when (destination) {
                             LumioNavDestination.HOME -> navController.navigate(Route.Home) {
+                                popUpTo(Route.Home) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                            LumioNavDestination.VIDEOS -> navController.navigate(Route.Library("Videos")) {
+                                popUpTo(Route.Home) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                            LumioNavDestination.MUSIC -> navController.navigate(Route.Library("Audio")) {
                                 popUpTo(Route.Home) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
