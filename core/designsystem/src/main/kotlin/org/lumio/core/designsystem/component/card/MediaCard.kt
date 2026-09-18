@@ -93,7 +93,6 @@ fun MediaCard(
 
     Column(
         modifier = baseModifier
-            .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
                 onClick = { onClick(mediaItem) },
                 onLongClick = onLongClick?.let { { it(mediaItem) } },
@@ -245,6 +244,7 @@ fun MediaCard(
             color = LumioTheme.colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
         )
 
         // Metadata Subtitle
@@ -279,10 +279,11 @@ fun MediaCard(
         if (subtitleText.isNotBlank()) {
             Text(
                 text = subtitleText,
-                style = LumioTheme.typography.labelSmall,
+                style = LumioTheme.typography.bodySmall,
                 color = LumioTheme.colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
     }

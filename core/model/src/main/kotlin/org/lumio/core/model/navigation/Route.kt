@@ -26,6 +26,9 @@ sealed interface Route {
     data class Playlist(val playlistId: String) : Route
 
     @Serializable
+    data object Playlists : Route
+
+    @Serializable
     data object Favorites : Route
 
     @Serializable

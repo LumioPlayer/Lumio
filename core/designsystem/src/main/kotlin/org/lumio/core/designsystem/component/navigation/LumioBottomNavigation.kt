@@ -126,8 +126,7 @@ fun LumioBottomNavigation(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .height(56.dp)
                             .clickable(
                                 role = Role.Tab,
                                 onClick = { onNavigateToDestination(destination) },

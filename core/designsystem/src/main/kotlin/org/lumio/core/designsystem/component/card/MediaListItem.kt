@@ -372,11 +372,20 @@ fun FolderListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
-            val subtext = if (folder.itemCount > 0) "${folder.itemCount} items" else "Folder"
+            val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
+            val subtext = buildString {
+                if (folder.itemCount > 0) append("${folder.itemCount} ${if (folder.itemCount == 1) "item" else "items"}")
+                if (relativePath.isNotBlank() && relativePath != folder.name) {
+                    if (isNotEmpty()) append(" • ")
+                    append(relativePath)
+                }
+            }.ifBlank { "Folder" }
             Text(
                 text = subtext,
                 style = LumioTheme.typography.labelSmall,
                 color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 

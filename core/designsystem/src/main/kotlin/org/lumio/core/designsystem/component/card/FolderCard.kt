@@ -80,5 +80,17 @@ fun FolderCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+
+        val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
+        if (relativePath.isNotBlank() && relativePath != folder.name) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = relativePath,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
