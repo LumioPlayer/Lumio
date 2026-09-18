@@ -16,6 +16,7 @@ fun LumioNavigationRail(
     currentDestination: LumioNavDestination,
     onNavigateToDestination: (LumioNavDestination) -> Unit,
     modifier: Modifier = Modifier,
+    destinations: List<LumioNavDestination> = DefaultBottomNavDestinations,
     header: @Composable (ColumnScope.() -> Unit)? = null,
 ) {
     NavigationRail(
@@ -25,7 +26,7 @@ fun LumioNavigationRail(
         header = header,
     ) {
         Spacer(modifier = Modifier.weight(1f))
-        LumioNavDestination.values().forEach { destination ->
+        destinations.forEach { destination ->
             val selected = destination == currentDestination
             NavigationRailItem(
                 selected = selected,

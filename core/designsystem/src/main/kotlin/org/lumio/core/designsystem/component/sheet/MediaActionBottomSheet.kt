@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
@@ -50,6 +51,7 @@ fun MediaActionBottomSheet(
     onPlay: () -> Unit,
     onDelete: () -> Unit,
     onDetails: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
     onMoveToTrash: (() -> Unit)? = null,
     onMoveToVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -143,6 +145,33 @@ fun MediaActionBottomSheet(
                     )
                     Text(
                         text = "File Details",
+                        style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                }
+            }
+
+            // Add to Playlist
+            if (onAddToPlaylist != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            onDismiss()
+                            onAddToPlaylist()
+                        }
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                    )
+                    Text(
+                        text = "Add to Playlist",
                         style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = LumioTheme.colors.onSurface,
                     )
