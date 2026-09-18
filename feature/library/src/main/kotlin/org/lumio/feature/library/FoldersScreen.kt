@@ -32,8 +32,10 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +63,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -110,6 +113,11 @@ enum class FolderSortOrder(val label: String) {
     TYPE("Type (Audio / Video)"),
 }
 
+enum class FolderDisplayMode(val label: String) {
+    MEDIA_FOLDERS("Media Folders"),
+    FILE_TREE("Directory Tree"),
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class FoldersViewModel @Inject constructor(
@@ -121,6 +129,7 @@ class FoldersViewModel @Inject constructor(
 
     private val currentPathFlow = MutableStateFlow(defaultRootPath)
     private val sortOrderFlow = MutableStateFlow(FolderSortOrder.NAME_ASC)
+    private val displayModeFlow = MutableStateFlow(FolderDisplayMode.MEDIA_FOLDERS)
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.viewMode }
@@ -136,154 +145,198 @@ class FoldersViewModel @Inject constructor(
         initialValue = FolderSortOrder.NAME_ASC,
     )
 
+    val displayMode: StateFlow<FolderDisplayMode> = displayModeFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = FolderDisplayMode.MEDIA_FOLDERS,
+    )
+
     companion object {
         private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, FolderContents>()
     }
 
-    val folderContents: StateFlow<FolderContents> = currentPathFlow.flatMapLatest { currentPath ->
-        val normalizedCurrent = normalizePath(currentPath)
-        val breadcrumbs = buildBreadcrumbs(normalizedCurrent, defaultRootPath)
-        val cached = memoryCache[normalizedCurrent]
-        flow {
-            if (cached != null) {
-                emit(cached.copy(breadcrumbs = breadcrumbs, isLoading = false))
+    val folderContents: StateFlow<FolderContents> = combine(
+        currentPathFlow,
+        displayModeFlow,
+    ) { path, mode -> path to mode }
+        .flatMapLatest { (currentPath, mode) ->
+            val normalizedCurrent = normalizePath(currentPath)
+            val isAtRoot = normalizedCurrent == defaultRootPath || normalizedCurrent == "/" || normalizedCurrent == "/storage/emulated/0"
+            val breadcrumbs = if (isAtRoot && mode == FolderDisplayMode.MEDIA_FOLDERS) {
+                listOf(Breadcrumb("All Folders", defaultRootPath))
             } else {
-                emit(
-                    FolderContents(
-                        currentPath = normalizedCurrent,
-                        breadcrumbs = breadcrumbs,
-                        subfolders = emptyList(),
-                        mediaFiles = emptyList(),
-                        isLoading = true,
-                    )
-                )
+                buildBreadcrumbs(normalizedCurrent, defaultRootPath)
             }
+            val cacheKey = "$normalizedCurrent:${mode.name}"
+            val cached = memoryCache[cacheKey]
+            flow {
+                if (cached != null) {
+                    emit(cached.copy(breadcrumbs = breadcrumbs, isLoading = false))
+                } else {
+                    emit(
+                        FolderContents(
+                            currentPath = normalizedCurrent,
+                            breadcrumbs = breadcrumbs,
+                            subfolders = emptyList(),
+                            mediaFiles = emptyList(),
+                            isLoading = true,
+                        )
+                    )
+                }
 
-            combine(
-                mediaRepository.getAllMedia(),
-                sortOrderFlow,
-            ) { allMedia, sort ->
-                withContext(Dispatchers.IO) {
-                    val currentDir = File(normalizedCurrent)
+                combine(
+                    mediaRepository.getAllMedia(),
+                    sortOrderFlow,
+                ) { allMedia, sort ->
+                    withContext(Dispatchers.IO) {
+                        val currentDir = File(normalizedCurrent)
 
-                    // 2. Discover subfolders & files from MediaStore + File system
-                    val subfolderMap = mutableMapOf<String, Folder>()
-                    val filesInCurrentDir = mutableListOf<MediaItem>()
+                        val subfolderMap = mutableMapOf<String, Folder>()
+                        val filesInCurrentDir = mutableListOf<MediaItem>()
 
-                    // A. Index from database
-                    for (item in allMedia) {
-                        val itemPath = item.path.ifBlank { item.uri }
-                        if (itemPath.startsWith(normalizedCurrent)) {
-                            val rel = itemPath.removePrefix(normalizedCurrent).removePrefix("/")
-                            val slashIdx = rel.indexOf('/')
-                            if (slashIdx != -1) {
-                                // Belongs to a child subdirectory
-                                val subfolderName = rel.substring(0, slashIdx)
-                                val subfolderPath = "$normalizedCurrent/$subfolderName"
-                                val existing = subfolderMap[subfolderPath]
-                                if (existing == null) {
-                                    subfolderMap[subfolderPath] = Folder(
-                                        id = subfolderPath,
-                                        name = subfolderName,
-                                        path = subfolderPath,
-                                        uri = subfolderPath,
-                                        itemCount = 1,
-                                        totalSizeBytes = item.sizeBytes,
-                                    )
-                                } else {
-                                    subfolderMap[subfolderPath] = existing.copy(
-                                        itemCount = existing.itemCount + 1,
-                                        totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
-                                    )
+                        if (isAtRoot && mode == FolderDisplayMode.MEDIA_FOLDERS) {
+                            // MX Player style: Show all directories that directly contain media files
+                            for (item in allMedia) {
+                                val itemPath = item.path.ifBlank { item.uri }
+                                val parentFile = File(itemPath).parentFile
+                                if (parentFile != null && parentFile.absolutePath.isNotBlank()) {
+                                    val subfolderPath = parentFile.absolutePath
+                                    val subfolderName = parentFile.name.ifBlank { "Media" }
+                                    val existing = subfolderMap[subfolderPath]
+                                    if (existing == null) {
+                                        subfolderMap[subfolderPath] = Folder(
+                                            id = subfolderPath,
+                                            name = subfolderName,
+                                            path = subfolderPath,
+                                            uri = subfolderPath,
+                                            itemCount = 1,
+                                            totalSizeBytes = item.sizeBytes,
+                                        )
+                                    } else {
+                                        subfolderMap[subfolderPath] = existing.copy(
+                                            itemCount = existing.itemCount + 1,
+                                            totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
+                                        )
+                                    }
                                 }
-                            } else if (rel.isNotEmpty()) {
-                                // Directly in current directory
-                                filesInCurrentDir.add(item)
                             }
-                        }
-                    }
-
-                    // B. Augment with physical filesystem if readable
-                    try {
-                        if (currentDir.exists() && currentDir.canRead()) {
-                            val fsFiles = currentDir.listFiles()
-                            if (fsFiles != null) {
-                                for (file in fsFiles) {
-                                    if (file.isDirectory && !file.name.startsWith(".")) {
-                                        val subPath = file.absolutePath
-                                        if (!subfolderMap.containsKey(subPath)) {
-                                            // Count direct children if possible
-                                            val childCount = file.listFiles()?.count { !it.name.startsWith(".") } ?: 0
-                                            subfolderMap[subPath] = Folder(
-                                                id = subPath,
-                                                name = file.name,
-                                                path = subPath,
-                                                uri = subPath,
-                                                itemCount = childCount,
+                        } else {
+                            // Directory tree explorer
+                            for (item in allMedia) {
+                                val itemPath = item.path.ifBlank { item.uri }
+                                if (itemPath.startsWith(normalizedCurrent)) {
+                                    val rel = itemPath.removePrefix(normalizedCurrent).removePrefix("/")
+                                    val slashIdx = rel.indexOf('/')
+                                    if (slashIdx != -1) {
+                                        val subfolderName = rel.substring(0, slashIdx)
+                                        val subfolderPath = "$normalizedCurrent/$subfolderName"
+                                        val existing = subfolderMap[subfolderPath]
+                                        if (existing == null) {
+                                            subfolderMap[subfolderPath] = Folder(
+                                                id = subfolderPath,
+                                                name = subfolderName,
+                                                path = subfolderPath,
+                                                uri = subfolderPath,
+                                                itemCount = 1,
+                                                totalSizeBytes = item.sizeBytes,
+                                            )
+                                        } else {
+                                            subfolderMap[subfolderPath] = existing.copy(
+                                                itemCount = existing.itemCount + 1,
+                                                totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                             )
                                         }
-                                    } else if (file.isFile && isSupportedMediaExtension(file.extension)) {
-                                        if (filesInCurrentDir.none { it.path == file.absolutePath }) {
-                                            filesInCurrentDir.add(
-                                                MediaItem(
-                                                    id = file.absolutePath,
-                                                    title = file.nameWithoutExtension,
-                                                    path = file.absolutePath,
-                                                    uri = "file://${file.absolutePath}",
-                                                    sizeBytes = file.length(),
-                                                    modifiedAt = file.lastModified(),
-                                                    mimeType = guessMimeType(file.extension),
-                                                ),
-                                            )
-                                        }
+                                    } else if (rel.isNotEmpty()) {
+                                        filesInCurrentDir.add(item)
                                     }
                                 }
                             }
                         }
-                    } catch (_: Exception) {
-                        // Ignore filesystem read restrictions and rely on database
-                    }
 
-                    // 3. Sort subfolders and files according to sortOrder
-                    val sortedFolders = when (sort) {
-                        FolderSortOrder.NAME_ASC -> subfolderMap.values.sortedBy { it.name.lowercase() }
-                        FolderSortOrder.NAME_DESC -> subfolderMap.values.sortedByDescending { it.name.lowercase() }
-                        FolderSortOrder.DATE_DESC -> subfolderMap.values.sortedByDescending { File(it.path).lastModified() }
-                        FolderSortOrder.SIZE_DESC -> subfolderMap.values.sortedByDescending { it.totalSizeBytes }
-                        FolderSortOrder.TYPE -> subfolderMap.values.sortedBy { it.name.lowercase() }
-                    }
+                        // Filesystem augmentation if accessible
+                        if (!isAtRoot || mode == FolderDisplayMode.FILE_TREE) {
+                            try {
+                                if (currentDir.exists() && currentDir.canRead()) {
+                                    val fsFiles = currentDir.listFiles()
+                                    if (fsFiles != null) {
+                                        for (file in fsFiles) {
+                                            if (file.isDirectory && !file.name.startsWith(".") && !file.name.startsWith("Android")) {
+                                                val subPath = file.absolutePath
+                                                if (!subfolderMap.containsKey(subPath)) {
+                                                    val directMedia = file.listFiles()?.filter { it.isFile && isSupportedMediaExtension(it.extension) } ?: emptyList()
+                                                    if (directMedia.isNotEmpty()) {
+                                                        subfolderMap[subPath] = Folder(
+                                                            id = subPath,
+                                                            name = file.name,
+                                                            path = subPath,
+                                                            uri = subPath,
+                                                            itemCount = directMedia.size,
+                                                            totalSizeBytes = directMedia.sumOf { it.length() },
+                                                        )
+                                                    }
+                                                }
+                                            } else if (file.isFile && isSupportedMediaExtension(file.extension)) {
+                                                if (filesInCurrentDir.none { it.path == file.absolutePath }) {
+                                                    filesInCurrentDir.add(
+                                                        MediaItem(
+                                                            id = file.absolutePath,
+                                                            title = file.nameWithoutExtension,
+                                                            path = file.absolutePath,
+                                                            uri = "file://${file.absolutePath}",
+                                                            sizeBytes = file.length(),
+                                                            modifiedAt = file.lastModified(),
+                                                            mimeType = guessMimeType(file.extension),
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }
 
-                    val sortedFiles = when (sort) {
-                        FolderSortOrder.NAME_ASC -> filesInCurrentDir.sortedBy { it.title.lowercase() }
-                        FolderSortOrder.NAME_DESC -> filesInCurrentDir.sortedByDescending { it.title.lowercase() }
-                        FolderSortOrder.DATE_DESC -> filesInCurrentDir.sortedByDescending { it.modifiedAt.coerceAtLeast(it.addedAt) }
-                        FolderSortOrder.SIZE_DESC -> filesInCurrentDir.sortedByDescending { it.sizeBytes }
-                        FolderSortOrder.TYPE -> filesInCurrentDir.sortedWith(compareBy({ !it.isVideo }, { it.title.lowercase() }))
-                    }
+                        val activeFolders = subfolderMap.values.filter { it.itemCount > 0 }
 
-                    val result = FolderContents(
-                        currentPath = normalizedCurrent,
-                        breadcrumbs = breadcrumbs,
-                        subfolders = sortedFolders,
-                        mediaFiles = sortedFiles,
-                        isLoading = false,
-                    )
-                    memoryCache[normalizedCurrent] = result
-                    result
-                }
-            }.collect { emit(it) }
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = memoryCache[defaultRootPath]?.copy(isLoading = false) ?: FolderContents(
-            currentPath = defaultRootPath,
-            breadcrumbs = listOf(Breadcrumb("Internal Storage", defaultRootPath)),
-            subfolders = emptyList(),
-            mediaFiles = emptyList(),
-            isLoading = true,
-        ),
-    )
+                        val sortedFolders = when (sort) {
+                            FolderSortOrder.NAME_ASC -> activeFolders.sortedBy { it.name.lowercase() }
+                            FolderSortOrder.NAME_DESC -> activeFolders.sortedByDescending { it.name.lowercase() }
+                            FolderSortOrder.DATE_DESC -> activeFolders.sortedByDescending { File(it.path).lastModified() }
+                            FolderSortOrder.SIZE_DESC -> activeFolders.sortedByDescending { it.totalSizeBytes }
+                            FolderSortOrder.TYPE -> activeFolders.sortedBy { it.name.lowercase() }
+                        }
+
+                        val sortedFiles = when (sort) {
+                            FolderSortOrder.NAME_ASC -> filesInCurrentDir.sortedBy { it.title.lowercase() }
+                            FolderSortOrder.NAME_DESC -> filesInCurrentDir.sortedByDescending { it.title.lowercase() }
+                            FolderSortOrder.DATE_DESC -> filesInCurrentDir.sortedByDescending { it.modifiedAt.coerceAtLeast(it.addedAt) }
+                            FolderSortOrder.SIZE_DESC -> filesInCurrentDir.sortedByDescending { it.sizeBytes }
+                            FolderSortOrder.TYPE -> filesInCurrentDir.sortedWith(compareBy({ !it.isVideo }, { it.title.lowercase() }))
+                        }
+
+                        val result = FolderContents(
+                            currentPath = normalizedCurrent,
+                            breadcrumbs = breadcrumbs,
+                            subfolders = sortedFolders,
+                            mediaFiles = sortedFiles,
+                            isLoading = false,
+                        )
+                        memoryCache[cacheKey] = result
+                        result
+                    }
+                }.collect { emit(it) }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = memoryCache["$defaultRootPath:${FolderDisplayMode.MEDIA_FOLDERS.name}"]?.copy(isLoading = false) ?: FolderContents(
+                currentPath = defaultRootPath,
+                breadcrumbs = listOf(Breadcrumb("All Folders", defaultRootPath)),
+                subfolders = emptyList(),
+                mediaFiles = emptyList(),
+                isLoading = true,
+            ),
+        )
 
     fun navigateTo(path: String) {
         currentPathFlow.value = normalizePath(path)
@@ -301,6 +354,18 @@ class FoldersViewModel @Inject constructor(
 
     fun setSortOrder(order: FolderSortOrder) {
         sortOrderFlow.value = order
+    }
+
+    fun setDisplayMode(mode: FolderDisplayMode) {
+        displayModeFlow.value = mode
+    }
+
+    fun toggleDisplayMode() {
+        displayModeFlow.value = if (displayModeFlow.value == FolderDisplayMode.MEDIA_FOLDERS) {
+            FolderDisplayMode.FILE_TREE
+        } else {
+            FolderDisplayMode.MEDIA_FOLDERS
+        }
     }
 
     fun setViewMode(mode: String) {
@@ -361,12 +426,14 @@ class FoldersViewModel @Inject constructor(
 fun FoldersRoute(
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: FoldersViewModel = hiltViewModel(),
 ) {
     val contents by viewModel.folderContents.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
+    val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
 
     BackHandler {
         if (!viewModel.navigateUp()) {
@@ -378,6 +445,7 @@ fun FoldersRoute(
         contents = contents,
         viewMode = viewMode,
         sortOrder = sortOrder,
+        displayMode = displayMode,
         onNavigateTo = viewModel::navigateTo,
         onNavigateUp = {
             if (!viewModel.navigateUp()) {
@@ -386,7 +454,10 @@ fun FoldersRoute(
         },
         onViewModeChange = viewModel::setViewMode,
         onSortOrderChange = viewModel::setSortOrder,
+        onDisplayModeChange = viewModel::setDisplayMode,
+        onToggleDisplayMode = viewModel::toggleDisplayMode,
         onMediaClick = onMediaClick,
+        onSettingsClick = onSettingsClick,
         modifier = modifier,
     )
 }
@@ -396,11 +467,15 @@ fun FoldersScreen(
     contents: FolderContents,
     viewMode: String,
     sortOrder: FolderSortOrder,
+    displayMode: FolderDisplayMode,
     onNavigateTo: (String) -> Unit,
     onNavigateUp: () -> Unit,
     onViewModeChange: (String) -> Unit,
     onSortOrderChange: (FolderSortOrder) -> Unit,
+    onDisplayModeChange: (FolderDisplayMode) -> Unit,
+    onToggleDisplayMode: () -> Unit,
     onMediaClick: (MediaItem) -> Unit,
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showSortDialog by remember { mutableStateOf(false) }
@@ -408,9 +483,15 @@ fun FoldersScreen(
     if (showSortDialog) {
         AlertDialog(
             onDismissRequest = { showSortDialog = false },
-            title = { Text(text = "Sort Files By", style = LumioTheme.typography.titleMedium) },
+            title = { Text(text = "Sort & Display", style = LumioTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Sort Files By",
+                        style = LumioTheme.typography.labelMedium,
+                        color = LumioTheme.colors.primary,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    )
                     for (order in FolderSortOrder.values()) {
                         Row(
                             modifier = Modifier
@@ -419,16 +500,65 @@ fun FoldersScreen(
                                     onSortOrderChange(order)
                                     showSortDialog = false
                                 }
-                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = order.label,
-                                style = LumioTheme.typography.bodyLarge,
+                                style = LumioTheme.typography.bodyMedium,
                                 color = if (sortOrder == order) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                             )
                             if (sortOrder == order) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+
+                    Text(
+                        text = "Folder View Style",
+                        style = LumioTheme.typography.labelMedium,
+                        color = LumioTheme.colors.primary,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                    for (mode in FolderDisplayMode.values()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onDisplayModeChange(mode)
+                                    showSortDialog = false
+                                }
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    text = mode.label,
+                                    style = LumioTheme.typography.bodyMedium,
+                                    color = if (displayMode == mode) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                )
+                                Text(
+                                    text = if (mode == FolderDisplayMode.MEDIA_FOLDERS) {
+                                        "MX Player style: All direct media folders"
+                                    } else {
+                                        "Storage directory explorer"
+                                    },
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                            if (displayMode == mode) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
@@ -453,6 +583,20 @@ fun FoldersScreen(
             title = "Files",
             onBackClick = if (contents.breadcrumbs.size > 1) onNavigateUp else null,
             actions = {
+                // Display Mode Toggle Button (Flat Media Folders vs Tree)
+                IconButton(onClick = onToggleDisplayMode) {
+                    val icon = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) {
+                        Icons.Default.FolderShared
+                    } else {
+                        Icons.Default.Folder
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Media Folders Mode" else "Directory Tree Mode",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+
                 // View Mode Toggle Button
                 IconButton(
                     onClick = {
@@ -481,6 +625,14 @@ fun FoldersScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Sort,
                         contentDescription = "Sort",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
@@ -531,6 +683,11 @@ fun FoldersScreen(
         }
 
         val totalItems = contents.subfolders.size + contents.mediaFiles.size
+        val folderSectionTitle = if (contents.breadcrumbs.size <= 1 && displayMode == FolderDisplayMode.MEDIA_FOLDERS) {
+            "Media Folders (${contents.subfolders.size})"
+        } else {
+            "Folders (${contents.subfolders.size})"
+        }
 
         if (contents.isLoading) {
             FoldersSkeleton(viewMode = viewMode)
@@ -544,11 +701,11 @@ fun FoldersScreen(
                 "LIST" -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 80.dp),
+                        contentPadding = PaddingValues(bottom = 168.dp),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
                             item(contentType = "section_header") {
-                                SectionHeader(title = "Folders (${contents.subfolders.size})")
+                                SectionHeader(title = folderSectionTitle)
                             }
                             items(contents.subfolders, key = { "f_${it.path}" }, contentType = { "folder_item" }) { folder ->
                                 FolderListItem(
@@ -576,11 +733,11 @@ fun FoldersScreen(
                 "DETAILED" -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 80.dp),
+                        contentPadding = PaddingValues(bottom = 168.dp),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
                             item(contentType = "section_header") {
-                                SectionHeader(title = "Folders (${contents.subfolders.size})")
+                                SectionHeader(title = folderSectionTitle)
                             }
                             items(contents.subfolders, key = { "f_${it.path}" }, contentType = { "folder_detailed_item" }) { folder ->
                                 FolderDetailedListItem(
@@ -608,14 +765,19 @@ fun FoldersScreen(
                 else -> {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(150.dp),
-                        contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = LumioTheme.spacing.marginMobile,
+                            bottom = 168.dp,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (contents.subfolders.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                                SectionHeader(title = "Folders (${contents.subfolders.size})")
+                                SectionHeader(title = folderSectionTitle)
                             }
                             items(contents.subfolders, key = { "f_${it.path}" }, contentType = { "folder_card" }) { folder ->
                                 FolderCard(

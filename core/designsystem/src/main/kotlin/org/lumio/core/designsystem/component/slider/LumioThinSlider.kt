@@ -22,14 +22,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.lumio.core.designsystem.theme.LumioTheme
 
 /**
  * Modern, thin, refined slider matching Lumio's cinematic design system.
  * Features a slender 3dp visual track and a proportionate thumb, while maintaining
  * a comfortable 44dp touch/drag target.
+ * Supports tactile haptic scrubbing and visual A-B loop repeat markers.
  * Used identically for both player progress and real-time volume controls.
  */
 @Composable
@@ -46,9 +50,15 @@ fun LumioThinSlider(
     activeTrackColor: Color = LumioTheme.colors.primary,
     inactiveTrackColor: Color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f),
     thumbColor: Color = LumioTheme.colors.primary,
+    markerStartFraction: Float? = null,
+    markerEndFraction: Float? = null,
+    chapterFractions: List<Float> = emptyList(),
 ) {
+    val haptic = LocalHapticFeedback.current
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
+    var lastHapticProgress by remember { mutableFloatStateOf(0f) }
+    var lastHapticChapterIndex by remember { mutableStateOf(-1) }
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -92,10 +102,24 @@ fun LumioThinSlider(
                             }
                             val currentFrac = (change.position.x / widthPx).coerceIn(0f, 1f)
                             dragProgress = currentFrac
+                            if (abs(currentFrac - lastHapticProgress) >= 0.04f) {
+                                lastHapticProgress = currentFrac
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            if (chapterFractions.isNotEmpty()) {
+                                val nearestChapter = chapterFractions.indexOfFirst { abs(it - currentFrac) < 0.012f }
+                                if (nearestChapter != -1 && nearestChapter != lastHapticChapterIndex) {
+                                    lastHapticChapterIndex = nearestChapter
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                } else if (nearestChapter == -1) {
+                                    lastHapticChapterIndex = -1
+                                }
+                            }
                             val updatedVal = valueRange.start + (currentFrac * rangeSpan)
                             onValueChange(updatedVal)
                             change.consume()
                         }
+                        lastHapticChapterIndex = -1
                     }
                 }
             },
@@ -118,6 +142,74 @@ fun LumioThinSlider(
                 cornerRadius = cornerRadius,
             )
 
+            // 1.5. A-B Loop Region & Marker Pins
+            val startFrac = markerStartFraction?.coerceIn(0f, 1f)
+            val endFrac = markerEndFraction?.coerceIn(0f, 1f)
+            if (startFrac != null && endFrac != null && endFrac > startFrac) {
+                val left = width * startFrac
+                val right = width * endFrac
+                drawRoundRect(
+                    color = activeTrackColor.copy(alpha = 0.45f),
+                    topLeft = Offset(left, cy - (trackH * 1.5f)),
+                    size = Size(right - left, trackH * 3f),
+                    cornerRadius = CornerRadius(trackH, trackH),
+                )
+            }
+
+            // Point A Pin (High-contrast Outline + Core)
+            if (startFrac != null) {
+                val pinAx = (width * startFrac).coerceIn(0f, width)
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    start = Offset(pinAx, cy - 9.dp.toPx()),
+                    end = Offset(pinAx, cy + 9.dp.toPx()),
+                    strokeWidth = 3.5.dp.toPx(),
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(pinAx, cy - 8.dp.toPx()),
+                    end = Offset(pinAx, cy + 8.dp.toPx()),
+                    strokeWidth = 2.dp.toPx(),
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    radius = 4.5.dp.toPx(),
+                    center = Offset(pinAx, cy - 8.dp.toPx()),
+                )
+                drawCircle(
+                    color = activeTrackColor,
+                    radius = 3.dp.toPx(),
+                    center = Offset(pinAx, cy - 8.dp.toPx()),
+                )
+            }
+
+            // Point B Pin (High-contrast Outline + Core)
+            if (endFrac != null) {
+                val pinBx = (width * endFrac).coerceIn(0f, width)
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    start = Offset(pinBx, cy - 9.dp.toPx()),
+                    end = Offset(pinBx, cy + 9.dp.toPx()),
+                    strokeWidth = 3.5.dp.toPx(),
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(pinBx, cy - 8.dp.toPx()),
+                    end = Offset(pinBx, cy + 8.dp.toPx()),
+                    strokeWidth = 2.dp.toPx(),
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    radius = 4.5.dp.toPx(),
+                    center = Offset(pinBx, cy + 8.dp.toPx()),
+                )
+                drawCircle(
+                    color = activeTrackColor,
+                    radius = 3.dp.toPx(),
+                    center = Offset(pinBx, cy + 8.dp.toPx()),
+                )
+            }
+
             // 2. Active Track
             val activeWidth = (width * currentProgress).coerceIn(0f, width)
             if (activeWidth > 0f) {
@@ -127,6 +219,18 @@ fun LumioThinSlider(
                     size = Size(activeWidth, trackH),
                     cornerRadius = cornerRadius,
                 )
+            }
+
+            // 2.5. Chapter Dividers (Notches)
+            for (frac in chapterFractions) {
+                if (frac in 0.005f..0.995f) {
+                    val chapterX = (width * frac).coerceIn(0f, width)
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.90f),
+                        topLeft = Offset(chapterX - 1.dp.toPx(), cy - (trackH * 1.4f)),
+                        size = Size(2.dp.toPx(), trackH * 2.8f),
+                    )
+                }
             }
 
             // 3. Thumb
@@ -139,15 +243,23 @@ fun LumioThinSlider(
                     center = Offset(thumbCx, cy),
                 )
             }
+            // Crisp outer rim to ensure separation from active track and background in all themes
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.35f),
+                radius = thumbR + 0.75f,
+                center = Offset(thumbCx, cy),
+            )
             drawCircle(
                 color = thumbColor,
                 radius = thumbR,
                 center = Offset(thumbCx, cy),
             )
-            // Tiny crisp inner white core for premium contrast
+            // Adaptive inner core for premium contrast in both light and dark/AMOLED themes
+            val isThumbLight = (0.299f * thumbColor.red + 0.587f * thumbColor.green + 0.114f * thumbColor.blue) > 0.5f
+            val coreColor = if (isThumbLight) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.85f)
             drawCircle(
-                color = Color.White.copy(alpha = 0.85f),
-                radius = thumbR * 0.35f,
+                color = coreColor,
+                radius = thumbR * 0.32f,
                 center = Offset(thumbCx, cy),
             )
         }

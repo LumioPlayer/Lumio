@@ -7,6 +7,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:platform"))
     implementation(project(":data:repository"))
     implementation(project(":data:datastore"))
 

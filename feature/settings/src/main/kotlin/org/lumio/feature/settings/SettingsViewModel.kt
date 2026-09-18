@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.storage.StorageAuditResult
 import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
@@ -27,6 +29,24 @@ class SettingsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = UserPreferences(),
     )
+
+    val trashItems: StateFlow<List<MediaItem>> = mediaRepository.getTrashItems().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val vaultItems: StateFlow<List<MediaItem>> = mediaRepository.getVaultItems().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    private val _storageAudit = MutableStateFlow<StorageAuditResult?>(null)
+    val storageAudit: StateFlow<StorageAuditResult?> = _storageAudit.asStateFlow()
+
+    private val _isAuditing = MutableStateFlow(false)
+    val isAuditing: StateFlow<Boolean> = _isAuditing.asStateFlow()
 
     private val _isRescanning = MutableStateFlow(false)
     val isRescanning: StateFlow<Boolean> = _isRescanning.asStateFlow()
@@ -169,6 +189,67 @@ class SettingsViewModel @Inject constructor(
                 _actionFeedback.value = "Failed to rescan: ${e.message}"
             } finally {
                 _isRescanning.value = false
+            }
+        }
+    }
+
+    fun restoreFromTrash(item: MediaItem) {
+        viewModelScope.launch {
+            mediaRepository.restoreFromTrash(item.id)
+            _actionFeedback.value = "Restored '${item.title}' to library"
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            mediaRepository.emptyTrash()
+            _actionFeedback.value = "Trash emptied permanently"
+        }
+    }
+
+    fun restoreFromVault(item: MediaItem) {
+        viewModelScope.launch {
+            mediaRepository.restoreFromVault(item.id)
+            _actionFeedback.value = "Restored '${item.title}' from Private Vault"
+        }
+    }
+
+    fun auditStorage() {
+        viewModelScope.launch {
+            _isAuditing.value = true
+            try {
+                val result = mediaRepository.auditStorage()
+                _storageAudit.value = result
+            } catch (e: Exception) {
+                _actionFeedback.value = "Storage audit failed: ${e.message}"
+            } finally {
+                _isAuditing.value = false
+            }
+        }
+    }
+
+    fun cleanGhosts() {
+        viewModelScope.launch {
+            try {
+                mediaRepository.cleanGhosts()
+                val updated = mediaRepository.auditStorage()
+                _storageAudit.value = updated
+                _actionFeedback.value = "Removed 0-byte & ghost entries"
+            } catch (e: Exception) {
+                _actionFeedback.value = "Clean failed: ${e.message}"
+            }
+        }
+    }
+
+    fun deleteDuplicate(item: MediaItem) {
+        viewModelScope.launch {
+            try {
+                mediaRepository.deleteMediaItem(item.id)
+                val updated = mediaRepository.auditStorage()
+                _storageAudit.value = updated
+                _actionFeedback.value = "Duplicate removed"
+            } catch (e: Exception) {
+                _actionFeedback.value = "Failed to remove duplicate: ${e.message}"
             }
         }
     }

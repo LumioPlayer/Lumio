@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:logging"))
     implementation(project(":media:playback-api"))
     implementation(project(":media:decoder-api"))
+    implementation(project(":native:ffmpeg"))
 
     // AndroidX Media3 Core & Modules
     implementation(libs.androidx.media3.exoplayer)

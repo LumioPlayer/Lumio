@@ -27,6 +27,7 @@ enum class ActiveSheet {
     LYRICS,
     EQUALIZER,
     DECODER,
+    MORE_OPTIONS,
 }
 
 data class PlayerUiState(
@@ -40,9 +41,11 @@ data class PlayerUiState(
     val isControlsVisible: Boolean = true,
     val isLocked: Boolean = false,
     val resizeMode: VideoResizeMode = VideoResizeMode.FIT,
+    val zoomResetTrigger: Long = 0L,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
     val error: PlaybackError? = null,
     val brightnessPercent: Float? = null,
+    val currentBrightness: Float = 0.5f,
     val volumePercent: Float? = null,
     val seekPreviewPosition: Duration? = null,
     val sleepTimerRemainingMinutes: Int? = null,
@@ -51,6 +54,9 @@ data class PlayerUiState(
     val brightnessGestureEnabled: Boolean = true,
     val seekGestureEnabled: Boolean = true,
     val debugOverlayEnabled: Boolean = false,
+    val volumeBoostLimit: Int = 200,
+    val defaultSleepTimerMinutes: Int = 30,
+    val subtitleEncoding: String = "UTF-8",
     val queue: List<MediaItem> = emptyList(),
     val currentIndex: Int = 0,
     val isShuffleEnabled: Boolean = false,
@@ -71,16 +77,44 @@ data class PlayerUiState(
     val forceAudioMode: Boolean = false,
     val subtitleStyle: org.lumio.feature.player.model.SubtitleStyleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(),
     val subtitleDelayMs: Long = 0L,
+    val audioDelayMs: Long = 0L,
     val subtitleSpeed: Float = 1.0f,
     val activeExternalSubtitleUri: String? = null,
     val activeExternalSubtitleName: String? = null,
     val activeSubtitleCueText: String? = null,
+    val activeSecondarySubtitleCueText: String? = null,
+    val selectedSecondarySubtitleTrackId: String? = null,
     val isExternalSubtitleActive: Boolean = false,
     val subtitleNotificationMessage: String? = null,
+    val abRepeatStart: Duration? = null,
+    val abRepeatEnd: Duration? = null,
+    val chapterFractions: List<Float> = emptyList(),
+    val resumePromptPositionMs: Long? = null,
+    val isInPipMode: Boolean = false,
+    val screenshotFeedback: String? = null,
+    val quickActions: List<PlayerQuickAction> = listOf(
+        PlayerQuickAction.SUBTITLES,
+        PlayerQuickAction.AUDIO_TRACK,
+        PlayerQuickAction.SPEED,
+        PlayerQuickAction.AB_LOOP,
+    ),
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering
+}
+
+enum class PlayerQuickAction(val label: String) {
+    SUBTITLES("Subtitles"),
+    AUDIO_TRACK("Audio Track"),
+    SPEED("Speed"),
+    AB_LOOP("A-B Loop"),
+    EQUALIZER("Equalizer"),
+    SLEEP_TIMER("Sleep Timer"),
+    LOCK("Lock"),
+    ORIENTATION("Rotate"),
+    ASPECT_RATIO("Aspect Ratio"),
+    SCREENSHOT("Screenshot"),
 }

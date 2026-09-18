@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -88,6 +90,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -142,6 +145,7 @@ fun LumioAudioPlayer(
     onSetVolume: (Float) -> Unit = {},
     onToggleMute: () -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -212,17 +216,29 @@ fun LumioAudioPlayer(
         label = "playPauseScale",
     )
 
+    val isDark = LumioTheme.colors.background.luminance() < 0.5f
+    val gradientColors = if (isDark) {
+        listOf(
+            animatedDominant.copy(alpha = 0.35f),
+            animatedSecondary.copy(alpha = 0.18f),
+            animatedDarkBase.copy(alpha = 0.85f),
+            LumioTheme.colors.background,
+        )
+    } else {
+        listOf(
+            animatedDominant.copy(alpha = 0.15f),
+            animatedSecondary.copy(alpha = 0.06f),
+            LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.85f),
+            LumioTheme.colors.background,
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        animatedDominant.copy(alpha = 0.28f),
-                        animatedSecondary.copy(alpha = 0.14f),
-                        animatedDarkBase.copy(alpha = 0.88f),
-                        LumioTheme.colors.background,
-                    ),
+                    colors = gradientColors,
                 ),
             ),
     ) {
@@ -236,7 +252,23 @@ fun LumioAudioPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .pointerInput(Unit) {
+                        var dragDistanceY = 0f
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragDistanceY > 60f) {
+                                    onBackClick()
+                                }
+                                dragDistanceY = 0f
+                            },
+                            onDragCancel = { dragDistanceY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragDistanceY += dragAmount
+                            },
+                        )
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -249,12 +281,32 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                // Centered prominent Lumio Logo
-                LumioLogo(
-                    size = 56.dp,
-                    primaryColor = LumioTheme.colors.primary,
-                    accentColor = LumioTheme.colors.primary,
-                )
+                // Contextual "Playing From" header matching modern audio player standards
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                ) {
+                    Text(
+                        text = "PLAYING FROM".uppercase(),
+                        style = LumioTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = item?.folderName ?: item?.album ?: "Library",
+                        style = LumioTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = LumioTheme.colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
                 Box {
                     IconButton(onClick = { showActionMenu = true }) {
@@ -341,6 +393,20 @@ fun LumioAudioPlayer(
                             onClick = {
                                 showActionMenu = false
                                 onShowSheet(ActiveSheet.MEDIA_INFO)
+                            },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete File", color = LumioTheme.colors.error) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete File", tint = LumioTheme.colors.error)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onDeleteClick()
                             },
                         )
                     }
@@ -555,6 +621,16 @@ fun LumioAudioPlayer(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
+
+                        val activeAudioTrack = uiState.tracksState.selectedAudioTrack ?: uiState.tracksState.audioTracks.firstOrNull()
+                        val qualityInfo = remember(item, activeAudioTrack) {
+                            org.lumio.core.model.playback.AudioQualityResolver.resolve(item, activeAudioTrack)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        AudioQualityBadge(
+                            qualityInfo = qualityInfo,
+                            onClick = { onShowSheet(ActiveSheet.MEDIA_INFO) },
+                        )
                     }
                 }
 
@@ -587,6 +663,7 @@ fun LumioAudioPlayer(
                         },
                         valueRange = 0f..durMs,
                         modifier = Modifier.fillMaxWidth(),
+                        chapterFractions = uiState.chapterFractions,
                     )
 
                     Row(
@@ -819,9 +896,10 @@ private fun VerticalVolumeProgressBar(
         label = "volumeProgressAnim",
     )
 
+    val isDark = LumioTheme.colors.background.luminance() < 0.5f
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color.Black.copy(alpha = 0.60f),
+        color = if (isDark) Color.Black.copy(alpha = 0.60f) else LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.90f),
         modifier = modifier
             .width(18.dp)
             .height(160.dp),
@@ -853,7 +931,7 @@ private fun VerticalVolumeProgressBar(
                     .width(4.dp)
                     .weight(1f)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f)),
+                    .background(LumioTheme.colors.onSurface.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Box(

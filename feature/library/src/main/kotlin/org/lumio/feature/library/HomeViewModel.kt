@@ -26,6 +26,15 @@ private data class MediaData(
     val positionsMap: Map<String, PlaybackPosition>,
 )
 
+private data class CatalogData(
+    val continueWatching: List<org.lumio.core.model.media.MediaItem>,
+    val recentlyAdded: List<org.lumio.core.model.media.MediaItem>,
+    val audioTracks: List<org.lumio.core.model.media.MediaItem>,
+    val videoTracks: List<org.lumio.core.model.media.MediaItem>,
+    val folders: List<org.lumio.core.model.media.Folder>,
+    val allMedia: List<org.lumio.core.model.media.MediaItem>,
+)
+
 private data class PlaybackData(
     val queue: List<org.lumio.core.model.media.MediaItem>,
     val currIndex: Int,
@@ -46,22 +55,35 @@ class HomeViewModel @Inject constructor(
     private val isPlayingFlow = playbackEngine?.state?.map { (it as? PlaybackState.Ready)?.isPlaying == true }
         ?: MutableStateFlow(false)
 
-    private val mediaFlow = combine(
+    private val catalogFlow = combine(
         mediaRepository.getContinueWatching(),
         mediaRepository.getRecentlyAdded(),
         mediaRepository.getFolders(),
         mediaRepository.getAllMedia(),
-        mediaRepository.getAllPlaybackPositions(),
-    ) { continueWatching, recentlyAdded, folders, allMedia, positionsMap ->
+    ) { continueWatching, recentlyAdded, folders, allMedia ->
         val audio = allMedia.filter { it.isAudio }
         val video = allMedia.filter { it.isVideo }
-        MediaData(
+        CatalogData(
             continueWatching = continueWatching,
             recentlyAdded = recentlyAdded,
             audioTracks = audio,
             videoTracks = video,
             folders = folders,
             allMedia = allMedia,
+        )
+    }
+
+    private val mediaFlow = combine(
+        catalogFlow,
+        mediaRepository.getAllPlaybackPositions(),
+    ) { catalog, positionsMap ->
+        MediaData(
+            continueWatching = catalog.continueWatching,
+            recentlyAdded = catalog.recentlyAdded,
+            audioTracks = catalog.audioTracks,
+            videoTracks = catalog.videoTracks,
+            folders = catalog.folders,
+            allMedia = catalog.allMedia,
             positionsMap = positionsMap,
         )
     }
@@ -137,6 +159,75 @@ class HomeViewModel @Inject constructor(
             } finally {
                 isScanning.value = false
             }
+        }
+    }
+
+    fun deleteMediaItem(
+        item: org.lumio.core.model.media.MediaItem,
+        context: android.content.Context,
+        onConsentRequired: (androidx.activity.result.IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            if (playbackEngine?.currentMedia?.value?.id == item.id) {
+                playbackEngine.stop()
+            }
+            when (val res = org.lumio.core.platform.storage.FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+                is org.lumio.core.platform.storage.DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+                is org.lumio.core.platform.storage.DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is org.lumio.core.platform.storage.DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemId: String) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
+    fun moveToTrash(item: org.lumio.core.model.media.MediaItem) {
+        viewModelScope.launch {
+            if (playbackEngine?.currentMedia?.value?.id == item.id) {
+                playbackEngine.stop()
+            }
+            mediaRepository.moveToTrash(item.id)
+        }
+    }
+
+    fun moveToVault(item: org.lumio.core.model.media.MediaItem) {
+        viewModelScope.launch {
+            if (playbackEngine?.currentMedia?.value?.id == item.id) {
+                playbackEngine.stop()
+            }
+            mediaRepository.moveToVault(item.id)
+        }
+    }
+
+    val playlists: StateFlow<List<org.lumio.core.model.playlist.Playlist>> = mediaRepository.getPlaylists().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {
+        viewModelScope.launch {
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
         }
     }
 }

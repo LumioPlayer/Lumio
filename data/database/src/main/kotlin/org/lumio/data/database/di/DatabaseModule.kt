@@ -55,4 +55,10 @@ object DatabaseModule {
 
     @Provides
     fun provideScanLocationDao(database: LumioDatabase): ScanLocationDao = database.scanLocationDao()
+
+    @Provides
+    fun provideTrashDao(database: LumioDatabase): org.lumio.data.database.dao.TrashDao = database.trashDao()
+
+    @Provides
+    fun provideVaultDao(database: LumioDatabase): org.lumio.data.database.dao.VaultDao = database.vaultDao()
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -52,8 +53,10 @@ enum class LumioNavDestination(
     val contentDescription: String,
 ) {
     HOME("Home", Icons.Default.Home, "Navigate to Home"),
-    LIBRARY("Library", Icons.Default.VideoLibrary, "Navigate to Library"),
+    VIDEOS("Videos", Icons.Default.VideoLibrary, "Navigate to Videos"),
+    MUSIC("Music", Icons.Default.MusicNote, "Navigate to Music"),
     FOLDERS("Files", Icons.Default.Folder, "Navigate to Files"),
+    LIBRARY("Library", Icons.Default.VideoLibrary, "Navigate to Library"),
     SEARCH("Search", Icons.Default.Search, "Search Media"),
     FAVORITES("Favorites", Icons.Default.Favorite, "Navigate to Favorites"),
     SETTINGS("Settings", Icons.Default.Settings, "Navigate to Settings"),
@@ -61,10 +64,9 @@ enum class LumioNavDestination(
 
 val DefaultBottomNavDestinations = listOf(
     LumioNavDestination.HOME,
-    LumioNavDestination.LIBRARY,
+    LumioNavDestination.VIDEOS,
+    LumioNavDestination.MUSIC,
     LumioNavDestination.FOLDERS,
-    LumioNavDestination.FAVORITES,
-    LumioNavDestination.SETTINGS,
 )
 
 @Composable
@@ -124,11 +126,8 @@ fun LumioBottomNavigation(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .height(56.dp)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
                                 role = Role.Tab,
                                 onClick = { onNavigateToDestination(destination) },
                             ),

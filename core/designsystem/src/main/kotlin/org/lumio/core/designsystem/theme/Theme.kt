@@ -17,7 +17,33 @@ enum class ThemeMode {
     Light,
     Dark,
     Black,
+    Amber,
 }
+
+private val AmberColorScheme = darkColorScheme(
+    primary = LumioAmberOrange,
+    onPrimary = Color(0xFF381E00),
+    primaryContainer = LumioAmberContainer,
+    onPrimaryContainer = LumioOnAmberContainer,
+    secondary = LumioAmberOrangeLight,
+    onSecondary = Color(0xFF452B00),
+    secondaryContainer = Color(0xFF4A3419),
+    tertiary = Color(0xFFFFCC80),
+    onTertiary = Color(0xFF4A2800),
+    tertiaryContainer = Color(0xFF5E3400),
+    background = LumioAmberBackground,
+    onBackground = LumioAmberOnSurface,
+    surface = LumioAmberSurface,
+    onSurface = LumioAmberOnSurface,
+    surfaceVariant = LumioAmberSurfaceContainerHighest,
+    onSurfaceVariant = LumioAmberOnSurfaceVariant,
+    outline = LumioAmberOutline,
+    outlineVariant = LumioAmberOutlineVariant,
+    error = LumioError,
+    onError = LumioOnError,
+    errorContainer = LumioErrorContainer,
+    onErrorContainer = LumioOnErrorContainer,
+)
 
 private val DarkColorScheme = darkColorScheme(
     primary = LumioPrimary,
@@ -104,7 +130,7 @@ fun LumioTheme(
     val isDark = when (themeMode) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
-        ThemeMode.Dark, ThemeMode.Black -> true
+        ThemeMode.Dark, ThemeMode.Black, ThemeMode.Amber -> true
     }
 
     val colorScheme = when {
@@ -112,14 +138,46 @@ fun LumioTheme(
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         themeMode == ThemeMode.Black -> BlackColorScheme
+        themeMode == ThemeMode.Amber -> AmberColorScheme
         isDark -> DarkColorScheme
         else -> LightColorScheme
     }
 
-    val lumioPalette = when {
-        themeMode == ThemeMode.Black -> LumioBlackColorPalette
-        isDark -> LumioDarkColorPalette
-        else -> LumioLightColorPalette
+    val isDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val basePalette = when (themeMode) {
+        ThemeMode.Black -> LumioBlackColorPalette
+        ThemeMode.Amber -> LumioAmberColorPalette
+        ThemeMode.Light -> LumioLightColorPalette
+        ThemeMode.Dark -> LumioDarkColorPalette
+        ThemeMode.System -> if (isDark) LumioDarkColorPalette else LumioLightColorPalette
+    }
+
+    val lumioPalette = if (isDynamic) {
+        basePalette.copy(
+            background = colorScheme.background,
+            surface = colorScheme.surface,
+            surfaceContainerLowest = colorScheme.surfaceContainerLowest,
+            surfaceContainerLow = colorScheme.surfaceContainerLow,
+            surfaceContainer = colorScheme.surfaceContainer,
+            surfaceContainerHigh = colorScheme.surfaceContainerHigh,
+            surfaceContainerHighest = colorScheme.surfaceContainerHighest,
+            onSurface = colorScheme.onSurface,
+            onSurfaceVariant = colorScheme.onSurfaceVariant,
+            primary = colorScheme.primary,
+            onPrimary = colorScheme.onPrimary,
+            primaryContainer = colorScheme.primaryContainer,
+            onPrimaryContainer = colorScheme.onPrimaryContainer,
+            secondary = colorScheme.secondary,
+            tertiary = colorScheme.tertiary,
+            error = colorScheme.error,
+            onError = colorScheme.onError,
+            outline = colorScheme.outline,
+            outlineVariant = colorScheme.outlineVariant,
+            accent = colorScheme.primary,
+            scrim = colorScheme.scrim,
+        )
+    } else {
+        basePalette
     }
 
     val spacing = LumioSpacing()

@@ -22,9 +22,9 @@ class ThumbnailCache @Inject constructor(
     @ApplicationContext private val context: Context,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
-    // Memory Cache: 1/8th of max available heap
+    // Memory Cache: Lightweight secondary buffer (1/32nd of max heap), deferring bulk cache to Coil
     private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt()
-    private val cacheSize = maxMemory / 8
+    private val cacheSize = (maxMemory / 32).coerceAtLeast(1024)
 
     private val memoryCache = object : LruCache<String, Bitmap>(cacheSize) {
         override fun sizeOf(key: String, bitmap: Bitmap): Int {
@@ -48,7 +48,10 @@ class ThumbnailCache @Inject constructor(
         val file = File(diskCacheDir, "$key.webp")
         if (file.exists() && file.length() > 0) {
             try {
-                BitmapFactory.decodeFile(file.absolutePath)
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
             } catch (e: Exception) {
                 LumioLog.w(TAG, "Failed to decode disk thumbnail: ${file.path}")
                 null
@@ -66,6 +69,14 @@ class ThumbnailCache @Inject constructor(
             }
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to save disk thumbnail for $key: ${e.message}")
+        }
+    }
+
+    suspend fun remove(key: String) = withContext(ioDispatcher) {
+        memoryCache.remove(key)
+        val file = File(diskCacheDir, "$key.webp")
+        if (file.exists()) {
+            file.delete()
         }
     }
 

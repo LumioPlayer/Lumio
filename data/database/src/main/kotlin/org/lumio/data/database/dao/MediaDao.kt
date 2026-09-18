@@ -88,6 +88,12 @@ interface MediaDao {
     @Query("DELETE FROM media_items WHERE id = :id")
     suspend fun deleteMediaItem(id: String)
 
+    @Query("SELECT id FROM media_items")
+    suspend fun getAllItemIds(): List<String>
+
+    @Query("DELETE FROM media_items WHERE id IN (:ids)")
+    suspend fun deleteMediaItems(ids: List<String>)
+
     @Query("DELETE FROM media_items WHERE id NOT IN (:validIds)")
     suspend fun deleteStaleItems(validIds: List<String>)
 }

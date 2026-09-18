@@ -3,6 +3,7 @@ package org.lumio.media.playback.media3
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import org.lumio.media.playback.media3.service.LumioPlaybackService
@@ -66,8 +67,11 @@ class Media3PlaybackEngine @Inject constructor(
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
 ) : PlaybackEngine {
 
-    private val scope = CoroutineScope(mainDispatcher + Job())
+    private val scope = CoroutineScope(mainDispatcher + kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+        LumioLog.e(TAG, "Unhandled coroutine error in engine: ${t.message}", t)
+    })
     private var positionTickerJob: Job? = null
+    private var loadJob: Job? = null
     @Volatile
     private var isSeeking = false
     private var lastSeekTimestamp = 0L
@@ -84,11 +88,20 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var currentVideoOutput: Any? = null
 
+    private val audioDelayProcessor = AudioDelayProcessor()
+
     private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
 
     private val _videoDimensions = MutableStateFlow(Triple(0, 0, 0))
     override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = _videoDimensions.asStateFlow()
+
+    private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
+    override val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
+    private var sleepTimerJob: Job? = null
+
+    private val _chapterFractions = MutableStateFlow<List<Float>>(emptyList())
+    override val chapterFractions: StateFlow<List<Float>> = _chapterFractions.asStateFlow()
 
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
@@ -124,8 +137,26 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun createPlayer(): ExoPlayer {
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        val extensionRendererMode = when (_decoderPriority.value) {
+            org.lumio.core.model.playback.DecoderPriority.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        }
+
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink? {
+                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(audioDelayProcessor))
+                    .build()
+            }
+        }
+            .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
             .forceEnableMediaCodecAsynchronousQueueing()
             .setAllowedVideoJoiningTimeMs(5000L)
@@ -155,7 +186,14 @@ class Media3PlaybackEngine @Inject constructor(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
             )
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
-        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context, extractorsFactory)
+        val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Lumio/1.0")
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+            .setAllowCrossProtocolRedirects(true)
+            .setKeepPostFor302Redirects(true)
+        val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
 
         val exo = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -194,91 +232,99 @@ class Media3PlaybackEngine @Inject constructor(
                 )
             }
 
-            val sessionPlayer = object : ForwardingPlayer(exo) {
-                override fun getAvailableCommands(): Player.Commands {
-                    return super.getAvailableCommands().buildUpon()
-                        .add(Player.COMMAND_PLAY_PAUSE)
-                        .add(Player.COMMAND_PREPARE)
-                        .add(Player.COMMAND_STOP)
-                        .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
-                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_NEXT)
-                        .build()
-                }
+            val sessionPlayer = createSessionPlayer(exo)
 
-                override fun isCommandAvailable(command: @Player.Command Int): Boolean {
-                    return when (command) {
-                        Player.COMMAND_PLAY_PAUSE,
-                        Player.COMMAND_PREPARE,
-                        Player.COMMAND_STOP,
-                        Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
-                        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_PREVIOUS,
-                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_NEXT -> true
-                        else -> super.isCommandAvailable(command)
+            if (_mediaSession != null) {
+                _mediaSession?.player = sessionPlayer
+            } else {
+                val sessionCallback = object : androidx.media3.session.MediaSession.Callback {
+                    override fun onConnect(
+                        session: androidx.media3.session.MediaSession,
+                        controller: androidx.media3.session.MediaSession.ControllerInfo,
+                    ): androidx.media3.session.MediaSession.ConnectionResult {
+                        val availablePlayerCommands = session.player.availableCommands.buildUpon()
+                            .add(Player.COMMAND_PLAY_PAUSE)
+                            .add(Player.COMMAND_STOP)
+                            .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_NEXT)
+                            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                            .build()
+                        return androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                            .setAvailablePlayerCommands(availablePlayerCommands)
+                            .build()
                     }
                 }
 
-                override fun seekToNext() {
-                    playNext()
+                val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
+                    .setId("LumioMediaSession")
+                    .setCallback(sessionCallback)
+
+                if (pendingIntent != null) {
+                    sessionBuilder.setSessionActivity(pendingIntent)
                 }
 
-                override fun seekToNextMediaItem() {
-                    playNext()
-                }
-
-                override fun seekToPrevious() {
-                    playPrevious()
-                }
-
-                override fun seekToPreviousMediaItem() {
-                    playPrevious()
-                }
-
-                override fun stop() {
-                    this@Media3PlaybackEngine.stop()
-                }
+                _mediaSession = sessionBuilder.build()
             }
-
-            val sessionCallback = object : androidx.media3.session.MediaSession.Callback {
-                override fun onConnect(
-                    session: androidx.media3.session.MediaSession,
-                    controller: androidx.media3.session.MediaSession.ControllerInfo,
-                ): androidx.media3.session.MediaSession.ConnectionResult {
-                    val availablePlayerCommands = session.player.availableCommands.buildUpon()
-                        .add(Player.COMMAND_PLAY_PAUSE)
-                        .add(Player.COMMAND_STOP)
-                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_NEXT)
-                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                        .build()
-                    return androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                        .setAvailablePlayerCommands(availablePlayerCommands)
-                        .build()
-                }
-            }
-
-            val sessionBuilder = androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
-                .setId("LumioMediaSession")
-                .setCallback(sessionCallback)
-
-            if (pendingIntent != null) {
-                sessionBuilder.setSessionActivity(pendingIntent)
-            }
-
-            _mediaSession = sessionBuilder.build()
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to initialize MediaSession: ${e.message}")
         }
 
         return exo
+    }
+
+    private fun createSessionPlayer(playerInstance: Player): ForwardingPlayer {
+        return object : ForwardingPlayer(playerInstance) {
+            override fun getAvailableCommands(): Player.Commands {
+                return super.getAvailableCommands().buildUpon()
+                    .add(Player.COMMAND_PLAY_PAUSE)
+                    .add(Player.COMMAND_PREPARE)
+                    .add(Player.COMMAND_STOP)
+                    .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+                    .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_NEXT)
+                    .build()
+            }
+
+            override fun isCommandAvailable(command: @Player.Command Int): Boolean {
+                return when (command) {
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_PREPARE,
+                    Player.COMMAND_STOP,
+                    Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_NEXT -> true
+                    else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun seekToNext() {
+                playNext()
+            }
+
+            override fun seekToNextMediaItem() {
+                playNext()
+            }
+
+            override fun seekToPrevious() {
+                playPrevious()
+            }
+
+            override fun seekToPreviousMediaItem() {
+                playPrevious()
+            }
+
+            override fun stop() {
+                this@Media3PlaybackEngine.stop()
+            }
+        }
     }
 
     private fun ensurePlaybackServiceStarted() {
@@ -329,6 +375,9 @@ class Media3PlaybackEngine @Inject constructor(
     private val _audioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
+    private var isNewMediaLoadedWithPosition = false
+    private var clusterIndexJob: Job? = null
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             updatePlaybackState()
@@ -376,8 +425,31 @@ class Media3PlaybackEngine @Inject constructor(
             _videoDimensions.value = Triple(videoSize.width, videoSize.height, videoSize.unappliedRotationDegrees)
         }
 
+        override fun onMetadata(metadata: androidx.media3.common.Metadata) {
+            val totalMs = player.duration.coerceAtLeast(1L)
+            val chapters = mutableListOf<Float>()
+            for (i in 0 until metadata.length()) {
+                val entry = metadata.get(i)
+                if (entry is androidx.media3.extractor.metadata.id3.ChapterFrame) {
+                    val frac = entry.startTimeMs.toFloat() / totalMs
+                    if (frac in 0.005f..0.995f) chapters.add(frac)
+                }
+            }
+            if (chapters.isNotEmpty()) {
+                _chapterFractions.value = (_chapterFractions.value + chapters).distinct().sorted()
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
+            if ((error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED) &&
+                _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+            ) {
+                LumioLog.w(TAG, "Hardware decoder failed for ${_currentMedia.value?.title}. Falling back to software decoding...")
+                setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
+                return
+            }
             val domainError = mapExoPlayerError(error)
             _state.value = PlaybackState.Error(domainError)
             scope.launch {
@@ -386,37 +458,107 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    private fun downsampleArtwork(rawBytes: ByteArray, maxDim: Int = 256): ByteArray? {
+        if (rawBytes.isEmpty()) return null
+        try {
+            val boundsOptions = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOptions)
+            val w = boundsOptions.outWidth
+            val h = boundsOptions.outHeight
+            if (w <= 0 || h <= 0) return null
+
+            var sampleSize = 1
+            while ((w / sampleSize) > maxDim * 2 || (h / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOptions) ?: return null
+
+            val scaledBitmap = if (bitmap.width > maxDim || bitmap.height > maxDim) {
+                val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+                val targetW: Int
+                val targetH: Int
+                if (aspect >= 1f) {
+                    targetW = maxDim
+                    targetH = (maxDim / aspect).toInt().coerceAtLeast(1)
+                } else {
+                    targetH = maxDim
+                    targetW = (maxDim * aspect).toInt().coerceAtLeast(1)
+                }
+                val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                if (scaled != bitmap) {
+                    bitmap.recycle()
+                }
+                scaled
+            } else {
+                bitmap
+            }
+
+            val out = ByteArrayOutputStream()
+            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
+            scaledBitmap.recycle()
+            val result = out.toByteArray()
+            return if (result.isNotEmpty() && result.size <= 48 * 1024) result else null
+        } catch (_: Throwable) {
+            return null
+        }
+    }
+
     private fun extractArtworkBytes(uriString: String): ByteArray? {
         if (uriString.isBlank()) return null
 
+        // Video files do not need album artwork embedded in MediaMetadata / Notification
+        val isVideo = uriString.endsWith(".mp4", true) || uriString.endsWith(".mkv", true) ||
+            uriString.endsWith(".webm", true) || uriString.endsWith(".avi", true) ||
+            uriString.endsWith(".mov", true) || uriString.endsWith(".ts", true) ||
+            uriString.endsWith(".flv", true) || uriString.endsWith(".3gp", true) ||
+            uriString.contains("video", true)
+        if (isVideo) return null
+
         val retriever = MediaMetadataRetriever()
+        var pfd: android.os.ParcelFileDescriptor? = null
         try {
             if (uriString.startsWith("content://")) {
-                retriever.setDataSource(context, android.net.Uri.parse(uriString))
+                val parsedUri = android.net.Uri.parse(uriString)
+                pfd = try {
+                    context.contentResolver.openFileDescriptor(parsedUri, "r")
+                } catch (_: Throwable) { null }
+                if (pfd != null) {
+                    retriever.setDataSource(pfd.fileDescriptor)
+                } else {
+                    retriever.setDataSource(context, parsedUri)
+                }
             } else {
                 val path = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
                 retriever.setDataSource(path)
             }
             val embedded = retriever.embeddedPicture
             if (embedded != null && embedded.isNotEmpty()) {
-                return embedded
+                val downsampled = downsampleArtwork(embedded, 256)
+                if (downsampled != null) return downsampled
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         } finally {
-            try {
-                retriever.release()
-            } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Throwable) {}
+            try { retriever.release() } catch (_: Throwable) {}
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uriString.startsWith("content://")) {
             try {
                 val uri = android.net.Uri.parse(uriString)
-                val bitmap = context.contentResolver.loadThumbnail(uri, android.util.Size(512, 512), null)
+                val bitmap = context.contentResolver.loadThumbnail(uri, android.util.Size(256, 256), null)
                 val stream = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 75, stream)
+                bitmap.recycle()
                 val bytes = stream.toByteArray()
-                if (bytes.isNotEmpty()) return bytes
-            } catch (_: Exception) {}
+                if (bytes.isNotEmpty() && bytes.size <= 48 * 1024) return bytes
+            } catch (_: Throwable) {}
         }
 
         val localPath = when {
@@ -437,11 +579,13 @@ class Media3PlaybackEngine @Inject constructor(
                     for (name in coverNames) {
                         val imgFile = File(parent, name)
                         if (imgFile.exists() && imgFile.canRead()) {
-                            return imgFile.readBytes()
+                            val raw = imgFile.readBytes()
+                            val downsampled = downsampleArtwork(raw, 256)
+                            if (downsampled != null) return downsampled
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         return null
@@ -450,8 +594,15 @@ class Media3PlaybackEngine @Inject constructor(
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
         _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
+        if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
+            val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
+            _state.value = PlaybackState.Error(domainError)
+            scope.launch { _errors.emit(domainError) }
+            return@withContext
+        }
         if (effectiveUri.contains(".mkv", ignoreCase = true)) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            clusterIndexJob?.cancel()
+            clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
                     context,
                     android.net.Uri.parse(effectiveUri)
@@ -478,10 +629,35 @@ class Media3PlaybackEngine @Inject constructor(
             )
         }
 
-        val mediaItem = ExoMediaItem.Builder()
+        val isHls = effectiveUri.contains(".m3u8", ignoreCase = true)
+        val isDash = effectiveUri.contains(".mpd", ignoreCase = true)
+        val isRtsp = effectiveUri.startsWith("rtsp://", ignoreCase = true)
+
+        val mediaItemBuilder = ExoMediaItem.Builder()
             .setUri(effectiveUri)
             .setMediaMetadata(metadataBuilder.build())
+
+        if (isHls) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        } else if (isDash) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        } else if (isRtsp) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+        }
+
+        val mediaItem = mediaItemBuilder.build()
+
+        val isAudio = effectiveUri.endsWith(".mp3", true) || effectiveUri.endsWith(".flac", true) ||
+            effectiveUri.endsWith(".m4a", true) || effectiveUri.endsWith(".wav", true) ||
+            effectiveUri.endsWith(".aac", true) || effectiveUri.endsWith(".ogg", true)
+        val audioContentType = if (isAudio) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+        val updatedAudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+            .setContentType(audioContentType)
+            .setUsage(C.USAGE_MEDIA)
             .build()
+        player.setAudioAttributes(updatedAudioAttributes, true)
+
+        isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
@@ -492,6 +668,7 @@ class Media3PlaybackEngine @Inject constructor(
         startPosition: Duration,
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
         _currentMedia.value = item
+        _chapterFractions.value = emptyList()
         _queue.value = queue
         val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
         _currentIndex.value = idx
@@ -501,6 +678,12 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         val effectiveUri = item.uri.ifBlank { item.path }
+        if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
+            val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
+            _state.value = PlaybackState.Error(domainError)
+            scope.launch { _errors.emit(domainError) }
+            return@withContext
+        }
         val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
             .setTitle(item.title)
             .setDisplayTitle(item.title)
@@ -524,7 +707,8 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         if (uriToUse.contains(".mkv", ignoreCase = true)) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            clusterIndexJob?.cancel()
+            clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
                     context,
                     android.net.Uri.parse(uriToUse)
@@ -532,21 +716,51 @@ class Media3PlaybackEngine @Inject constructor(
             }
         }
 
-        val exoMediaItem = ExoMediaItem.Builder()
+        val isHls = uriToUse.contains(".m3u8", ignoreCase = true)
+        val isDash = uriToUse.contains(".mpd", ignoreCase = true)
+        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true)
+        val isMp4 = uriToUse.contains(".mp4", ignoreCase = true) || uriToUse.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
+        val isWebm = uriToUse.contains(".webm", ignoreCase = true) || item.mimeType == "video/webm"
+        val isMkv = uriToUse.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
+
+        val exoMediaItemBuilder = ExoMediaItem.Builder()
             .setUri(uriToUse)
             .setMediaMetadata(metadataBuilder.build())
-            .build()
 
+        when {
+            isHls -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            isDash -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+            isRtsp -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+            isMp4 -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
+            isWebm -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_WEBM)
+            isMkv -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MATROSKA)
+        }
+
+        val exoMediaItem = exoMediaItemBuilder.build()
+
+        if (!isActive) return@withContext
+
+        val audioContentType = if (item.isAudio) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+        val updatedAudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+            .setContentType(audioContentType)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
+        player.setAudioAttributes(updatedAudioAttributes, true)
+
+        isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
 
     override fun play() {
         ensurePlaybackServiceStarted()
-        if (player.playbackState == Player.STATE_ENDED) {
-            player.seekTo(0L)
+        if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+            }
             player.prepare()
         }
+        isNewMediaLoadedWithPosition = false
         player.play()
     }
 
@@ -559,7 +773,10 @@ class Media3PlaybackEngine @Inject constructor(
         lastSeekTimestamp = System.currentTimeMillis()
         _position.value = position
         val wasPlaying = player.playWhenReady
-        if (player.playbackState == Player.STATE_ENDED) {
+        if (player.playbackState == Player.STATE_ENDED ||
+            player.playbackState == Player.STATE_IDLE ||
+            player.playerError != null
+        ) {
             player.seekTo(position.inWholeMilliseconds)
             player.prepare()
             if (wasPlaying) {
@@ -636,7 +853,8 @@ class Media3PlaybackEngine @Inject constructor(
         val q = _queue.value
         if (index in q.indices) {
             val item = q[index]
-            scope.launch {
+            loadJob?.cancel()
+            loadJob = scope.launch {
                 load(item, q, Duration.ZERO)
                 play()
             }
@@ -644,9 +862,12 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun stop() {
+        loadJob?.cancel()
+        loadJob = null
         player.stop()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
+        _chapterFractions.value = emptyList()
         try {
             context.stopService(Intent(context, LumioPlaybackService::class.java))
         } catch (e: Exception) {}
@@ -658,11 +879,13 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun selectAudioTrack(trackId: String) {
         val tracks = player.currentTracks
-        for (group in tracks.groups) {
+        for (groupIndex in 0 until tracks.groups.size) {
+            val group = tracks.groups[groupIndex]
             if (group.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until group.length) {
                     val format = group.getTrackFormat(i)
-                    if (format.id == trackId) {
+                    val id = format.id ?: "audio_${groupIndex}_$i"
+                    if (id == trackId || format.id == trackId) {
                         trackSelector.parameters = trackSelector.buildUponParameters()
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                             .build()
@@ -682,11 +905,13 @@ class Media3PlaybackEngine @Inject constructor(
             _tracks.value = _tracks.value.copy(selectedSubtitleTrackId = null)
         } else {
             val tracks = player.currentTracks
-            for (group in tracks.groups) {
+            for (groupIndex in 0 until tracks.groups.size) {
+                val group = tracks.groups[groupIndex]
                 if (group.type == C.TRACK_TYPE_TEXT) {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        if (format.id == trackId) {
+                        val id = format.id ?: "sub_${groupIndex}_$i"
+                        if (id == trackId || format.id == trackId) {
                             trackSelector.parameters = trackSelector.buildUponParameters()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
@@ -705,7 +930,42 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun setAudioDelay(delayMs: Long) {
-        // Audio delay offset handling
+        audioDelayProcessor.setDelayMs(delayMs)
+    }
+
+    override fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+
+        if (minutes == null) {
+            _sleepTimerMinutes.value = null
+            return
+        }
+
+        if (minutes == -1) {
+            _sleepTimerMinutes.value = -1
+            sleepTimerJob = scope.launch {
+                state.collect { st ->
+                    if (st is PlaybackState.Ended) {
+                        pause()
+                        _sleepTimerMinutes.value = null
+                        sleepTimerJob?.cancel()
+                    }
+                }
+            }
+        } else if (minutes > 0) {
+            _sleepTimerMinutes.value = minutes
+            sleepTimerJob = scope.launch {
+                var remaining = minutes
+                while (isActive && remaining > 0) {
+                    delay(60_000L)
+                    remaining -= 1
+                    _sleepTimerMinutes.value = remaining
+                }
+                pause()
+                _sleepTimerMinutes.value = null
+            }
+        }
     }
 
     override fun attachVideoOutput(output: Any) {
@@ -727,40 +987,43 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
-        if (_decoderPriority.value == priority && _player != null) return
+        if (_decoderPriority.value == priority) return
         _decoderPriority.value = priority
+        val oldPlayer = _player ?: return
         scope.launch(mainDispatcher) {
-            val oldPlayer = _player
-            if (oldPlayer != null) {
-                val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
-                val wasPlaying = oldPlayer.isPlaying
-                val currentItem = _currentMedia.value
-                val currentQueue = _queue.value
-                val audioTrackId = _tracks.value.selectedAudioTrackId
-                val subTrackId = _tracks.value.selectedSubtitleTrackId
-                val output = currentVideoOutput
+            val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
+            val wasPlaying = oldPlayer.isPlaying
+            val currentItem = _currentMedia.value
+            val currentQueue = _queue.value
+            val audioTrackId = _tracks.value.selectedAudioTrackId
+            val subTrackId = _tracks.value.selectedSubtitleTrackId
+            val output = currentVideoOutput
 
-                stopPositionTicker()
-                oldPlayer.removeListener(playerListener)
-                oldPlayer.clearVideoSurface()
-                oldPlayer.release()
-                _player = null
+            stopPositionTicker()
+            oldPlayer.removeListener(playerListener)
+            oldPlayer.clearVideoSurface()
+            oldPlayer.release()
+            _player = null
 
-                val newPlayer = player
-                output?.let { attachVideoOutput(it) }
+            val newPlayer = player
+            _mediaSession?.player = createSessionPlayer(newPlayer)
+            output?.let { attachVideoOutput(it) }
 
-                if (currentItem != null) {
-                    load(currentItem, currentQueue, currentPos)
-                    if (audioTrackId != null) selectAudioTrack(audioTrackId)
-                    if (subTrackId != null) selectSubtitleTrack(subTrackId)
-                    if (wasPlaying) play()
-                }
+            if (currentItem != null) {
+                load(currentItem, currentQueue, currentPos)
+                if (audioTrackId != null) selectAudioTrack(audioTrackId)
+                if (subTrackId != null) selectSubtitleTrack(subTrackId)
+                if (wasPlaying) play()
             }
         }
     }
 
     override fun release() {
+        loadJob?.cancel()
+        loadJob = null
         stopPositionTicker()
+        clusterIndexJob?.cancel()
+        clusterIndexJob = null
         synchronized(this) {
             _mediaSession?.run {
                 release()
@@ -802,12 +1065,13 @@ class Media3PlaybackEngine @Inject constructor(
         var selectedAudioId: String? = null
         var selectedSubtitleId: String? = null
 
-        for (group in tracks.groups) {
+        for (groupIndex in 0 until tracks.groups.size) {
+            val group = tracks.groups[groupIndex]
             when (group.type) {
                 C.TRACK_TYPE_AUDIO -> {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        val id = format.id ?: "audio_$i"
+                        val id = format.id ?: "audio_${groupIndex}_$i"
                         val info = TrackInfo(
                             id = id,
                             type = TrackType.AUDIO,
@@ -829,7 +1093,7 @@ class Media3PlaybackEngine @Inject constructor(
                 C.TRACK_TYPE_TEXT -> {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        val id = format.id ?: "sub_$i"
+                        val id = format.id ?: "sub_${groupIndex}_$i"
                         val info = TrackInfo(
                             id = id,
                             type = TrackType.SUBTITLE,
@@ -848,7 +1112,7 @@ class Media3PlaybackEngine @Inject constructor(
                 C.TRACK_TYPE_VIDEO -> {
                     for (i in 0 until group.length) {
                         val format = group.getTrackFormat(i)
-                        val id = format.id ?: "video_$i"
+                        val id = format.id ?: "video_${groupIndex}_$i"
                         val info = TrackInfo(
                             id = id,
                             type = TrackType.VIDEO,
@@ -877,14 +1141,23 @@ class Media3PlaybackEngine @Inject constructor(
         positionTickerJob?.cancel()
         positionTickerJob = scope.launch {
             while (isActive) {
-                val now = System.currentTimeMillis()
-                val isBufferingSeek = isSeeking && player.playbackState == Player.STATE_BUFFERING
-                val seekTimedOut = now - lastSeekTimestamp > 5000L
-                if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
-                    isSeeking = false
-                    _position.value = player.currentPosition.coerceAtLeast(0L).milliseconds
+                try {
+                    val p = _player
+                    if (p != null && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED) {
+                        val now = System.currentTimeMillis()
+                        val isBufferingSeek = isSeeking && p.playbackState == Player.STATE_BUFFERING
+                        val seekTimedOut = now - lastSeekTimestamp > 5000L
+                        if (!isSeeking || (!isBufferingSeek && (now - lastSeekTimestamp > 2000L)) || seekTimedOut) {
+                            isSeeking = false
+                            _position.value = p.currentPosition.coerceAtLeast(0L).milliseconds
+                        }
+                        _bufferedPosition.value = p.bufferedPosition.coerceAtLeast(0L).milliseconds
+                    } else {
+                        break
+                    }
+                } catch (_: Throwable) {
+                    break
                 }
-                _bufferedPosition.value = player.bufferedPosition.coerceAtLeast(0L).milliseconds
                 delay(POSITION_TICK_MS)
             }
         }
@@ -896,22 +1169,120 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun mapExoPlayerError(error: PlaybackException): PlaybackError {
+        var sampleMime: String? = null
+        var codecName: String? = null
+        var current: Throwable? = error.cause
+        while (current != null) {
+            when (current) {
+                is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException -> {
+                    sampleMime = current.mimeType
+                    codecName = current.codecInfo?.name ?: current.diagnosticInfo
+                }
+                is androidx.media3.exoplayer.audio.AudioSink.InitializationException -> {
+                    sampleMime = current.format.sampleMimeType
+                    codecName = current.format.codecs
+                }
+                is androidx.media3.exoplayer.audio.AudioSink.ConfigurationException -> {
+                    sampleMime = current.format.sampleMimeType
+                    codecName = current.format.codecs
+                }
+            }
+            current = current.cause
+        }
+
+        val displayCodec = when (sampleMime) {
+            "audio/eac3", "audio/eac3-joc" -> "Dolby Digital Plus (EAC3)"
+            "audio/ac3" -> "Dolby Digital (AC3)"
+            "audio/ac4" -> "Dolby AC-4"
+            "audio/true-hd" -> "Dolby TrueHD"
+            "audio/vnd.dts", "audio/vnd.dts.hd" -> "DTS / DTS-HD"
+            "video/hevc" -> "HEVC / H.265"
+            "video/av01" -> "AV1"
+            "video/avc" -> "AVC / H.264"
+            else -> codecName ?: sampleMime
+        }
+
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> PlaybackError.FileNotFound
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> PlaybackError.DecoderFailure(
-                decoderName = "MediaCodec",
-                isHardware = true,
-            )
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> {
+                val decoderInitException = generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException>()
+                    .firstOrNull()
+                if (decoderInitException != null && decoderInitException.codecInfo == null) {
+                    PlaybackError.UnsupportedFormat(
+                        mimeType = sampleMime,
+                        codec = displayCodec,
+                    )
+                } else {
+                    PlaybackError.DecoderFailure(
+                        decoderName = displayCodec ?: decoderInitException?.codecInfo?.name ?: "MediaCodec",
+                        isHardware = decoderInitException?.codecInfo?.hardwareAccelerated ?: true,
+                    )
+                }
+            }
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> PlaybackError.UnsupportedFormat(
-                mimeType = null,
-                codec = null,
+                mimeType = sampleMime,
+                codec = displayCodec,
             )
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> PlaybackError.NetworkFailure(
                 message = error.message ?: "Network error",
             )
             else -> PlaybackError.Unknown(error.message ?: "Unknown playback failure")
+        }
+    }
+}
+
+private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProcessor() {
+    @Volatile
+    private var targetDelayMs = 0L
+    private var pendingDelayBytes = 0
+
+    fun setDelayMs(delayMs: Long) {
+        targetDelayMs = delayMs.coerceIn(-1000L, 1000L)
+        updatePendingBytes()
+    }
+
+    private fun updatePendingBytes() {
+        val format = inputAudioFormat
+        if (format.sampleRate > 0 && format.bytesPerFrame > 0) {
+            val bytesPerMs = (format.sampleRate * format.bytesPerFrame) / 1000
+            pendingDelayBytes = (targetDelayMs * bytesPerMs).toInt()
+        }
+    }
+
+    override fun onConfigure(inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat): androidx.media3.common.audio.AudioProcessor.AudioFormat {
+        updatePendingBytes()
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+
+        if (pendingDelayBytes > 0) {
+            val inject = pendingDelayBytes.coerceAtMost(38400)
+            val buffer = replaceOutputBuffer(inject + remaining)
+            val silence = ByteArray(inject)
+            buffer.put(silence)
+            buffer.put(inputBuffer)
+            buffer.flip()
+            pendingDelayBytes -= inject
+        } else if (pendingDelayBytes < 0) {
+            val discard = (-pendingDelayBytes).coerceAtMost(remaining)
+            inputBuffer.position(inputBuffer.position() + discard)
+            pendingDelayBytes += discard
+            val afterDiscard = inputBuffer.remaining()
+            if (afterDiscard > 0) {
+                val buffer = replaceOutputBuffer(afterDiscard)
+                buffer.put(inputBuffer)
+                buffer.flip()
+            }
+        } else {
+            val buffer = replaceOutputBuffer(remaining)
+            buffer.put(inputBuffer)
+            buffer.flip()
         }
     }
 }

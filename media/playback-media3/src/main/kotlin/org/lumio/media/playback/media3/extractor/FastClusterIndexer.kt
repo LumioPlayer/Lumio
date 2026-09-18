@@ -133,31 +133,11 @@ object FastClusterIndexer {
         val timesList = LongArrayList(512)
         val posList = LongArrayList(512)
         var maxTimeUs = 0L
+        val scanBuf = ByteBuffer.allocate(64 * 1024)
 
         // Phase 1: Locate first cluster by scanning the initial segment (up to 4MB)
         val searchWindow = minOf(fileLength, 4 * 1024 * 1024L)
-        val searchBuf = ByteBuffer.allocate(searchWindow.toInt())
-        channel.position(0L)
-        var bytesRead = 0
-        while (searchBuf.hasRemaining()) {
-            val r = channel.read(searchBuf)
-            if (r < 0) break
-            bytesRead += r
-        }
-        searchBuf.flip()
-
-        val array = searchBuf.array()
-        var clusterOffset = -1L
-        for (i in 0 until bytesRead - 3) {
-            if (array[i] == 0x1F.toByte() &&
-                array[i + 1] == 0x43.toByte() &&
-                array[i + 2] == 0xB6.toByte() &&
-                array[i + 3] == 0x75.toByte()
-            ) {
-                clusterOffset = i.toLong()
-                break
-            }
-        }
+        val clusterOffset = findClusterHeader(channel, 0L, searchWindow, scanBuf)
 
         if (clusterOffset < 0L) return null
         val firstClusterPosition = clusterOffset
@@ -182,25 +162,9 @@ object FastClusterIndexer {
                 // Sync lost: search forward for next 0x1F43B675 signature (up to 4MB)
                 val scanLen = minOf(fileLength - currentOffset, 4 * 1024 * 1024L)
                 if (scanLen < 4) break
-                val scanBuf = ByteBuffer.allocate(scanLen.toInt())
-                channel.position(currentOffset)
-                val sr = channel.read(scanBuf)
-                if (sr < 4) break
-                scanBuf.flip()
-                val sArray = scanBuf.array()
-                var foundRel = -1L
-                for (k in 0 until sr - 3) {
-                    if (sArray[k] == 0x1F.toByte() &&
-                        sArray[k + 1] == 0x43.toByte() &&
-                        sArray[k + 2] == 0xB6.toByte() &&
-                        sArray[k + 3] == 0x75.toByte()
-                    ) {
-                        foundRel = k.toLong()
-                        break
-                    }
-                }
-                if (foundRel >= 0L) {
-                    currentOffset += foundRel
+                val foundOffset = findClusterHeader(channel, currentOffset, scanLen, scanBuf)
+                if (foundOffset >= 0L) {
+                    currentOffset = foundOffset
                     continue
                 } else {
                     break
@@ -288,6 +252,50 @@ object FastClusterIndexer {
 
         val finalValue = if (isAllOnes) -1L else value
         return Pair(finalValue, len)
+    }
+
+    private fun findClusterHeader(
+        channel: FileChannel,
+        startOffset: Long,
+        maxScan: Long,
+        buffer: ByteBuffer,
+    ): Long {
+        var scanned = 0L
+        var current = startOffset
+        val targetLimit = maxScan
+        if (targetLimit < 4) return -1L
+
+        while (scanned < targetLimit) {
+            val toRead = minOf(buffer.capacity().toLong(), targetLimit - scanned).toInt()
+            buffer.clear()
+            buffer.limit(toRead)
+            channel.position(current)
+            var bytesRead = 0
+            while (buffer.hasRemaining()) {
+                val r = channel.read(buffer)
+                if (r < 0) break
+                bytesRead += r
+            }
+            buffer.flip()
+            if (bytesRead < 4) return -1L
+
+            val array = buffer.array()
+            for (i in 0 until bytesRead - 3) {
+                if (array[i] == 0x1F.toByte() &&
+                    array[i + 1] == 0x43.toByte() &&
+                    array[i + 2] == 0xB6.toByte() &&
+                    array[i + 3] == 0x75.toByte()
+                ) {
+                    return current + i
+                }
+            }
+
+            val step = if (bytesRead > 3) bytesRead - 3 else bytesRead
+            current += step
+            scanned += step
+            if (bytesRead < toRead) break
+        }
+        return -1L
     }
 
     private class LongArrayList(initialCapacity: Int = 256) {

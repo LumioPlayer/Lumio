@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,12 +29,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiOff
 import org.lumio.feature.player.model.SubtitleBackground
@@ -48,6 +57,7 @@ import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -61,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -82,6 +93,8 @@ import coil.compose.AsyncImage
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
+import org.lumio.core.designsystem.component.sheet.LumioSheetHeader
+import org.lumio.core.designsystem.component.sheet.LumioSheetTile
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
@@ -93,6 +106,9 @@ import org.lumio.feature.player.VideoResizeMode
 fun AudioTrackSheet(
     tracks: List<TrackInfo>,
     selectedTrackId: String?,
+    audioDelayMs: Long = 0L,
+    onAdjustAudioDelay: (Long) -> Unit = {},
+    onResetAudioDelay: () -> Unit = {},
     onTrackSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -100,56 +116,98 @@ fun AudioTrackSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8),
         ) {
-            Text(
-                text = "Audio Tracks",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
+            LumioSheetHeader(
+                title = "Audio Tracks",
+                subtitle = "${tracks.size} available stream${if (tracks.size != 1) "s" else ""}",
+                icon = Icons.Default.Audiotrack,
             )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                itemsIndexed(tracks, key = { index, track -> "${track.id}_$index" }) { _, track ->
+                    val isSelected = track.id == selectedTrackId
+                    val subtitle = buildString {
+                        track.codec?.let { append(it) }
+                        track.channels?.let { append(" • ${it}ch") }
+                    }.ifBlank { null }
+
+                    LumioSheetTile(
+                        title = track.label ?: track.language ?: "Track ${track.id}",
+                        subtitle = subtitle,
+                        isSelected = isSelected,
+                        leadingIcon = Icons.Default.Audiotrack,
+                        onClick = {
+                            onTrackSelect(track.id)
+                            onDismiss()
+                        },
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8)) {
-                items(tracks, key = { it.id }) { track ->
-                    val isSelected = track.id == selectedTrackId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable {
-                                onTrackSelect(track.id)
-                                onDismiss()
-                            }
-                            .padding(vertical = LumioTheme.spacing.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column {
-                            Text(
-                                text = track.label ?: track.language ?: "Track ${track.id}",
-                                style = LumioTheme.typography.bodyLarge,
-                                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                            )
-                            Text(
-                                text = buildString {
-                                    track.codec?.let { append(it) }
-                                    track.channels?.let { append(" • ${it}ch") }
-                                },
-                                style = LumioTheme.typography.labelSmall,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
+            // Audio Delay / Lip Sync Section
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Audio Delay (Lip Sync)",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                    Text(
+                        text = "${if (audioDelayMs > 0) "+" else ""}${audioDelayMs}ms",
+                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (audioDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                    )
+                }
 
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.primary,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    listOf(-200L to "-200ms", -50L to "-50ms", 0L to "Reset", 50L to "+50ms", 200L to "+200ms").forEach { (delta, btnText) ->
+                        Surface(
+                            onClick = {
+                                if (delta == 0L) onResetAudioDelay() else onAdjustAudioDelay(delta)
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (delta == 0L && audioDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.2f) else LumioTheme.colors.surface,
+                            border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                        ) {
+                            Text(
+                                text = btnText,
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             )
                         }
                     }
                 }
+
+                Text(
+                    text = "Adjust if Bluetooth audio lags behind or precedes the video.",
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -159,6 +217,7 @@ fun AudioTrackSheet(
 fun SubtitleTrackSheet(
     uiState: PlayerUiState,
     onTrackSelect: (String?) -> Unit,
+    onSecondaryTrackSelect: (String?) -> Unit = {},
     onAddSubtitleClick: () -> Unit = {},
     onSetFontSize: (Int) -> Unit = {},
     onSetScale: (Float) -> Unit = {},
@@ -170,6 +229,7 @@ fun SubtitleTrackSheet(
     onSetVerticalPlacement: (SubtitleVerticalPlacement) -> Unit = {},
     onSetVerticalOffset: (Int) -> Unit = {},
     onAdjustDelay: (Long) -> Unit = {},
+    onSetSubtitleDelay: (Long) -> Unit = {},
     onResetDelay: () -> Unit = {},
     onSetSubtitleSpeed: (Float) -> Unit = {},
     onDismiss: () -> Unit,
@@ -183,38 +243,40 @@ fun SubtitleTrackSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8),
         ) {
             // Sheet Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Subtitles",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                )
-
-                if (selectedTrackId != null) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = LumioTheme.colors.primary.copy(alpha = 0.15f),
-                    ) {
-                        Text(
-                            text = if (uiState.isExternalSubtitleActive) "EXTERNAL" else "ACTIVE",
-                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+            LumioSheetHeader(
+                title = "Subtitles",
+                subtitle = if (selectedTrackId != null) {
+                    if (uiState.isExternalSubtitleActive) "External subtitle loaded" else "Embedded stream active"
+                } else "Subtitles disabled",
+                icon = Icons.Default.Tune,
+                trailing = {
+                    if (selectedTrackId != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = LumioTheme.colors.primary.copy(alpha = 0.15f),
+                        ) {
+                            Text(
+                                text = if (uiState.isExternalSubtitleActive) "EXTERNAL" else "ACTIVE",
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
-                }
-            }
+                },
+            )
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
-            // Tab Selector Pill
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile),
+            ) {
+                // Tab Selector Pill
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = LumioTheme.colors.surfaceContainerHighest,
@@ -260,6 +322,12 @@ fun SubtitleTrackSheet(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
                     ) {
+                        Text(
+                            text = "PRIMARY SUBTITLE (BOTTOM)",
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.primary,
+                        )
+
                         // Off Option
                         val isOff = selectedTrackId == null
                         Surface(
@@ -411,6 +479,86 @@ fun SubtitleTrackSheet(
                             }
                         }
 
+                        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                        // Bilingual / Secondary Subtitle (Top)
+                        Text(
+                            text = "BILINGUAL SUBTITLE (TOP / SECONDARY)",
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.primary,
+                        )
+
+                        val secSelectedId = uiState.selectedSecondarySubtitleTrackId
+                        val isSecOff = secSelectedId == null
+                        Surface(
+                            onClick = { onSecondaryTrackSelect(null) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSecOff) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+                            border = if (isSecOff) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Off (Single Subtitle Mode)",
+                                    style = LumioTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (isSecOff) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = if (isSecOff) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                )
+                                if (isSecOff) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        tracks.forEach { track ->
+                            val isSecSelected = track.id == secSelectedId
+                            Surface(
+                                onClick = { onSecondaryTrackSelect(track.id) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSecSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+                                border = if (isSecSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else null,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = track.displayTitle,
+                                        style = LumioTheme.typography.bodyLarge.copy(
+                                            fontWeight = if (isSecSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (isSecSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (isSecSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
                         // + Add Subtitle File Button (SAF)
@@ -458,22 +606,39 @@ fun SubtitleTrackSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(64.dp)
-                                .background(Color.Black, shape = RoundedCornerShape(8.dp))
-                                .padding(8.dp),
+                                .height(80.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF020617))
+                                    )
+                                )
+                                .padding(12.dp),
                             contentAlignment = when (style.horizontalAlignment) {
                                 SubtitleHorizontalAlignment.LEFT -> Alignment.CenterStart
                                 SubtitleHorizontalAlignment.CENTER -> Alignment.Center
                                 SubtitleHorizontalAlignment.RIGHT -> Alignment.CenterEnd
                             },
                         ) {
-                            val previewTextColor = style.color.composeColor.copy(alpha = style.opacity)
                             Text(
-                                text = "Sample Subtitle Preview",
+                                text = "PREVIEW",
+                                style = LumioTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White.copy(alpha = 0.35f),
+                                modifier = Modifier.align(Alignment.TopStart),
+                            )
+                            val previewTextColor = style.color.composeColor.copy(alpha = style.opacity)
+                            val shadow = when (style.edgeType) {
+                                SubtitleEdgeType.SHADOW -> androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(3f, 3f), 4f)
+                                SubtitleEdgeType.OUTLINE -> androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset.Zero, 6f)
+                                SubtitleEdgeType.NONE -> null
+                            }
+                            Text(
+                                text = "The quick brown fox jumps over the lazy dog",
                                 style = androidx.compose.ui.text.TextStyle(
                                     color = previewTextColor,
-                                    fontSize = (style.effectiveSizeSp * 0.9f).sp,
+                                    fontSize = (style.effectiveSizeSp * 0.8f).sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    shadow = shadow,
                                 ),
                                 modifier = if (style.background != SubtitleBackground.NONE) {
                                     Modifier
@@ -712,11 +877,18 @@ fun SubtitleTrackSheet(
                                         color = LumioTheme.colors.onSurface,
                                     )
                                     Text(
-                                        text = "${if (delaySec > 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", delaySec)}s",
+                                        text = "${if (delaySec > 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", delaySec)}s (${uiState.subtitleDelayMs}ms)",
                                         style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                                     )
                                 }
+
+                                LumioThinSlider(
+                                    value = uiState.subtitleDelayMs.toFloat(),
+                                    onValueChange = { onSetSubtitleDelay(it.toLong()) },
+                                    valueRange = -5000f..5000f,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                )
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -879,6 +1051,7 @@ fun SubtitleTrackSheet(
         }
     }
 }
+}
 
 @Composable
 fun SubtitleTrackSheet(
@@ -900,51 +1073,120 @@ fun SpeedSheet(
     onSpeedSelect: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    var sliderSpeed by remember(currentSpeed) { mutableFloatStateOf(currentSpeed) }
 
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8)
+                .padding(bottom = LumioTheme.spacing.space16),
         ) {
-            Text(
-                text = "Playback Speed",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
+            LumioSheetHeader(
+                title = "Playback Speed",
+                subtitle = "Adjust audio & video playback rate",
+                icon = Icons.Default.PlayArrow,
+                trailing = {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                    ) {
+                        Text(
+                            text = "%.2fx".format(currentSpeed),
+                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                },
             )
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space4)) {
-                items(speeds) { speed ->
-                    val isSelected = speed == currentSpeed
-                    Row(
+            // Quick Preset Chips (Compact horizontal flow)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                presets.forEach { speed ->
+                    val isSelected = kotlin.math.abs(speed - currentSpeed) < 0.04f
+                    Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 onSpeedSelect(speed)
                                 onDismiss()
-                            }
-                            .padding(vertical = LumioTheme.spacing.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
+                        border = if (isSelected) null else BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
                     ) {
-                        Text(
-                            text = "${speed}x ${if (speed == 1.0f) "(Normal)" else ""}",
-                            style = LumioTheme.typography.bodyLarge,
-                            color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                        )
-
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.primary,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${speed}x",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
                             )
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space24))
+
+            // Fine-grained continuous Slider
+            Column(modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Fine Control",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "%.2fx".format(sliderSpeed),
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LumioTheme.colors.primary,
+                    )
+                }
+
+                Slider(
+                    value = sliderSpeed,
+                    onValueChange = {
+                        sliderSpeed = it
+                        onSpeedSelect((it * 20).toInt() / 20f)
+                    },
+                    valueRange = 0.25f..3.0f,
+                    steps = 54,
+                    colors = SliderDefaults.colors(
+                        thumbColor = LumioTheme.colors.primary,
+                        activeTrackColor = LumioTheme.colors.primary,
+                        inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(text = "0.25x", style = LumioTheme.typography.labelSmall, color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f))
+                    Text(text = "1.0x", style = LumioTheme.typography.labelSmall, color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f))
+                    Text(text = "2.0x", style = LumioTheme.typography.labelSmall, color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f))
+                    Text(text = "3.0x", style = LumioTheme.typography.labelSmall, color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f))
                 }
             }
         }
@@ -957,47 +1199,84 @@ fun AspectRatioSheet(
     onModeSelect: (VideoResizeMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val modes = listOf(
+        Triple(VideoResizeMode.FIT, "Fit", "Letterbox / Full image"),
+        Triple(VideoResizeMode.CROP, "Zoom to Fill", "Fill screen, crop edges"),
+        Triple(VideoResizeMode.FILL, "Stretch", "Stretch to full display"),
+        Triple(VideoResizeMode.RATIO_16_9, "16:9", "Standard widescreen"),
+        Triple(VideoResizeMode.RATIO_4_3, "4:3", "Classic TV format"),
+        Triple(VideoResizeMode.ORIGINAL, "Original", "Native stream aspect"),
+    )
+
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8)
+                .padding(bottom = LumioTheme.spacing.space16),
         ) {
-            Text(
-                text = "Aspect Ratio",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
+            LumioSheetHeader(
+                title = "Aspect Ratio",
+                subtitle = "Choose display framing mode",
+                icon = Icons.Default.Tune,
             )
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space4)) {
-                items(VideoResizeMode.entries.toTypedArray()) { mode ->
-                    val isSelected = mode == currentMode
+            Column(
+                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                modes.chunked(2).forEach { rowModes ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable {
-                                onModeSelect(mode)
-                                onDismiss()
-                            }
-                            .padding(vertical = LumioTheme.spacing.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = mode.label,
-                            style = LumioTheme.typography.bodyLarge,
-                            color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                        )
-
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.primary,
-                            )
+                        rowModes.forEach { (mode, title, desc) ->
+                            val isSelected = mode == currentMode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onModeSelect(mode)
+                                        onDismiss()
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+                                border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = title,
+                                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                        )
+                                        Text(
+                                            text = desc,
+                                            style = LumioTheme.typography.labelSmall,
+                                            color = LumioTheme.colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1009,147 +1288,86 @@ fun AspectRatioSheet(
 @Composable
 fun SleepTimerBottomSheet(
     remainingMinutes: Int?,
+    defaultMinutes: Int = 30,
     onSetTimer: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var customMinutes by remember { mutableFloatStateOf(20f) }
+    var customMinutes by remember { mutableFloatStateOf(defaultMinutes.toFloat().coerceIn(1f, 120f)) }
     var showCustomPicker by remember { mutableStateOf(false) }
 
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Sleep Timer",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                )
+            LumioSheetHeader(
+                title = "Sleep Timer",
+                subtitle = if (remainingMinutes != null) {
+                    if (remainingMinutes == -1) "Active: stops at end of video" else "Active: $remainingMinutes min remaining"
+                } else "Turn off playback automatically",
+                icon = Icons.Default.Timer,
+            )
 
-                if (remainingMinutes != null) {
-                    Text(
-                        text = if (remainingMinutes == -1) "End of Video" else "${remainingMinutes}m remaining",
-                        style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.primary,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
             // Turn Off Timer if active
             if (remainingMinutes != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onSetTimer(null)
-                            onDismiss()
-                        }
-                        .padding(vertical = LumioTheme.spacing.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Turn Off Timer",
-                        style = LumioTheme.typography.bodyLarge,
-                        color = LumioTheme.colors.error,
-                    )
-                }
+                LumioSheetTile(
+                    title = "Turn Off Timer",
+                    subtitle = "Cancel active sleep countdown",
+                    leadingIcon = Icons.Default.Timer,
+                    contentColor = LumioTheme.colors.error,
+                    onClick = {
+                        onSetTimer(null)
+                        onDismiss()
+                    },
+                )
             }
 
             // Presets: 15 min, 30 min, 45 min, 60 min
             val presets = listOf(15, 30, 45, 60)
             presets.forEach { minutes ->
                 val isSelected = remainingMinutes == minutes
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onSetTimer(minutes)
-                            onDismiss()
-                        }
-                        .padding(vertical = LumioTheme.spacing.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "$minutes minutes",
-                        style = LumioTheme.typography.bodyLarge,
-                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                    )
-
-                    if (isSelected) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary,
-                        )
-                    }
-                }
+                val isDefault = minutes == defaultMinutes
+                LumioSheetTile(
+                    title = "$minutes minutes",
+                    subtitle = if (isDefault) "Default preference" else null,
+                    isSelected = isSelected,
+                    leadingIcon = Icons.Default.Timer,
+                    onClick = {
+                        onSetTimer(minutes)
+                        onDismiss()
+                    },
+                )
             }
 
             // End of Current Video (-1)
             val isEndOfVideo = remainingMinutes == -1
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onSetTimer(-1)
-                        onDismiss()
-                    }
-                    .padding(vertical = LumioTheme.spacing.space8),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "End of Current Video",
-                    style = LumioTheme.typography.bodyLarge,
-                    color = if (isEndOfVideo) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                )
+            LumioSheetTile(
+                title = "End of Current Video",
+                subtitle = "Pause playback when current media finishes",
+                isSelected = isEndOfVideo,
+                leadingIcon = Icons.Default.PlayArrow,
+                onClick = {
+                    onSetTimer(-1)
+                    onDismiss()
+                },
+            )
 
-                if (isEndOfVideo) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary,
-                    )
-                }
-            }
-
-            // Custom Duration Picker
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showCustomPicker = !showCustomPicker }
-                    .padding(vertical = LumioTheme.spacing.space8),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Custom Duration",
-                    style = LumioTheme.typography.bodyLarge,
-                    color = LumioTheme.colors.onSurface,
-                )
-                Text(
-                    text = "${customMinutes.toInt()} min",
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.primary,
-                )
-            }
+            // Custom Duration Picker Tile
+            LumioSheetTile(
+                title = "Custom Duration",
+                subtitle = "${customMinutes.toInt()} minutes",
+                leadingIcon = Icons.Default.Tune,
+                onClick = { showCustomPicker = !showCustomPicker },
+            )
 
             if (showCustomPicker) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = LumioTheme.spacing.space8, vertical = LumioTheme.spacing.space4),
+                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
                 ) {
                     Slider(
                         value = customMinutes,
@@ -1190,6 +1408,7 @@ fun SleepTimerBottomSheet(
 fun MediaInfoSheet(
     uiState: PlayerUiState,
     onDismiss: () -> Unit,
+    onDeleteClick: (() -> Unit)? = null,
 ) {
     val item = uiState.mediaItem ?: return
     val clipboardManager = LocalClipboardManager.current
@@ -1198,6 +1417,9 @@ fun MediaInfoSheet(
     val isAudio = item.isAudio
     val vTrack = uiState.tracksState.videoTracks.firstOrNull()
     val aTrack = uiState.tracksState.audioTracks.firstOrNull()
+    val qualityInfo = remember(item, aTrack) {
+        org.lumio.core.model.playback.AudioQualityResolver.resolve(item, aTrack)
+    }
 
     val container = item.container ?: item.mimeType ?: if (isAudio) "Audio Stream" else "Media Container"
     val videoCodec = if (isAudio) "None (Audio File)" else (item.videoCodec ?: vTrack?.codec?.substringAfterLast('/') ?: "Auto")
@@ -1217,28 +1439,35 @@ fun MediaInfoSheet(
         null -> if (isAudio) "Stereo" else "Auto"
         else -> "${aTrack.channels} Channels"
     }
-    val sampleRate = aTrack?.sampleRate?.let { "${it / 1000} kHz" } ?: "48 kHz"
+    val sampleRate = qualityInfo.sampleRateFormatted ?: aTrack?.sampleRate?.let { "${it / 1000} kHz" } ?: "48 kHz"
     val itemBitrate = item.bitrate
-    val audioBitrate = aTrack?.bitrate?.let { "${it / 1000} kbps" } ?: if (isAudio && itemBitrate != null) "${itemBitrate / 1000} kbps" else "Dynamic"
+    val audioBitrate = qualityInfo.bitrateFormatted ?: aTrack?.bitrate?.let { "${it / 1000} kbps" } ?: if (isAudio && itemBitrate != null) "${itemBitrate / 1000} kbps" else "Dynamic"
 
     val subtitles = uiState.tracksState.subtitleTracks
 
     val mediaInfoText = buildString {
-        appendLine("VIDEO")
-        appendLine("  Container      $container")
-        appendLine("  Codec          $videoCodec")
-        appendLine("  Profile        $videoProfile")
-        appendLine("  Resolution     $resolution")
-        appendLine("  Frame rate     $frameRate")
-        appendLine("  Bitrate        $videoBitrate")
-        appendLine("  Color Space    $colorSpace")
-        appendLine("  HDR Format     $hdrFormat")
-        appendLine()
-        appendLine("AUDIO")
-        appendLine("  Codec          $audioCodec")
-        appendLine("  Channels       $audioChannels")
+        if (!isAudio) {
+            appendLine("VIDEO")
+            appendLine("  Container      $container")
+            appendLine("  Codec          $videoCodec")
+            appendLine("  Profile        $videoProfile")
+            appendLine("  Resolution     $resolution")
+            appendLine("  Frame rate     $frameRate")
+            appendLine("  Bitrate        $videoBitrate")
+            appendLine("  Color Space    $colorSpace")
+            appendLine("  HDR Format     $hdrFormat")
+            appendLine()
+        }
+        appendLine("AUDIO & DECODING")
+        appendLine("  Quality Tier   ${qualityInfo.badgeText}")
+        appendLine("  Format         ${qualityInfo.formatFormatted}")
+        if (qualityInfo.bitDepthFormatted != null) {
+            appendLine("  Bit Depth      ${qualityInfo.bitDepthFormatted}")
+        }
         appendLine("  Sample rate    $sampleRate")
+        appendLine("  Channels       ${qualityInfo.channelLayoutFormatted ?: audioChannels}")
         appendLine("  Bitrate        $audioBitrate")
+        appendLine("  Decoder Engine ${if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform"}")
         appendLine()
         appendLine("SUBTITLES")
         if (subtitles.isEmpty()) {
@@ -1254,43 +1483,65 @@ fun MediaInfoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Media Information",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                )
-            }
+            LumioSheetHeader(
+                title = "Media Information",
+                subtitle = item.title,
+                icon = Icons.Default.Info,
+            )
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
-            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(horizontal = LumioTheme.spacing.marginMobile),
+            ) {
                 item {
-                    // Video Section
-                    SectionHeader(title = "VIDEO")
-                    MonoInfoRow(label = "Container", value = container)
-                    MonoInfoRow(label = "Codec", value = videoCodec)
-                    MonoInfoRow(label = "Profile", value = videoProfile)
-                    MonoInfoRow(label = "Resolution", value = resolution)
-                    MonoInfoRow(label = "Frame rate", value = frameRate)
-                    MonoInfoRow(label = "Bitrate", value = videoBitrate)
-                    MonoInfoRow(label = "Color Space", value = colorSpace)
-                    MonoInfoRow(label = "HDR Format", value = hdrFormat)
+                    if (isAudio) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AudioQualityBadge(
+                                qualityInfo = qualityInfo,
+                                onClick = null,
+                            )
+                        }
+                    }
 
-                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                    if (!isAudio) {
+                        // Video Section
+                        SectionHeader(title = "VIDEO")
+                        MonoInfoRow(label = "Container", value = container)
+                        MonoInfoRow(label = "Codec", value = videoCodec)
+                        MonoInfoRow(label = "Profile", value = videoProfile)
+                        MonoInfoRow(label = "Resolution", value = resolution)
+                        MonoInfoRow(label = "Frame rate", value = frameRate)
+                        MonoInfoRow(label = "Bitrate", value = videoBitrate)
+                        MonoInfoRow(label = "Color Space", value = colorSpace)
+                        MonoInfoRow(label = "HDR Format", value = hdrFormat)
+
+                        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                    }
 
                     // Audio Section
-                    SectionHeader(title = "AUDIO")
-                    MonoInfoRow(label = "Codec", value = audioCodec)
-                    MonoInfoRow(label = "Channels", value = audioChannels)
+                    SectionHeader(title = "AUDIO & DECODING")
+                    MonoInfoRow(label = "Quality Tier", value = qualityInfo.badgeText)
+                    MonoInfoRow(label = "Format", value = qualityInfo.formatFormatted)
+                    if (qualityInfo.bitDepthFormatted != null) {
+                        MonoInfoRow(label = "Bit Depth", value = qualityInfo.bitDepthFormatted!!)
+                    }
                     MonoInfoRow(label = "Sample rate", value = sampleRate)
+                    MonoInfoRow(label = "Channels", value = qualityInfo.channelLayoutFormatted ?: audioChannels)
                     MonoInfoRow(label = "Bitrate", value = audioBitrate)
+                    MonoInfoRow(
+                        label = "Decoder Engine",
+                        value = if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform",
+                    )
 
                     Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
@@ -1311,20 +1562,50 @@ fun MediaInfoSheet(
                 }
             }
 
-            Button(
-                onClick = {
-                    clipboardManager.setText(AnnotatedString(mediaInfoText))
-                    copied = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LumioTheme.colors.surfaceContainerHigh,
-                    contentColor = LumioTheme.colors.primary,
-                ),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile),
+                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
             ) {
-                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
-                Text(text = if (copied) "Copied to Clipboard!" else "Copy Media Info")
+                Button(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(mediaInfoText))
+                        copied = true
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.surfaceContainerHigh,
+                        contentColor = LumioTheme.colors.primary,
+                    ),
+                ) {
+                    Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
+                    Text(text = if (copied) "Copied!" else "Copy Info")
+                }
+
+                if (onDeleteClick != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onDeleteClick()
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = LumioTheme.colors.error,
+                        ),
+                        border = BorderStroke(1.dp, LumioTheme.colors.error.copy(alpha = 0.5f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = LumioTheme.colors.error,
+                        )
+                        Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
+                        Text(text = "Delete File", color = LumioTheme.colors.error)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
@@ -1575,6 +1856,9 @@ fun EqualizerSheet(
     onSelectPreset: (Int) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    onLoudnessGainChange: (Int) -> Unit = {},
+    onToggleDialogueClarity: (Boolean) -> Unit = {},
+    onToggleVolumeLeveling: (Boolean) -> Unit = {},
 ) {
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -1614,9 +1898,9 @@ fun EqualizerSheet(
                     checked = equalizerState.isEnabled,
                     onCheckedChange = onToggleEnabled,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
+                        checkedThumbColor = LumioTheme.colors.onPrimary,
                         checkedTrackColor = LumioTheme.colors.primary,
-                        uncheckedThumbColor = LumioTheme.colors.onSurfaceVariant,
+                        uncheckedThumbColor = LumioTheme.colors.outline,
                         uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest,
                     ),
                 )
@@ -1639,6 +1923,144 @@ fun EqualizerSheet(
                     )
                 }
             } else {
+                // Audio Boost (Loudness Enhancer up to +20 dB)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerHigh)
+                        .padding(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = null,
+                                tint = if (equalizerState.loudnessGainMb > 0) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Audio Boost (Loudness)",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                        val gainDb = equalizerState.loudnessGainMb / 100
+                        val percent = (equalizerState.loudnessGainMb / 1200f * 100).toInt()
+                        Text(
+                            text = if (equalizerState.loudnessGainMb == 0) "Off" else "+${gainDb} dB ($percent%)",
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (equalizerState.loudnessGainMb > 0) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Slider(
+                        value = equalizerState.loudnessGainMb.toFloat(),
+                        onValueChange = { onLoudnessGainChange(it.toInt()) },
+                        valueRange = 0f..1200f,
+                        enabled = equalizerState.isEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LumioTheme.colors.primary,
+                            activeTrackColor = LumioTheme.colors.primary,
+                            inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                // Speech & Dialogue Clarity (Night Mode)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Speech Clarity (Night Mode)",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Boosts vocal clarity while softening loud explosions",
+                                style = LumioTheme.typography.labelSmall,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+
+                        Switch(
+                            checked = equalizerState.isDialogueClarityEnabled,
+                            onCheckedChange = onToggleDialogueClarity,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = LumioTheme.colors.onPrimary,
+                                checkedTrackColor = LumioTheme.colors.primary,
+                                uncheckedThumbColor = LumioTheme.colors.outline,
+                                uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                            ),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                // Intelligent Volume Leveling (Night Mode Normalizer)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Intelligent Volume Leveling",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Auto-normalizes track volume to prevent loud audio spikes",
+                                style = LumioTheme.typography.labelSmall,
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+
+                        Switch(
+                            checked = equalizerState.isVolumeLevelingEnabled,
+                            onCheckedChange = onToggleVolumeLeveling,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = LumioTheme.colors.onPrimary,
+                                checkedTrackColor = LumioTheme.colors.primary,
+                                uncheckedThumbColor = LumioTheme.colors.outline,
+                                uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                            ),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+
                 // Presets Carousel
                 if (equalizerState.presets.isNotEmpty()) {
                     Text(
@@ -2047,58 +2469,29 @@ fun DecoderSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                .padding(vertical = LumioTheme.spacing.space8),
         ) {
-            Text(
-                text = "Decoder Selection",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurface,
+            LumioSheetHeader(
+                title = "Decoder Engine",
+                subtitle = "Choose hardware or software video decoding",
+                icon = Icons.Default.Settings,
             )
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8)) {
-                items(options) { (priority, title, description) ->
+            Column(verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space4)) {
+                options.forEach { (priority, title, description) ->
                     val isSelected = priority == currentPriority
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.12f) else Color.Transparent)
-                            .clickable {
-                                onPrioritySelect(priority)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 12.dp, vertical = LumioTheme.spacing.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                style = LumioTheme.typography.bodyLarge.copy(
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = description,
-                                style = LumioTheme.typography.labelSmall,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-
-                        if (isSelected) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = LumioTheme.colors.primary,
-                            )
-                        }
-                    }
+                    LumioSheetTile(
+                        title = title,
+                        subtitle = description,
+                        isSelected = isSelected,
+                        leadingIcon = Icons.Default.Settings,
+                        onClick = {
+                            onPrioritySelect(priority)
+                            onDismiss()
+                        },
+                    )
                 }
             }
 
@@ -2106,4 +2499,187 @@ fun DecoderSheet(
         }
     }
 }
+
+@Composable
+fun MoreOptionsSheet(
+    uiState: org.lumio.feature.player.PlayerUiState,
+    onToggleLock: () -> Unit,
+    onSelectDecoder: () -> Unit,
+    onSelectSleepTimer: () -> Unit,
+    onSelectMediaInfo: () -> Unit,
+    onToggleStats: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onTakeScreenshot: () -> Unit = {},
+    onToggleQuickAction: (org.lumio.feature.player.PlayerQuickAction) -> Unit = {},
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isCustomizingBar by remember { mutableStateOf(false) }
+
+    LumioBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = LumioTheme.spacing.space8),
+        ) {
+            LumioSheetHeader(
+                title = "Playback Options",
+                subtitle = "Preferences and tools for active media",
+                icon = Icons.Default.Settings,
+            )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+            // Quick Actions Customization Tile
+            LumioSheetTile(
+                title = "Customize Quick-Action Bar",
+                subtitle = "${uiState.quickActions.size} favorite tools on player bar",
+                leadingIcon = Icons.Default.Tune,
+                onClick = { isCustomizingBar = !isCustomizingBar },
+            )
+
+            if (isCustomizingBar) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Select tools to show directly on the player bar (up to 5):",
+                        style = LumioTheme.typography.labelSmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    org.lumio.feature.player.PlayerQuickAction.entries.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            rowItems.forEach { action ->
+                                val isSelected = uiState.quickActions.contains(action)
+                                Surface(
+                                    onClick = { onToggleQuickAction(action) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surface,
+                                    border = BorderStroke(1.dp, if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = action.label,
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                        color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 0. Capture Frame
+            LumioSheetTile(
+                title = "Capture Frame",
+                subtitle = "Save pristine uncompressed frame to Pictures/Lumio",
+                leadingIcon = Icons.Default.CameraAlt,
+                onClick = {
+                    onDismiss()
+                    onTakeScreenshot()
+                },
+            )
+
+            // 1. Lock Screen Action
+            LumioSheetTile(
+                title = "Lock Screen",
+                subtitle = "Disable gestures and controls during playback",
+                leadingIcon = Icons.Default.Lock,
+                onClick = {
+                    onDismiss()
+                    onToggleLock()
+                },
+            )
+
+            // 2. Decoder
+            val decoderSubtitle = when (uiState.decoderPriority) {
+                org.lumio.core.model.playback.DecoderPriority.AUTO -> "Auto (Hardware with SW fallback)"
+                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Force Hardware (MediaCodec)"
+                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Force Software (FFmpeg)"
+            }
+            LumioSheetTile(
+                title = "Decoder Engine",
+                subtitle = decoderSubtitle,
+                leadingIcon = Icons.Default.Settings,
+                onClick = {
+                    onDismiss()
+                    onSelectDecoder()
+                },
+            )
+
+            // 3. Sleep Timer
+            val timerSubtitle = if (uiState.sleepTimerRemainingMinutes != null) {
+                "${uiState.sleepTimerRemainingMinutes} minutes remaining"
+            } else {
+                "Turn off playback automatically"
+            }
+            LumioSheetTile(
+                title = "Sleep Timer",
+                subtitle = timerSubtitle,
+                leadingIcon = Icons.Default.Timer,
+                onClick = {
+                    onDismiss()
+                    onSelectSleepTimer()
+                },
+            )
+
+            // 4. Media Info
+            LumioSheetTile(
+                title = "Media Information",
+                subtitle = "Resolution, codecs, and stream properties",
+                leadingIcon = Icons.Default.Info,
+                onClick = {
+                    onDismiss()
+                    onSelectMediaInfo()
+                },
+            )
+
+            // 5. Stats for Nerds
+            LumioSheetTile(
+                title = "Stats for Nerds (HUD)",
+                subtitle = if (uiState.debugOverlayEnabled) "Enabled" else "Disabled",
+                isSelected = uiState.debugOverlayEnabled,
+                leadingIcon = Icons.Default.BugReport,
+                onClick = {
+                    onDismiss()
+                    onToggleStats()
+                },
+            )
+
+            androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
+            )
+
+            // 6. Delete File (Destructive)
+            LumioSheetTile(
+                title = "Delete File",
+                subtitle = "Permanently remove this file from your device",
+                leadingIcon = Icons.Default.Delete,
+                contentColor = LumioTheme.colors.error,
+                onClick = {
+                    onDismiss()
+                    onDeleteClick()
+                },
+            )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+        }
+    }
+}
+
 

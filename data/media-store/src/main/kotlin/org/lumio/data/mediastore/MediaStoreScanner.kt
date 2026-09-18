@@ -61,7 +61,7 @@ class MediaStoreScanner @Inject constructor(
         }
     }.flowOn(ioDispatcher)
 
-    suspend fun performFullScan(): ScanResult = withContext(ioDispatcher) {
+    suspend fun performFullScan(existingIdLookup: Map<String, String> = emptyMap()): ScanResult = withContext(ioDispatcher) {
         val rawVideos = queryMediaStoreVideos()
         val rawAudios = queryMediaStoreAudio()
         val items = mutableListOf<MediaItemEntity>()
@@ -71,6 +71,8 @@ class MediaStoreScanner @Inject constructor(
         for (raw in rawVideos) {
             try {
                 val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, raw.mediaStoreId)
+                val uriStr = contentUri.toString()
+                val pathStr = raw.path ?: ""
                 val metadata = if (raw.durationMs <= 0 || raw.width == null) {
                     try {
                         metadataExtractor.extract(contentUri)
@@ -81,7 +83,9 @@ class MediaStoreScanner @Inject constructor(
                     ExtractedMetadata()
                 }
 
-                val itemId = generateStableId(contentUri.toString(), raw.sizeBytes, raw.modifiedAt)
+                val itemId = existingIdLookup[uriStr]
+                    ?: (if (pathStr.isNotBlank()) existingIdLookup[pathStr] else null)
+                    ?: generateStableId(uriStr, raw.sizeBytes, 0L)
                 val folderId = generateStableId(raw.folderPath, 0L, 0L)
 
                 val item = MediaItemEntity(
@@ -152,7 +156,11 @@ class MediaStoreScanner @Inject constructor(
         for (raw in rawAudios) {
             try {
                 val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, raw.mediaStoreId)
-                val itemId = generateStableId(contentUri.toString(), raw.sizeBytes, raw.modifiedAt)
+                val uriStr = contentUri.toString()
+                val pathStr = raw.path ?: ""
+                val itemId = existingIdLookup[uriStr]
+                    ?: (if (pathStr.isNotBlank()) existingIdLookup[pathStr] else null)
+                    ?: generateStableId(uriStr, raw.sizeBytes, 0L)
                 val folderId = generateStableId(raw.folderPath, 0L, 0L)
 
                 val item = MediaItemEntity(
@@ -485,7 +493,7 @@ class MediaStoreScanner @Inject constructor(
     }
 
     private fun generateStableId(uri: String, sizeBytes: Long, modifiedAt: Long): String {
-        val input = "$uri:$sizeBytes:$modifiedAt"
+        val input = if (modifiedAt > 0L) "$uri:$sizeBytes:$modifiedAt" else "$uri:$sizeBytes"
         val bytes = MessageDigest.getInstance("MD5").digest(input.toByteArray())
         return bytes.joinToString("") { "%02x".format(it) }
     }

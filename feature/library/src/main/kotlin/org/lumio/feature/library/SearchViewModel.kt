@@ -4,17 +4,24 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.lumio.core.coroutine.AppDispatchers
+import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import javax.inject.Inject
@@ -31,6 +38,8 @@ data class SearchUiState(
     val isLoading: Boolean = false,
     val results: List<MediaItem> = emptyList(),
     val totalMediaCount: Int = 0,
+    val positions: Map<String, PlaybackPosition> = emptyMap(),
+    val recentSearches: List<String> = emptyList(),
 )
 
 @HiltViewModel
@@ -38,6 +47,7 @@ class SearchViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
     savedStateHandle: SavedStateHandle,
+    @Dispatcher(AppDispatchers.Default) private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     private val _query = MutableStateFlow(savedStateHandle.get<String>("initialQuery") ?: "")
@@ -45,6 +55,9 @@ class SearchViewModel @Inject constructor(
 
     private val _selectedFilter = MutableStateFlow(SearchFilter.ALL)
     val selectedFilter: StateFlow<SearchFilter> = _selectedFilter.asStateFlow()
+
+    private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.viewMode }
@@ -55,12 +68,18 @@ class SearchViewModel @Inject constructor(
         )
 
     private val allMediaFlow = mediaRepository.getAllMedia()
+    private val positionsFlow = mediaRepository.getAllPlaybackPositions()
+
+    @OptIn(FlowPreview::class)
+    private val debouncedQuery = _query.debounce { if (it.isEmpty()) 0L else 180L }
 
     val uiState: StateFlow<SearchUiState> = combine(
-        _query,
+        debouncedQuery,
         _selectedFilter,
         allMediaFlow,
-    ) { query, filter, allMedia ->
+        positionsFlow,
+        _recentSearches,
+    ) { query, filter, allMedia, positions, recent ->
         val trimmedQuery = query.trim()
         val filteredByType = when (filter) {
             SearchFilter.ALL -> allMedia
@@ -75,6 +94,8 @@ class SearchViewModel @Inject constructor(
                 isLoading = false,
                 results = emptyList(),
                 totalMediaCount = allMedia.size,
+                positions = positions,
+                recentSearches = recent,
             )
         } else {
             val terms = trimmedQuery.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -118,13 +139,15 @@ class SearchViewModel @Inject constructor(
                 isLoading = false,
                 results = ranked,
                 totalMediaCount = allMedia.size,
+                positions = positions,
+                recentSearches = recent,
             )
         }
     }
-        .flowOn(Dispatchers.Default)
+        .flowOn(defaultDispatcher)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = SearchUiState(isLoading = true),
         )
 
@@ -138,6 +161,25 @@ class SearchViewModel @Inject constructor(
 
     fun clearQuery() {
         _query.value = ""
+    }
+
+    fun saveSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            _recentSearches.update { list ->
+                (listOf(trimmed) + list.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
+            }
+        }
+    }
+
+    fun removeRecentSearch(query: String) {
+        _recentSearches.update { list ->
+            list.filterNot { it.equals(query, ignoreCase = true) }
+        }
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
     }
 
     fun setViewMode(mode: String) {

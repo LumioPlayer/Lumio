@@ -1,40 +1,50 @@
 package org.lumio.feature.playlists
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import org.lumio.core.designsystem.component.state.EmptyState
-import org.lumio.core.designsystem.component.topbar.LumioTopBar
-import org.lumio.core.designsystem.theme.LumioTheme
-import org.lumio.core.model.playlist.Playlist
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +54,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.lumio.core.designsystem.component.state.EmptyState
+import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.repository.MediaRepository
 import javax.inject.Inject
 
@@ -62,11 +76,18 @@ class PlaylistsViewModel @Inject constructor(
             mediaRepository.createPlaylist(title)
         }
     }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            mediaRepository.deletePlaylist(playlistId)
+        }
+    }
 }
 
 @Composable
 fun PlaylistsRoute(
     onPlaylistClick: (Playlist) -> Unit,
+    onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: PlaylistsViewModel = hiltViewModel(),
 ) {
@@ -114,6 +135,8 @@ fun PlaylistsRoute(
         playlists = playlists,
         onPlaylistClick = onPlaylistClick,
         onCreatePlaylistClick = { showCreateDialog = true },
+        onBackClick = onBackClick,
+        onDeletePlaylist = viewModel::deletePlaylist,
         modifier = modifier,
     )
 }
@@ -123,12 +146,45 @@ fun PlaylistsScreen(
     playlists: List<Playlist>,
     onPlaylistClick: (Playlist) -> Unit,
     onCreatePlaylistClick: () -> Unit,
+    onBackClick: () -> Unit = {},
+    onDeletePlaylist: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
+
+    if (playlistPendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { playlistPendingDelete = null },
+            title = { Text(text = "Delete Playlist?", style = LumioTheme.typography.titleMedium) },
+            text = { Text("Are you sure you want to delete \"${playlistPendingDelete?.title}\"? The media files will not be deleted.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        playlistPendingDelete?.id?.let(onDeletePlaylist)
+                        playlistPendingDelete = null
+                    },
+                ) {
+                    Text("Delete", color = LumioTheme.colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistPendingDelete = null }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            containerColor = LumioTheme.colors.surfaceContainer,
+        )
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = LumioTheme.colors.background,
-        topBar = { LumioTopBar(title = "Playlists") },
+        topBar = {
+            LumioTopBar(
+                title = "Playlists",
+                onBackClick = onBackClick,
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onCreatePlaylistClick,
@@ -146,38 +202,114 @@ fun PlaylistsScreen(
         ) {
             if (playlists.isEmpty()) {
                 EmptyState(
-                    title = "No playlists",
-                    description = "Create custom playlists to organize your favorite movies, series, or video clips.",
+                    title = "No playlists yet",
+                    description = "Create custom playlists to organize your favorite movies, songs, or video clips.",
                     actionLabel = "Create Playlist",
                     onActionClick = onCreatePlaylistClick,
                 )
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(LumioTheme.spacing.marginMobile),
+                    contentPadding = PaddingValues(
+                        start = LumioTheme.spacing.marginMobile,
+                        end = LumioTheme.spacing.marginMobile,
+                        top = LumioTheme.spacing.marginMobile,
+                        bottom = 168.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
                 ) {
                     items(playlists, key = { it.id }) { playlist ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LumioTheme.colors.surfaceContainer)
-                                .clickable { onPlaylistClick(playlist) }
-                                .padding(LumioTheme.spacing.space16),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        var showMenu by remember { mutableStateOf(false) }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = LumioTheme.colors.surfaceContainer,
+                            onClick = { onPlaylistClick(playlist) },
                         ) {
-                            Column {
-                                Text(
-                                    text = playlist.title,
-                                    style = LumioTheme.typography.titleMedium,
-                                    color = LumioTheme.colors.onSurface,
-                                )
-                                Text(
-                                    text = "${playlist.itemCount} items",
-                                    style = LumioTheme.typography.bodySmall,
-                                    color = LumioTheme.colors.onSurfaceVariant,
-                                )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LumioTheme.colors.surfaceContainerHighest),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(14.dp))
+
+                                    Column {
+                                        Text(
+                                            text = playlist.title,
+                                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${playlist.itemCount} ${if (playlist.itemCount == 1) "track" else "tracks"}",
+                                            style = LumioTheme.typography.bodySmall,
+                                            color = LumioTheme.colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+
+                                Box {
+                                    IconButton(onClick = { showMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Options",
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = showMenu,
+                                        onDismissRequest = { showMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Open Playlist") },
+                                            leadingIcon = {
+                                                Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                onPlaylistClick(playlist)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete Playlist", color = LumioTheme.colors.error) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteOutline,
+                                                    contentDescription = null,
+                                                    tint = LumioTheme.colors.error,
+                                                )
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                playlistPendingDelete = playlist
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

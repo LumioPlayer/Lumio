@@ -10,6 +10,8 @@ import org.lumio.data.database.entity.BookmarkEntity
 import org.lumio.data.database.entity.FavoriteEntity
 import org.lumio.data.database.entity.FolderEntity
 import org.lumio.data.database.entity.ScanLocationEntity
+import org.lumio.data.database.entity.TrashEntity
+import org.lumio.data.database.entity.VaultEntity
 import org.lumio.data.database.entity.WatchHistoryEntity
 
 @Dao
@@ -30,6 +32,9 @@ interface HistoryDao {
     )
     suspend fun pruneHistory(keepCount: Int = 500)
 
+    @Query("DELETE FROM watch_history WHERE mediaItemId = :mediaItemId")
+    suspend fun deleteHistoryForMedia(mediaItemId: String)
+
     @Query("DELETE FROM watch_history")
     suspend fun clearHistory()
 }
@@ -42,6 +47,12 @@ interface FolderDao {
 
     @Upsert
     suspend fun upsertFolders(folders: List<FolderEntity>)
+
+    @Query("SELECT id FROM folders")
+    suspend fun getAllFolderIds(): List<String>
+
+    @Query("DELETE FROM folders WHERE id IN (:ids)")
+    suspend fun deleteFolders(ids: List<String>)
 
     @Query("DELETE FROM folders WHERE id NOT IN (:validIds)")
     suspend fun deleteStaleFolders(validIds: List<String>)
@@ -88,3 +99,52 @@ interface ScanLocationDao {
     @Query("DELETE FROM scan_locations WHERE id = :id")
     suspend fun deleteLocation(id: String)
 }
+
+@Dao
+interface TrashDao {
+    @Query("SELECT * FROM trash_items ORDER BY trashedAt DESC")
+    fun getAllTrashed(): Flow<List<TrashEntity>>
+
+    @Query("SELECT mediaItemId FROM trash_items")
+    fun getTrashedIds(): Flow<List<String>>
+
+    @Query("SELECT mediaItemId FROM trash_items")
+    suspend fun getTrashedIdList(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrash(item: TrashEntity)
+
+    @Query("DELETE FROM trash_items WHERE mediaItemId = :mediaItemId")
+    suspend fun restoreItem(mediaItemId: String)
+
+    @Query("DELETE FROM trash_items")
+    suspend fun emptyTrash()
+
+    @Query("SELECT * FROM trash_items WHERE trashedAt < :cutoffTimestamp")
+    suspend fun getExpiredTrash(cutoffTimestamp: Long): List<TrashEntity>
+
+    @Query("DELETE FROM trash_items WHERE trashedAt < :cutoffTimestamp")
+    suspend fun deleteExpiredTrash(cutoffTimestamp: Long)
+}
+
+@Dao
+interface VaultDao {
+    @Query("SELECT * FROM vault_items ORDER BY addedAt DESC")
+    fun getAllVaulted(): Flow<List<VaultEntity>>
+
+    @Query("SELECT mediaItemId FROM vault_items")
+    fun getVaultedIds(): Flow<List<String>>
+
+    @Query("SELECT mediaItemId FROM vault_items")
+    suspend fun getVaultedIdList(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVault(item: VaultEntity)
+
+    @Query("DELETE FROM vault_items WHERE mediaItemId = :mediaItemId")
+    suspend fun removeFromVault(mediaItemId: String)
+
+    @Query("DELETE FROM vault_items")
+    suspend fun clearVault()
+}
+

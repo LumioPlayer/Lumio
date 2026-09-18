@@ -17,9 +17,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +50,10 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.platform.util.TimeFormatter
+
+private fun coil.request.ImageRequest.Builder.videoFrameMillis(frameMillis: Long) =
+    setParameter("coil#video_frame_millis", frameMillis, frameMillis.toString())
+
 
 enum class CardFormat(val ratio: Float, val defaultWidth: Dp) {
     LANDSCAPE(16f / 9f, 220.dp),
@@ -54,10 +73,26 @@ fun MediaCard(
     thumbnailUrl: Any? = null,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    val coroutineScope = rememberCoroutineScope()
+    var isPeeking by remember { mutableStateOf(false) }
+    var peekTimeMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isPeeking) {
+        if (isPeeking && !mediaItem.isAudio && mediaItem.durationMs > 2000L) {
+            val step = (mediaItem.durationMs / 6).coerceAtLeast(1000L)
+            var current = step
+            while (isActive) {
+                peekTimeMs = current
+                delay(700L)
+                current = (current + step) % mediaItem.durationMs
+            }
+        }
+    }
+
+    val baseModifier = if (modifier == Modifier) Modifier.width(format.defaultWidth) else modifier
 
     Column(
-        modifier = modifier
-            .width(format.defaultWidth)
+        modifier = baseModifier
             .combinedClickable(
                 onClick = { onClick(mediaItem) },
                 onLongClick = onLongClick?.let { { it(mediaItem) } },
@@ -92,12 +127,48 @@ fun MediaCard(
             }
 
             if (effectiveModel != null) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val imageRequest = remember(effectiveModel, isPeeking, peekTimeMs) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(effectiveModel)
+                        .apply {
+                            if (isPeeking && peekTimeMs > 0L) {
+                                videoFrameMillis(peekTimeMs)
+                            }
+                        }
+                        .crossfade(150)
+                        .build()
+                }
                 AsyncImage(
-                    model = effectiveModel,
+                    model = imageRequest,
                     contentDescription = mediaItem.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+
+            // Silent Video Peek Indicator
+            if (isPeeking) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(2.dp, LumioTheme.colors.primary, RoundedCornerShape(12.dp)),
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.8f),
+                    border = BorderStroke(1.dp, LumioTheme.colors.primary),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = "PEEK ▶",
+                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LumioTheme.colors.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
 
             // Audio Play Button Overlay (Bottom-Right)
@@ -120,17 +191,30 @@ fun MediaCard(
                 }
             }
 
-            // Duration Badge for Videos (Bottom-Right)
-            if (!mediaItem.isAudio && mediaItem.durationMs > 0) {
+            // Smart Duration / Time-Remaining Pill (Bottom Right)
+            val pillText = remember(mediaItem.id, mediaItem.durationMs, progress) {
+                val remainingMs = if (progress in 0.05f..0.92f && mediaItem.durationMs > 0) {
+                    (mediaItem.durationMs * (1f - progress)).toLong()
+                } else 0L
+
+                when {
+                    progress >= 0.92f -> "Watched"
+                    remainingMs > 60_000L -> "${remainingMs / 60_000L}m left"
+                    mediaItem.durationMs > 0L -> TimeFormatter.formatDuration(mediaItem.durationMs)
+                    else -> null
+                }
+            }
+
+            if (!pillText.isNullOrBlank()) {
                 Text(
-                    text = TimeFormatter.formatDuration(mediaItem.durationMs),
-                    style = LumioTheme.typography.labelSmall,
-                    color = Color.White,
+                    text = pillText,
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (progress in 0.05f..0.92f) LumioTheme.colors.primary else Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
                         .background(
-                            color = Color.Black.copy(alpha = 0.75f),
+                            color = Color.Black.copy(alpha = 0.8f),
                             shape = RoundedCornerShape(4.dp),
                         )
                         .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -160,31 +244,34 @@ fun MediaCard(
             color = LumioTheme.colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
         )
 
         // Metadata Subtitle
-        val subtitleText = if (mediaItem.isAudio) {
-            buildString {
-                if (!mediaItem.artist.isNullOrBlank()) append(mediaItem.artist)
-                if (!mediaItem.album.isNullOrBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(mediaItem.album)
-                } else if (mediaItem.folderName.isNotBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(mediaItem.folderName)
+        val subtitleText = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.artist, mediaItem.album, mediaItem.folderName) {
+            if (mediaItem.isAudio) {
+                buildString {
+                    if (!mediaItem.artist.isNullOrBlank()) append(mediaItem.artist)
+                    if (!mediaItem.album.isNullOrBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.album)
+                    } else if (mediaItem.folderName.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.folderName)
+                    }
                 }
-            }
-        } else {
-            buildString {
-                mediaItem.formattedResolution?.let { append(it) }
-                if (mediaItem.sizeBytes > 0) {
-                    val mb = mediaItem.sizeBytes / (1024.0 * 1024.0)
-                    val sizeFormatted = if (mb >= 1000) "%.1f GB".format(mb / 1024.0) else "${mb.toInt()} MB"
-                    if (isNotEmpty()) append(" • ")
-                    append(sizeFormatted)
-                } else if (mediaItem.folderName.isNotBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(mediaItem.folderName)
+            } else {
+                buildString {
+                    mediaItem.formattedResolution?.let { append(it) }
+                    if (mediaItem.sizeBytes > 0) {
+                        val mb = mediaItem.sizeBytes / (1024.0 * 1024.0)
+                        val sizeFormatted = if (mb >= 1000) "%.1f GB".format(mb / 1024.0) else "${mb.toInt()} MB"
+                        if (isNotEmpty()) append(" • ")
+                        append(sizeFormatted)
+                    } else if (mediaItem.folderName.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.folderName)
+                    }
                 }
             }
         }
@@ -192,10 +279,11 @@ fun MediaCard(
         if (subtitleText.isNotBlank()) {
             Text(
                 text = subtitleText,
-                style = LumioTheme.typography.labelSmall,
+                style = LumioTheme.typography.bodySmall,
                 color = LumioTheme.colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
     }

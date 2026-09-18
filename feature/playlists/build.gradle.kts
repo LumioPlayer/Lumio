@@ -9,6 +9,7 @@ android {
 dependencies {
     implementation(project(":data:repository"))
     implementation(project(":media:playback-api"))
+    implementation(libs.coil.compose)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)

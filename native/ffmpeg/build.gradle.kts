@@ -7,5 +7,6 @@ android {
 }
 
 dependencies {
+    api(libs.jellyfin.media3.ffmpeg)
     implementation(libs.androidx.core.ktx)
 }

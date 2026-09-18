@@ -27,21 +27,30 @@ class DefaultMediaRepositoryTest {
     private val mockFolderDao = mockk<FolderDao>(relaxed = true)
     private val mockFavoriteDao = mockk<FavoriteDao>(relaxed = true)
     private val mockPlaylistDao = mockk<org.lumio.data.database.dao.PlaylistDao>(relaxed = true)
+    private val mockTrashDao = mockk<org.lumio.data.database.dao.TrashDao>(relaxed = true)
+    private val mockVaultDao = mockk<org.lumio.data.database.dao.VaultDao>(relaxed = true)
     private val mockHistoryDao = mockk<org.lumio.data.database.dao.HistoryDao>(relaxed = true)
     private val mockScanner = mockk<MediaStoreScanner>(relaxed = true)
+    private val mockThumbnailCache = mockk<org.lumio.data.thumbnail.ThumbnailCache>(relaxed = true)
 
     private lateinit var repository: DefaultMediaRepository
 
     @Before
     fun setUp() {
+        coEvery { mockTrashDao.getTrashedIds() } returns flowOf(emptyList())
+        coEvery { mockVaultDao.getVaultedIds() } returns flowOf(emptyList())
+
         repository = DefaultMediaRepository(
             mediaDao = mockMediaDao,
             playbackPositionDao = mockPositionDao,
             folderDao = mockFolderDao,
             favoriteDao = mockFavoriteDao,
             playlistDao = mockPlaylistDao,
+            trashDao = mockTrashDao,
+            vaultDao = mockVaultDao,
             historyDao = mockHistoryDao,
             mediaStoreScanner = mockScanner,
+            thumbnailCache = mockThumbnailCache,
             ioDispatcher = testDispatcher,
         )
     }

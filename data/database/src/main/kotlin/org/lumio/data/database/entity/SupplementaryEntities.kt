@@ -105,3 +105,45 @@ fun ScanLocationEntity.asExternalModel(): ScanLocation = ScanLocation(
     lastScannedAt = lastScannedAt,
     isEnabled = isEnabled,
 )
+
+@Entity(
+    tableName = "trash_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = MediaItemEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mediaItemId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["mediaItemId"], unique = true),
+        Index(value = ["trashedAt"]),
+    ],
+)
+data class TrashEntity(
+    @PrimaryKey val mediaItemId: String,
+    val trashedAt: Long = System.currentTimeMillis(),
+    val originalPath: String? = null,
+)
+
+@Entity(
+    tableName = "vault_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = MediaItemEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mediaItemId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["mediaItemId"], unique = true),
+        Index(value = ["addedAt"]),
+    ],
+)
+data class VaultEntity(
+    @PrimaryKey val mediaItemId: String,
+    val addedAt: Long = System.currentTimeMillis(),
+)
+

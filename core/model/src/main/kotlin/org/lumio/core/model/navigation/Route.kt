@@ -14,6 +14,12 @@ sealed interface Route {
     data class Library(val category: String? = null) : Route
 
     @Serializable
+    data object Videos : Route
+
+    @Serializable
+    data object Music : Route
+
+    @Serializable
     data class Folder(val folderId: String, val title: String) : Route
 
     @Serializable
@@ -24,6 +30,9 @@ sealed interface Route {
 
     @Serializable
     data class Playlist(val playlistId: String) : Route
+
+    @Serializable
+    data object Playlists : Route
 
     @Serializable
     data object Favorites : Route

@@ -22,12 +22,15 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +41,7 @@ import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,8 +76,11 @@ fun MediaListItem(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
 ) {
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -102,6 +109,18 @@ fun MediaListItem(
                         contentDescription = null,
                         tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
                         modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .align(Alignment.BottomCenter),
+                        color = LumioTheme.colors.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
                     )
                 }
             }
@@ -160,8 +179,11 @@ fun MediaDetailedListItem(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
 ) {
+    val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -190,6 +212,18 @@ fun MediaDetailedListItem(
                         contentDescription = null,
                         tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
                         modifier = Modifier.size(28.dp),
+                    )
+                }
+
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter),
+                        color = LumioTheme.colors.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
                     )
                 }
             }
@@ -239,14 +273,16 @@ fun MediaDetailedListItem(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            val artistAlbum = buildString {
-                mediaItem.artist?.let { append(it) }
-                if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
-                    append(" • ")
+            val artistAlbum = remember(mediaItem.id, mediaItem.artist, mediaItem.album) {
+                buildString {
+                    mediaItem.artist?.let { append(it) }
+                    if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
+                        append(" • ")
+                    }
+                    mediaItem.album?.let { append(it) }
+                }.ifBlank {
+                    if (mediaItem.isVideo) "Video" else "Audio Track"
                 }
-                mediaItem.album?.let { append(it) }
-            }.ifBlank {
-                if (mediaItem.isVideo) "Video" else "Audio Track"
             }
 
             Text(
@@ -260,14 +296,17 @@ fun MediaDetailedListItem(
             Spacer(modifier = Modifier.height(3.dp))
 
             // Metadata row: size • date • duration
-            val metaParts = mutableListOf<String>()
-            if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
-            if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
-            if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+            val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
+                val metaParts = mutableListOf<String>()
+                if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
+                if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
+                if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+                metaParts.joinToString("  •  ")
+            }
 
-            if (metaParts.isNotEmpty()) {
+            if (metaFormatted.isNotEmpty()) {
                 Text(
-                    text = metaParts.joinToString("  •  "),
+                    text = metaFormatted,
                     style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = LumioTheme.colors.outline,
                     maxLines = 1,
@@ -333,11 +372,20 @@ fun FolderListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
-            val subtext = if (folder.itemCount > 0) "${folder.itemCount} items" else "Folder"
+            val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
+            val subtext = buildString {
+                if (folder.itemCount > 0) append("${folder.itemCount} ${if (folder.itemCount == 1) "item" else "items"}")
+                if (relativePath.isNotBlank() && relativePath != folder.name) {
+                    if (isNotEmpty()) append(" • ")
+                    append(relativePath)
+                }
+            }.ifBlank { "Folder" }
             Text(
                 text = subtext,
                 style = LumioTheme.typography.labelSmall,
                 color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -400,11 +448,13 @@ fun FolderDetailedListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
-            val meta = buildString {
-                if (folder.itemCount > 0) append("${folder.itemCount} items")
-                if (folder.totalSizeBytes > 0) {
-                    if (isNotEmpty()) append("  •  ")
-                    append(formatBytes(folder.totalSizeBytes))
+            val meta = remember(folder.id, folder.itemCount, folder.totalSizeBytes) {
+                buildString {
+                    if (folder.itemCount > 0) append("${folder.itemCount} items")
+                    if (folder.totalSizeBytes > 0) {
+                        if (isNotEmpty()) append("  •  ")
+                        append(formatBytes(folder.totalSizeBytes))
+                    }
                 }
             }
             if (meta.isNotEmpty()) {

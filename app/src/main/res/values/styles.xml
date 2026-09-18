@@ -5,7 +5,7 @@
         <item name="android:statusBarColor">#0F172A</item>
         <item name="android:navigationBarColor">#0F172A</item>
         <item name="android:windowSplashScreenBackground">#0F172A</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_lumio_logo</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
     </style>
 </resources>

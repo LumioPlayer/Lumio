@@ -201,12 +201,12 @@ fun HeroMedia(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Resume Button (Orange filled pill with black text)
+                // Resume Button (Theme primary filled pill with onPrimary text)
                 Button(
                     onClick = { onResumeClick(mediaItem) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = LumioTheme.colors.primary,
-                        contentColor = Color.Black,
+                        contentColor = LumioTheme.colors.onPrimary,
                     ),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 8.dp),
@@ -214,14 +214,14 @@ fun HeroMedia(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = Color.Black,
+                        tint = LumioTheme.colors.onPrimary,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (progress > 0f) "Resume" else "Play",
                         fontWeight = FontWeight.Bold,
-                        color = Color.Black,
+                        color = LumioTheme.colors.onPrimary,
                     )
                 }
 
