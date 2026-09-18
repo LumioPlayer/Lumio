@@ -57,8 +57,10 @@ import org.lumio.feature.library.FolderRoute
 import org.lumio.feature.library.FoldersRoute
 import org.lumio.feature.library.HomeRoute
 import org.lumio.feature.library.LibraryRoute
+import org.lumio.feature.library.MusicRoute
 import org.lumio.feature.library.OnboardingScreen
 import org.lumio.feature.library.SearchRoute
+import org.lumio.feature.library.VideosRoute
 import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.playlists.PlaylistsRoute
@@ -132,8 +134,9 @@ fun LumioApp(
             navController.navigate(Route.Player(initialMediaUri))
         }
     }
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
+    // Collect the full backstack so we can walk it to find the nearest tab screen
+    val navBackStack by navController.currentBackStack.collectAsStateWithLifecycle()
+    val currentRoute = navBackStack.lastOrNull()?.destination?.route
 
     val isOnboardingScreen = currentRoute?.contains("Onboarding") == true
     val isPlayerScreen = currentRoute?.contains("Player") == true
@@ -141,17 +144,27 @@ fun LumioApp(
     val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
-    val currentDestination = when {
-        currentRoute?.contains("Folders") == true || currentRoute?.contains("Folder") == true -> LumioNavDestination.FOLDERS
-        currentRoute?.contains("Library") == true -> {
-            val cat = runCatching { navBackStackEntry?.toRoute<Route.Library>()?.category }.getOrNull()
-            if (cat == "Audio") LumioNavDestination.MUSIC else LumioNavDestination.VIDEOS
+    // Walk the backstack from the TOP to find the nearest *tab-level* screen.
+    // This means sub-screens like Settings, History, Diagnostics etc. inherit the
+    // highlighted tab of the screen that launched them, instead of deselecting all tabs.
+    val currentDestination = navBackStack.lastOrNull { entry ->
+        val r = entry.destination.route ?: return@lastOrNull false
+        r.contains("Home") ||
+            r.contains("Videos") ||
+            r.contains("Music") ||
+            r.contains("Folder") || // covers Route.Folders AND Route.Folder (detail)
+            r.contains("Favorites") ||
+            r.contains("Search")
+    }?.destination?.route?.let { r ->
+        when {
+            r.contains("Videos") -> LumioNavDestination.VIDEOS
+            r.contains("Music") -> LumioNavDestination.MUSIC
+            r.contains("Folder") -> LumioNavDestination.FOLDERS
+            r.contains("Favorites") -> LumioNavDestination.FAVORITES
+            r.contains("Search") -> LumioNavDestination.SEARCH
+            else -> LumioNavDestination.HOME
         }
-        currentRoute?.contains("Search") == true -> LumioNavDestination.SEARCH
-        currentRoute?.contains("Favorites") == true -> LumioNavDestination.FAVORITES
-        currentRoute?.contains("Settings") == true -> LumioNavDestination.SETTINGS
-        else -> LumioNavDestination.HOME
-    }
+    } ?: LumioNavDestination.HOME
 
     Box(
         modifier = modifier
@@ -191,9 +204,46 @@ fun LumioApp(
                     onSearchClick = { navController.navigate(Route.Search()) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onHistoryClick = { navController.navigate(Route.History) },
-                    onCategoryClick = { category -> navController.navigate(Route.Library(category)) },
-                    onPlaylistsClick = { navController.navigate(Route.Playlist("")) },
+                    onCategoryClick = { category ->
+                        when (category) {
+                            "Videos" -> navController.navigate(Route.Videos)
+                            "Audio" -> navController.navigate(Route.Music)
+                            "Files" -> navController.navigate(Route.Folders)
+                            else -> navController.navigate(Route.Library(category))
+                        }
+                    },
+                    onPlaylistsClick = { navController.navigate(Route.Playlists) },
                     onFavoritesClick = { navController.navigate(Route.Favorites) },
+                )
+            }
+
+            composable<Route.Videos>(
+                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
+                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
+                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
+                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
+            ) {
+                VideosRoute(
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, false)) },
+                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                    onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
+                )
+            }
+
+            composable<Route.Music>(
+                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
+                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
+                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
+                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
+            ) {
+                MusicRoute(
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, true)) },
+                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                    onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
                 )
             }
 
@@ -416,50 +466,22 @@ fun LumioApp(
                 LumioBottomNavigation(
                     currentDestination = currentDestination,
                     onNavigateToDestination = { destination ->
+                        // Always pop everything above Home (without removing Home itself),
+                        // then navigate to the chosen tab root. This guarantees sub-screens
+                        // like Settings/History/Diagnostics are always dismissed on tab tap.
+                        val navOpts = androidx.navigation.navOptions {
+                            popUpTo<Route.Home> { inclusive = false }
+                            launchSingleTop = true
+                        }
                         when (destination) {
-                            LumioNavDestination.HOME -> navController.navigate(Route.Home) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    inclusive = false
-                                    saveState = false
-                                }
-                                launchSingleTop = true
-                                restoreState = false
-                            }
-                            LumioNavDestination.VIDEOS -> navController.navigate(Route.Library("Videos")) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.MUSIC -> navController.navigate(Route.Library("Audio")) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.LIBRARY -> navController.navigate(Route.Library()) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.SEARCH -> navController.navigate(Route.Search()) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                            LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            LumioNavDestination.HOME -> navController.navigate(Route.Home, navOpts)
+                            LumioNavDestination.VIDEOS -> navController.navigate(Route.Videos, navOpts)
+                            LumioNavDestination.MUSIC -> navController.navigate(Route.Music, navOpts)
+                            LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders, navOpts)
+                            LumioNavDestination.SEARCH -> navController.navigate(Route.Search(), navOpts)
+                            LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites, navOpts)
+                            LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings, navOpts)
+                            LumioNavDestination.LIBRARY -> navController.navigate(Route.Library(), navOpts)
                         }
                     },
                 )
