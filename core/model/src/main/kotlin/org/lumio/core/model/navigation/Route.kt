@@ -44,6 +44,12 @@ sealed interface Route {
     data object Settings : Route
 
     @Serializable
+    data object Trash : Route
+
+    @Serializable
+    data object Vault : Route
+
+    @Serializable
     data class Search(val initialQuery: String = "") : Route
 
     @Serializable

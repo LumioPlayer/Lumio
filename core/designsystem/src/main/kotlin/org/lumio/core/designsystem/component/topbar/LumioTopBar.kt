@@ -33,6 +33,7 @@ fun LumioTopBar(
     subtitle: String? = null,
     showLogo: Boolean = false,
     onBackClick: (() -> Unit)? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
@@ -76,7 +77,9 @@ fun LumioTopBar(
             }
         },
         navigationIcon = {
-            if (onBackClick != null) {
+            if (navigationIcon != null) {
+                navigationIcon()
+            } else if (onBackClick != null) {
                 IconButton(onClick = onBackClick) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,

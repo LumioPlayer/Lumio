@@ -22,6 +22,7 @@ import org.lumio.data.mediastore.MediaStoreScanner
 class DefaultMediaRepositoryTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private val mockContext = mockk<android.content.Context>(relaxed = true)
     private val mockMediaDao = mockk<MediaDao>(relaxed = true)
     private val mockPositionDao = mockk<PlaybackPositionDao>(relaxed = true)
     private val mockFolderDao = mockk<FolderDao>(relaxed = true)
@@ -41,6 +42,7 @@ class DefaultMediaRepositoryTest {
         coEvery { mockVaultDao.getVaultedIds() } returns flowOf(emptyList())
 
         repository = DefaultMediaRepository(
+            context = mockContext,
             mediaDao = mockMediaDao,
             playbackPositionDao = mockPositionDao,
             folderDao = mockFolderDao,

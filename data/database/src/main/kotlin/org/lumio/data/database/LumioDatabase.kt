@@ -40,7 +40,7 @@ import org.lumio.data.database.entity.WatchHistoryEntity
         TrashEntity::class,
         VaultEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class LumioDatabase : RoomDatabase() {

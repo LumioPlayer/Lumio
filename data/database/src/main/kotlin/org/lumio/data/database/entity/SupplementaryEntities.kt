@@ -145,5 +145,7 @@ data class TrashEntity(
 data class VaultEntity(
     @PrimaryKey val mediaItemId: String,
     val addedAt: Long = System.currentTimeMillis(),
+    val originalPath: String? = null,
+    val vaultPath: String? = null,
 )
 

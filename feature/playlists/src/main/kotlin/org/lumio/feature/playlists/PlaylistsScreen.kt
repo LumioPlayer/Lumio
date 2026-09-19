@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
@@ -35,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,14 +46,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -88,6 +99,7 @@ class PlaylistsViewModel @Inject constructor(
 fun PlaylistsRoute(
     onPlaylistClick: (Playlist) -> Unit,
     onBackClick: () -> Unit = {},
+    fabBottomPadding: Dp = 72.dp,
     modifier: Modifier = Modifier,
     viewModel: PlaylistsViewModel = hiltViewModel(),
 ) {
@@ -96,8 +108,31 @@ fun PlaylistsRoute(
     var newPlaylistTitle by remember { mutableStateOf("") }
 
     if (showCreateDialog) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboardController = LocalSoftwareKeyboardController.current
+
+        LaunchedEffect(Unit) {
+            delay(150)
+            try {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            } catch (_: Throwable) {}
+        }
+
+        val handleCreate = {
+            val trimmed = newPlaylistTitle.trim()
+            if (trimmed.isNotBlank()) {
+                viewModel.createPlaylist(trimmed)
+                newPlaylistTitle = ""
+                showCreateDialog = false
+            }
+        }
+
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = {
+                newPlaylistTitle = ""
+                showCreateDialog = false
+            },
             title = { Text(text = "Create Playlist", style = LumioTheme.typography.titleMedium) },
             text = {
                 OutlinedTextField(
@@ -105,25 +140,30 @@ fun PlaylistsRoute(
                     onValueChange = { newPlaylistTitle = it },
                     label = { Text("Playlist Name") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { handleCreate() },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
                 )
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        val trimmed = newPlaylistTitle.trim()
-                        if (trimmed.isNotBlank()) {
-                            viewModel.createPlaylist(trimmed)
-                            newPlaylistTitle = ""
-                            showCreateDialog = false
-                        }
-                    },
+                    onClick = handleCreate,
                 ) {
                     Text("Create", color = LumioTheme.colors.primary)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(onClick = {
+                    newPlaylistTitle = ""
+                    showCreateDialog = false
+                }) {
                     Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
                 }
             },
@@ -137,6 +177,7 @@ fun PlaylistsRoute(
         onCreatePlaylistClick = { showCreateDialog = true },
         onBackClick = onBackClick,
         onDeletePlaylist = viewModel::deletePlaylist,
+        fabBottomPadding = fabBottomPadding,
         modifier = modifier,
     )
 }
@@ -148,6 +189,7 @@ fun PlaylistsScreen(
     onCreatePlaylistClick: () -> Unit,
     onBackClick: () -> Unit = {},
     onDeletePlaylist: (String) -> Unit = {},
+    fabBottomPadding: Dp = 72.dp,
     modifier: Modifier = Modifier,
 ) {
     var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
@@ -183,11 +225,23 @@ fun PlaylistsScreen(
             LumioTopBar(
                 title = "Playlists",
                 onBackClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onCreatePlaylistClick) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Create Playlist",
+                            tint = LumioTheme.colors.primary,
+                        )
+                    }
+                },
             )
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onCreatePlaylistClick,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = fabBottomPadding),
                 containerColor = LumioTheme.colors.primaryContainer,
                 contentColor = LumioTheme.colors.onPrimaryContainer,
             ) {

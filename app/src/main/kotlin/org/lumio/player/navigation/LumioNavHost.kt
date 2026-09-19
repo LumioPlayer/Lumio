@@ -2,6 +2,7 @@ package org.lumio.player.navigation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -65,6 +66,8 @@ import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
+import org.lumio.feature.settings.TrashRoute
+import org.lumio.feature.settings.VaultRoute
 import org.lumio.player.MainViewModel
 
 private const val TRANSITION_DURATION_MS = 200
@@ -140,6 +143,8 @@ fun LumioApp(
 
     val isOnboardingScreen = currentRoute?.contains("Onboarding") == true
     val isPlayerScreen = currentRoute?.contains("Player") == true
+    val isTrashScreen = currentRoute?.contains("Trash") == true
+    val isVaultScreen = currentRoute?.contains("Vault") == true
 
     val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -342,9 +347,14 @@ fun LumioApp(
             }
 
             composable<Route.Playlists> {
+                val fabBottomPadding by animateDpAsState(
+                    targetValue = if (currentMedia != null) 140.dp else 72.dp,
+                    label = "playlists_fab_bottom_padding",
+                )
                 org.lumio.feature.playlists.PlaylistsRoute(
                     onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
                     onBackClick = { navController.popBackStack() },
+                    fabBottomPadding = fabBottomPadding,
                 )
             }
 
@@ -357,9 +367,14 @@ fun LumioApp(
                         onBackClick = { navController.popBackStack() },
                     )
                 } else {
+                    val fabBottomPadding by animateDpAsState(
+                        targetValue = if (currentMedia != null) 140.dp else 72.dp,
+                        label = "playlists_fab_bottom_padding",
+                    )
                     org.lumio.feature.playlists.PlaylistsRoute(
                         onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
                         onBackClick = { navController.popBackStack() },
+                        fabBottomPadding = fabBottomPadding,
                     )
                 }
             }
@@ -393,7 +408,73 @@ fun LumioApp(
                 popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
                 popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
             ) {
-                SettingsRoute()
+                SettingsRoute(
+                    onTrashClick = { navController.navigate(Route.Trash) },
+                    onVaultClick = { navController.navigate(Route.Vault) },
+                )
+            }
+
+            composable<Route.Trash>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
+                TrashRoute(
+                    onBackClick = { navController.popBackStack() },
+                )
+            }
+
+            composable<Route.Vault>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
+                VaultRoute(
+                    onBackClick = { navController.popBackStack() },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                )
             }
 
             composable<Route.Search>(
@@ -437,7 +518,7 @@ fun LumioApp(
         }
 
         AnimatedVisibility(
-            visible = !isPlayerScreen && !isOnboardingScreen,
+            visible = !isPlayerScreen && !isOnboardingScreen && !isTrashScreen && !isVaultScreen,
             enter = slideInVertically(
                 initialOffsetY = { it },
                 animationSpec = tween(260, easing = FastOutSlowInEasing),

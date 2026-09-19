@@ -13,10 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -71,6 +77,9 @@ fun MediaCard(
     position: PlaybackPosition? = null,
     format: CardFormat = CardFormat.LANDSCAPE,
     thumbnailUrl: Any? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val coroutineScope = rememberCoroutineScope()
@@ -106,7 +115,11 @@ fun MediaCard(
                 .fillMaxWidth()
                 .aspectRatio(format.ratio)
                 .clip(RoundedCornerShape(12.dp))
-                .background(LumioTheme.colors.surfaceContainerHighest),
+                .background(LumioTheme.colors.surfaceContainerHighest)
+                .then(
+                    if (isSelected) Modifier.border(2.dp, LumioTheme.colors.primary, RoundedCornerShape(12.dp))
+                    else Modifier
+                ),
             contentAlignment = Alignment.Center,
         ) {
             // Default Background Icon / Placeholder
@@ -233,19 +246,47 @@ fun MediaCard(
                     trackColor = Color.Black.copy(alpha = 0.5f),
                 )
             }
+
+            // Selection Checkmark Badge Overlay (Google Files style)
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.25f)
+                            else Color.Black.copy(alpha = 0.18f)
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) LumioTheme.colors.primary
+                            else Color.Black.copy(alpha = 0.55f)
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = if (isSelected) LumioTheme.colors.primary else Color.White.copy(alpha = 0.85f),
+                            shape = CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
-
-        // Title
-        Text(
-            text = mediaItem.title,
-            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = LumioTheme.colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
 
         // Metadata Subtitle
         val subtitleText = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.artist, mediaItem.album, mediaItem.folderName) {
@@ -276,15 +317,47 @@ fun MediaCard(
             }
         }
 
-        if (subtitleText.isNotBlank()) {
-            Text(
-                text = subtitleText,
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                // Title
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (subtitleText.isNotBlank()) {
+                    Text(
+                        text = subtitleText,
+                        style = LumioTheme.typography.bodySmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!isSelectionMode && onMoreClick != null) {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Options",
+                        tint = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":core:platform"))
     implementation(project(":data:repository"))
     implementation(project(":data:datastore"))
+    implementation(libs.coil.compose)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)

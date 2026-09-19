@@ -117,6 +117,16 @@ class FolderViewModel @Inject constructor(
             mediaRepository.deleteMediaItem(itemId)
         }
     }
+
+    fun moveToVault(
+        item: MediaItem,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            mediaRepository.moveToVault(item.id)
+            onComplete()
+        }
+    }
 }
 
 @Composable
@@ -165,6 +175,12 @@ fun FolderRoute(
         )
     }
 
+    val executeMoveToVault = { item: MediaItem ->
+        viewModel.moveToVault(item) {
+            Toast.makeText(context, "Moved '${item.title}' to Private Vault", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     FolderScreen(
         folderTitle = folderTitle,
         items = items,
@@ -172,6 +188,7 @@ fun FolderRoute(
         positions = positions,
         onMediaClick = onMediaClick,
         onDeleteMedia = executeDeleteMedia,
+        onMoveToVault = executeMoveToVault,
         onBackClick = onBackClick,
         modifier = modifier,
     )
@@ -184,6 +201,7 @@ fun FolderScreen(
     isLoading: Boolean,
     onMediaClick: (MediaItem) -> Unit,
     onDeleteMedia: (MediaItem) -> Unit,
+    onMoveToVault: (MediaItem) -> Unit = {},
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     positions: Map<String, PlaybackPosition> = emptyMap(),
@@ -250,6 +268,7 @@ fun FolderScreen(
             onDismiss = { actionSheetItem = null },
             onPlay = { onMediaClick(item) },
             onDetails = { },
+            onMoveToVault = { onMoveToVault(item) },
             onDelete = { onDeleteMedia(item) },
         )
     }

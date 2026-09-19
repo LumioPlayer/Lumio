@@ -73,14 +73,25 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun deleteMediaItem(id: String) {
         items.value = items.value.filter { it.id != id }
     }
+    override suspend fun deleteMediaItems(ids: List<String>) {
+        val set = ids.toSet()
+        items.value = items.value.filter { it.id !in set }
+    }
     override fun getTrashItems(): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun getTrashItemsWithTimestamps(): Flow<List<Pair<MediaItem, Long>>> = flowOf(emptyList())
     override suspend fun moveToTrash(mediaItemId: String) {}
+    override suspend fun moveItemsToTrash(mediaItemIds: List<String>) {}
     override suspend fun restoreFromTrash(mediaItemId: String) {}
+    override suspend fun restoreItemsFromTrash(mediaItemIds: List<String>) {}
     override suspend fun emptyTrash() {}
     override suspend fun purgeOldTrash(retentionDays: Int) {}
     override fun getVaultItems(): Flow<List<MediaItem>> = flowOf(emptyList())
     override suspend fun moveToVault(mediaItemId: String) {}
+    override suspend fun moveItemsToVault(mediaItemIds: List<String>) {}
     override suspend fun restoreFromVault(mediaItemId: String) {}
+    override suspend fun restoreItemsFromVault(mediaItemIds: List<String>) {}
+    override suspend fun deletePermanentlyFromVault(mediaItemId: String) {}
+    override suspend fun deleteMultiplePermanentlyFromVault(mediaItemIds: List<String>) {}
     override suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult =
         org.lumio.core.model.storage.StorageAuditResult()
     override suspend fun cleanGhosts() {}

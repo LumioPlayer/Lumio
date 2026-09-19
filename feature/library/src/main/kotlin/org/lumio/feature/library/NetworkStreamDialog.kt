@@ -35,11 +35,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 
@@ -51,6 +55,8 @@ fun NetworkStreamDialog(
     val clipboardManager = LocalClipboardManager.current
     var urlText by remember { mutableStateOf("") }
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
         val clipText = clipboardManager.getText()?.text?.trim()
@@ -63,6 +69,11 @@ fun NetworkStreamDialog(
                 urlText = clipText
             }
         }
+        delay(150)
+        try {
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        } catch (_: Throwable) {}
     }
 
     val handlePlay = {
@@ -151,7 +162,9 @@ fun NetworkStreamDialog(
                         focusedLabelColor = LumioTheme.colors.primary,
                         cursorColor = LumioTheme.colors.primary,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
                 )
 
                 if (clipboardUrl != null && clipboardUrl != urlText) {

@@ -1,5 +1,7 @@
 package org.lumio.feature.settings
 
+import android.content.Context
+import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -11,6 +13,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.storage.StorageAuditResult
+import org.lumio.core.platform.storage.DeletionResult
+import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
@@ -31,6 +35,12 @@ class SettingsViewModel @Inject constructor(
     )
 
     val trashItems: StateFlow<List<MediaItem>> = mediaRepository.getTrashItems().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val trashItemsWithTimestamps: StateFlow<List<Pair<MediaItem, Long>>> = mediaRepository.getTrashItemsWithTimestamps().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -200,6 +210,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun restoreMultipleFromTrash(items: List<MediaItem>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            mediaRepository.restoreItemsFromTrash(items.map { it.id })
+            _actionFeedback.value = if (items.size == 1) "Restored '${items.first().title}'" else "Restored ${items.size} items"
+            onComplete()
+        }
+    }
+
     fun emptyTrash() {
         viewModelScope.launch {
             mediaRepository.emptyTrash()
@@ -207,10 +225,87 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun deletePermanentlyFromTrash(
+        item: MediaItem,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        deleteMultiplePermanentlyFromTrash(
+            items = listOf(item),
+            context = context,
+            onConsentRequired = onConsentRequired,
+            onComplete = onComplete,
+        )
+    }
+
+    fun deleteMultiplePermanentlyFromTrash(
+        items: List<MediaItem>,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val pairs = items.map { it.uri to it.path }
+            when (val res = FileDeletionHelper.deleteMultipleMediaItems(context, pairs)) {
+                is DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItems(items.map { it.id })
+                    _actionFeedback.value = if (items.size == 1) "Permanently deleted '${items.first().title}'" else "Permanently deleted ${items.size} items"
+                    onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItems(items.map { it.id })
+                    _actionFeedback.value = if (items.size == 1) "Permanently deleted '${items.first().title}'" else "Permanently deleted ${items.size} items"
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun onConsentDeleteTrashSuccess(itemId: String) {
+        onConsentDeleteMultipleTrashSuccess(listOf(itemId))
+    }
+
+    fun onConsentDeleteMultipleTrashSuccess(itemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItems(itemIds)
+            _actionFeedback.value = if (itemIds.size == 1) "Permanently deleted item from trash" else "Permanently deleted ${itemIds.size} items from trash"
+        }
+    }
+
     fun restoreFromVault(item: MediaItem) {
         viewModelScope.launch {
             mediaRepository.restoreFromVault(item.id)
             _actionFeedback.value = "Restored '${item.title}' from Private Vault"
+        }
+    }
+
+    fun restoreMultipleFromVault(items: List<MediaItem>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            if (items.isEmpty()) return@launch
+            mediaRepository.restoreItemsFromVault(items.map { it.id })
+            _actionFeedback.value = if (items.size == 1) "Restored '${items.first().title}' from Private Vault" else "Restored ${items.size} items from Private Vault"
+            onComplete()
+        }
+    }
+
+    fun deletePermanentlyFromVault(item: MediaItem, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            mediaRepository.deletePermanentlyFromVault(item.id)
+            _actionFeedback.value = "Permanently deleted '${item.title}' from Vault"
+            onComplete()
+        }
+    }
+
+    fun deleteMultiplePermanentlyFromVault(items: List<MediaItem>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            if (items.isEmpty()) return@launch
+            mediaRepository.deleteMultiplePermanentlyFromVault(items.map { it.id })
+            _actionFeedback.value = if (items.size == 1) "Permanently deleted '${items.first().title}' from Vault" else "Permanently deleted ${items.size} items from Vault"
+            onComplete()
         }
     }
 

@@ -2,6 +2,8 @@ package org.lumio.data.database.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -18,6 +20,13 @@ import org.lumio.data.database.dao.PlaylistDao
 import org.lumio.data.database.dao.ScanLocationDao
 import javax.inject.Singleton
 
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE vault_items ADD COLUMN originalPath TEXT")
+        db.execSQL("ALTER TABLE vault_items ADD COLUMN vaultPath TEXT")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -30,7 +39,10 @@ object DatabaseModule {
         context,
         LumioDatabase::class.java,
         "lumio.db",
-    ).fallbackToDestructiveMigration().build()
+    )
+        .addMigrations(MIGRATION_3_4)
+        .fallbackToDestructiveMigration()
+        .build()
 
     @Provides
     fun provideMediaDao(database: LumioDatabase): MediaDao = database.mediaDao()

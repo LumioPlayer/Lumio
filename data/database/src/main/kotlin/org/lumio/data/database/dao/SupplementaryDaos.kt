@@ -4,11 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import org.lumio.data.database.entity.BookmarkEntity
 import org.lumio.data.database.entity.FavoriteEntity
 import org.lumio.data.database.entity.FolderEntity
+import org.lumio.data.database.entity.MediaItemEntity
 import org.lumio.data.database.entity.ScanLocationEntity
 import org.lumio.data.database.entity.TrashEntity
 import org.lumio.data.database.entity.VaultEntity
@@ -114,8 +116,14 @@ interface TrashDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTrash(item: TrashEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrashAll(items: List<TrashEntity>)
+
     @Query("DELETE FROM trash_items WHERE mediaItemId = :mediaItemId")
     suspend fun restoreItem(mediaItemId: String)
+
+    @Query("DELETE FROM trash_items WHERE mediaItemId IN (:mediaItemIds)")
+    suspend fun restoreItems(mediaItemIds: List<String>)
 
     @Query("DELETE FROM trash_items")
     suspend fun emptyTrash()
@@ -132,17 +140,39 @@ interface VaultDao {
     @Query("SELECT * FROM vault_items ORDER BY addedAt DESC")
     fun getAllVaulted(): Flow<List<VaultEntity>>
 
+    @Transaction
+    @Query(
+        """
+        SELECT m.* FROM media_items m
+        INNER JOIN vault_items v ON m.id = v.mediaItemId
+        ORDER BY v.addedAt DESC
+        """,
+    )
+    fun getVaultedMediaItems(): Flow<List<MediaItemEntity>>
+
     @Query("SELECT mediaItemId FROM vault_items")
     fun getVaultedIds(): Flow<List<String>>
 
     @Query("SELECT mediaItemId FROM vault_items")
     suspend fun getVaultedIdList(): List<String>
 
+    @Query("SELECT * FROM vault_items WHERE mediaItemId = :mediaItemId LIMIT 1")
+    suspend fun getVaultEntity(mediaItemId: String): VaultEntity?
+
+    @Query("SELECT * FROM vault_items WHERE mediaItemId IN (:mediaItemIds)")
+    suspend fun getVaultEntities(mediaItemIds: List<String>): List<VaultEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVault(item: VaultEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVaultAll(items: List<VaultEntity>)
+
     @Query("DELETE FROM vault_items WHERE mediaItemId = :mediaItemId")
     suspend fun removeFromVault(mediaItemId: String)
+
+    @Query("DELETE FROM vault_items WHERE mediaItemId IN (:mediaItemIds)")
+    suspend fun removeMultipleFromVault(mediaItemIds: List<String>)
 
     @Query("DELETE FROM vault_items")
     suspend fun clearVault()
