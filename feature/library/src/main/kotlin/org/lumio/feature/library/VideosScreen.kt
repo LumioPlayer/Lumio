@@ -232,6 +232,26 @@ class VideosViewModel @Inject constructor(
         }
     }
 
+    fun moveToVault(
+        item: MediaItem,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            mediaRepository.moveToVault(item.id)
+            onComplete()
+        }
+    }
+
+    fun moveItemsToVault(
+        items: List<MediaItem>,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            mediaRepository.moveItemsToVault(items.map { it.id })
+            onComplete()
+        }
+    }
+
     fun deleteMultipleMediaItems(
         items: List<MediaItem>,
         context: Context,
@@ -415,6 +435,11 @@ fun VideosRoute(
         onDeleteMediaItems = { items ->
             pendingDeleteItems = items
         },
+        onMoveToVault = { item ->
+            viewModel.moveToVault(item) {
+                Toast.makeText(context, "Moved '${item.title}' to Private Vault", Toast.LENGTH_SHORT).show()
+            }
+        },
         modifier = modifier,
     )
 }
@@ -438,6 +463,7 @@ fun VideosScreen(
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onDeleteMediaItems: (List<MediaItem>) -> Unit,
+    onMoveToVault: (MediaItem) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
@@ -483,6 +509,11 @@ fun VideosScreen(
                 val target = activeBottomSheetItem
                 activeBottomSheetItem = null
                 playlistTargetItem = target
+            },
+            onMoveToVault = {
+                val target = activeBottomSheetItem
+                activeBottomSheetItem = null
+                if (target != null) onMoveToVault(target)
             },
             onDelete = {
                 val target = activeBottomSheetItem

@@ -32,10 +32,14 @@ import org.lumio.data.database.entity.PlaylistEntity
 import org.lumio.data.database.entity.PlaylistEntryEntity
 import org.lumio.data.database.entity.TrashEntity
 import org.lumio.data.database.entity.VaultEntity
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.lumio.core.platform.storage.VaultStorageHelper
 import java.util.UUID
 
 @Singleton
 class DefaultMediaRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val mediaDao: MediaDao,
     private val playbackPositionDao: PlaybackPositionDao,
     private val folderDao: FolderDao,
@@ -199,7 +203,9 @@ class DefaultMediaRepository @Inject constructor(
         // Prune deleted items safely avoiding SQLite 999 parameter limit
         val scannedItemIds = result.items.map { it.id }.toSet()
         val existingItemIds = mediaDao.getAllItemIds()
-        val staleItemIds = existingItemIds.filter { it !in scannedItemIds }
+        val vaultedIds = vaultDao.getVaultedIdList().toSet()
+        val trashedIds = trashDao.getTrashedIdList().toSet()
+        val staleItemIds = existingItemIds.filter { it !in scannedItemIds && it !in vaultedIds && it !in trashedIds }
         if (staleItemIds.isNotEmpty()) {
             staleItemIds.chunked(500).forEach { chunk ->
                 mediaDao.deleteMediaItems(chunk)
@@ -350,25 +356,88 @@ class DefaultMediaRepository @Inject constructor(
 
     // --- Private Vault (Biometric hidden media) ---
     override fun getVaultItems(): Flow<List<MediaItem>> =
-        combine(
-            mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
-            vaultDao.getVaultedIds(),
-        ) { items, vaulted ->
-            val vaultedSet = vaulted.toHashSet()
-            items.filter { it.id in vaultedSet }
-        }
+        vaultDao.getVaultedMediaItems().map { list -> list.map { it.asExternalModel() } }
 
     override suspend fun moveToVault(mediaItemId: String) = withContext(ioDispatcher) {
+        val details = mediaDao.getMediaItemWithDetails(mediaItemId).first() ?: return@withContext
+        val item = details.item
+        val primaryFile = details.files.firstOrNull()
+        val sourcePath = primaryFile?.path?.ifBlank { item.path } ?: item.path
+        val sourceUri = primaryFile?.uri?.ifBlank { item.uri } ?: item.uri
+
+        val vaultPath = VaultStorageHelper.moveToVault(context, sourcePath, sourceUri) ?: return@withContext
+
+        // Update media item and files in DB to point to the hidden vault path
+        mediaDao.upsertMediaItem(item.copy(path = vaultPath, uri = "file://$vaultPath"))
+        if (primaryFile != null) {
+            mediaDao.upsertMediaFiles(listOf(primaryFile.copy(path = vaultPath, uri = "file://$vaultPath")))
+        }
+
         vaultDao.insertVault(
             VaultEntity(
                 mediaItemId = mediaItemId,
                 addedAt = System.currentTimeMillis(),
+                originalPath = sourcePath,
+                vaultPath = vaultPath,
             ),
         )
     }
 
+    override suspend fun moveItemsToVault(mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        mediaItemIds.forEach { id ->
+            moveToVault(id)
+        }
+    }
+
     override suspend fun restoreFromVault(mediaItemId: String) = withContext(ioDispatcher) {
+        val entity = vaultDao.getVaultEntity(mediaItemId) ?: return@withContext
+        val details = mediaDao.getMediaItemWithDetails(mediaItemId).first()
+        val isAudio = details?.item?.asExternalModel()?.isAudio ?: false
+        val vaultPath = entity.vaultPath ?: details?.files?.firstOrNull()?.path ?: return@withContext
+
+        val restoredPath = VaultStorageHelper.restoreFromVault(
+            context = context,
+            vaultPath = vaultPath,
+            originalPath = entity.originalPath,
+            isAudio = isAudio,
+        ) ?: return@withContext
+
+        if (details != null) {
+            mediaDao.upsertMediaItem(details.item.copy(path = restoredPath, uri = "file://$restoredPath"))
+            val primaryFile = details.files.firstOrNull()
+            if (primaryFile != null) {
+                mediaDao.upsertMediaFiles(listOf(primaryFile.copy(path = restoredPath, uri = "file://$restoredPath")))
+            }
+        }
         vaultDao.removeFromVault(mediaItemId)
+    }
+
+    override suspend fun restoreItemsFromVault(mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        mediaItemIds.forEach { id ->
+            restoreFromVault(id)
+        }
+    }
+
+    override suspend fun deletePermanentlyFromVault(mediaItemId: String) = withContext(ioDispatcher) {
+        val entity = vaultDao.getVaultEntity(mediaItemId)
+        val vaultPath = entity?.vaultPath
+        if (!vaultPath.isNullOrBlank()) {
+            VaultStorageHelper.deleteFromVault(vaultPath)
+        }
+        vaultDao.removeFromVault(mediaItemId)
+        mediaDao.deleteMediaItem(mediaItemId)
+    }
+
+    override suspend fun deleteMultiplePermanentlyFromVault(mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        if (mediaItemIds.isEmpty()) return@withContext
+        val entities = vaultDao.getVaultEntities(mediaItemIds)
+        entities.forEach { entity ->
+            entity.vaultPath?.let { path ->
+                VaultStorageHelper.deleteFromVault(path)
+            }
+        }
+        vaultDao.removeMultipleFromVault(mediaItemIds)
+        mediaDao.deleteMediaItems(mediaItemIds)
     }
 
     // --- Storage Detective (Duplicates & Ghost cleaner) ---

@@ -76,6 +76,7 @@ import java.util.Locale
 @Composable
 fun SettingsRoute(
     onTrashClick: () -> Unit = {},
+    onVaultClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -141,6 +142,7 @@ fun SettingsRoute(
             onRescanMedia = viewModel::rescanMedia,
             onViewModeChange = viewModel::setViewMode,
             onTrashClick = onTrashClick,
+            onVaultClick = onVaultClick,
             onRestoreFromTrash = viewModel::restoreFromTrash,
             onDeletePermanentlyFromTrash = { item ->
                 viewModel.deletePermanentlyFromTrash(
@@ -191,6 +193,7 @@ fun SettingsScreen(
     onRescanMedia: () -> Unit,
     onViewModeChange: (String) -> Unit = {},
     onTrashClick: () -> Unit = {},
+    onVaultClick: () -> Unit = {},
     onRestoreFromTrash: (MediaItem) -> Unit = {},
     onDeletePermanentlyFromTrash: (MediaItem) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
@@ -212,7 +215,6 @@ fun SettingsScreen(
     var showDecoderPriorityDialog by remember { mutableStateOf(false) }
     var showViewModeDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
-    var showVaultDialog by remember { mutableStateOf(false) }
     var showStorageDetectiveDialog by remember { mutableStateOf(false) }
     var showTelemetryDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -402,13 +404,13 @@ fun SettingsScreen(
                                 activity = fragmentActivity,
                                 title = "Unlock Private Vault",
                                 subtitle = "Verify your biometric credentials or device PIN",
-                                onSuccess = { showVaultDialog = true },
+                                onSuccess = onVaultClick,
                                 onError = { errorMsg ->
                                     android.widget.Toast.makeText(context, errorMsg, android.widget.Toast.LENGTH_SHORT).show()
                                 },
                             )
                         } else {
-                            showVaultDialog = true
+                            onVaultClick()
                         }
                     },
                 )
@@ -690,14 +692,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showVaultDialog) {
-        PrivateVaultDialog(
-            items = vaultItems,
-            onRestore = onRestoreFromVault,
-            onDismiss = { showVaultDialog = false },
-        )
-    }
-
     if (showStorageDetectiveDialog) {
         StorageDetectiveDialog(
             audit = storageAudit,
@@ -925,119 +919,6 @@ private fun SettingsSwitchItem(
             ),
         )
     }
-}
-
-@Composable
-private fun PrivateVaultDialog(
-    items: List<MediaItem>,
-    onRestore: (MediaItem) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-                Text("Private Vault", style = LumioTheme.typography.titleLarge)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp),
-            ) {
-                Text(
-                    text = "Vaulted media is hidden from public library and search. You can unhide and restore media anytime.",
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-                if (items.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.outline,
-                                modifier = Modifier.size(40.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Vault is empty",
-                                style = LumioTheme.typography.bodyMedium,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(items, key = { it.id }) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = LumioTheme.colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val meta = buildString {
-                                        if (item.sizeBytes > 0) append(formatBytes(item.sizeBytes))
-                                        if (item.isVideo) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Video")
-                                        } else if (item.isAudio) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Audio")
-                                        }
-                                    }
-                                    if (meta.isNotBlank()) {
-                                        Text(
-                                            text = meta,
-                                            style = LumioTheme.typography.labelSmall,
-                                            color = LumioTheme.colors.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                TextButton(onClick = { onRestore(item) }) {
-                                    Text("Restore", color = LumioTheme.colors.primary, style = LumioTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = LumioTheme.colors.primary)
-            }
-        },
-        containerColor = LumioTheme.colors.surfaceContainer,
-    )
 }
 
 @Composable

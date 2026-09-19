@@ -48,7 +48,11 @@ interface MediaRepository {
     // Private Vault (Biometric hidden media)
     fun getVaultItems(): Flow<List<MediaItem>>
     suspend fun moveToVault(mediaItemId: String)
+    suspend fun moveItemsToVault(mediaItemIds: List<String>)
     suspend fun restoreFromVault(mediaItemId: String)
+    suspend fun restoreItemsFromVault(mediaItemIds: List<String>)
+    suspend fun deletePermanentlyFromVault(mediaItemId: String)
+    suspend fun deleteMultiplePermanentlyFromVault(mediaItemIds: List<String>)
 
     // Storage Detective (Duplicates & Ghost cleaner)
     suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult

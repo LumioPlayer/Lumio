@@ -283,6 +283,32 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun restoreMultipleFromVault(items: List<MediaItem>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            if (items.isEmpty()) return@launch
+            mediaRepository.restoreItemsFromVault(items.map { it.id })
+            _actionFeedback.value = if (items.size == 1) "Restored '${items.first().title}' from Private Vault" else "Restored ${items.size} items from Private Vault"
+            onComplete()
+        }
+    }
+
+    fun deletePermanentlyFromVault(item: MediaItem, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            mediaRepository.deletePermanentlyFromVault(item.id)
+            _actionFeedback.value = "Permanently deleted '${item.title}' from Vault"
+            onComplete()
+        }
+    }
+
+    fun deleteMultiplePermanentlyFromVault(items: List<MediaItem>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            if (items.isEmpty()) return@launch
+            mediaRepository.deleteMultiplePermanentlyFromVault(items.map { it.id })
+            _actionFeedback.value = if (items.size == 1) "Permanently deleted '${items.first().title}' from Vault" else "Permanently deleted ${items.size} items from Vault"
+            onComplete()
+        }
+    }
+
     fun auditStorage() {
         viewModelScope.launch {
             _isAuditing.value = true
