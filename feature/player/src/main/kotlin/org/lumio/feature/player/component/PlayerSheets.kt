@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -50,6 +51,25 @@ import org.lumio.feature.player.model.SubtitleColor
 import org.lumio.feature.player.model.SubtitleEdgeType
 import org.lumio.feature.player.model.SubtitleHorizontalAlignment
 import org.lumio.feature.player.model.SubtitleVerticalPlacement
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.lumio.media.playback.api.TracksState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -2490,6 +2510,92 @@ fun DecoderSheet(
 }
 
 @Composable
+fun PlaybackRightSideSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var isVisible by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val dismissWithAnimation: () -> Unit = {
+        if (isVisible) {
+            coroutineScope.launch {
+                isVisible = false
+                delay(220L)
+                onDismissRequest()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        isVisible = true
+    }
+
+    BackHandler(enabled = isVisible) {
+        dismissWithAnimation()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f),
+    ) {
+        // Backdrop Scrim
+        AnimatedVisibility(
+            visible = isVisible,
+            enter = fadeIn(animationSpec = tween(220, easing = LinearEasing)),
+            exit = fadeOut(animationSpec = tween(200, easing = LinearEasing)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = dismissWithAnimation,
+                    ),
+            )
+        }
+
+        // Right Sheet Panel sliding in from right
+        AnimatedVisibility(
+            visible = isVisible,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+            ) + fadeIn(animationSpec = tween(180)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+            ) + fadeOut(animationSpec = tween(150)),
+        ) {
+            Surface(
+                modifier = modifier
+                    .fillMaxHeight()
+                    .widthIn(max = 390.dp)
+                    .fillMaxWidth(0.85f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                color = Color(0xF214151A),
+                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)),
+                shadowElevation = 16.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = LumioTheme.spacing.space16, horizontal = LumioTheme.spacing.space4),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun MoreOptionsSheet(
     uiState: org.lumio.feature.player.PlayerUiState,
     onToggleLock: () -> Unit,
@@ -2505,169 +2611,172 @@ fun MoreOptionsSheet(
 ) {
     var isCustomizingBar by remember { mutableStateOf(false) }
 
-    LumioBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = LumioTheme.spacing.space8),
-        ) {
-            LumioSheetHeader(
-                title = "Playback Options",
-                subtitle = "Preferences and tools for active media",
-                icon = Icons.Default.Settings,
-            )
-
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-
-            // Quick Actions Customization Tile
-            LumioSheetTile(
-                title = "Customize Quick-Action Bar",
-                subtitle = "${uiState.quickActions.size} favorite tools on player bar",
-                leadingIcon = Icons.Default.Tune,
-                onClick = { isCustomizingBar = !isCustomizingBar },
-            )
-
-            if (isCustomizingBar) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Select tools to show directly on the player bar (up to 5):",
-                        style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
+    PlaybackRightSideSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        LumioSheetHeader(
+            title = "Playback Options",
+            subtitle = "Preferences and tools for active media",
+            icon = Icons.Default.Settings,
+            trailing = {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = LumioTheme.colors.onSurfaceVariant,
                     )
-                    org.lumio.feature.player.PlayerQuickAction.entries.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            rowItems.forEach { action ->
-                                val isSelected = uiState.quickActions.contains(action)
-                                Surface(
-                                    onClick = { onToggleQuickAction(action) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surface,
-                                    border = BorderStroke(1.dp, if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = action.label,
-                                        style = LumioTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        ),
-                                        color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                    )
-                                }
+                }
+            },
+        )
+
+        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+        // Quick Actions Customization Tile
+        LumioSheetTile(
+            title = "Customize Quick-Action Bar",
+            subtitle = "${uiState.quickActions.size} favorite tools on player bar",
+            leadingIcon = Icons.Default.Tune,
+            onClick = { isCustomizingBar = !isCustomizingBar },
+        )
+
+        if (isCustomizingBar) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Select tools to show directly on the player bar (up to 5):",
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+                org.lumio.feature.player.PlayerQuickAction.entries.chunked(3).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowItems.forEach { action ->
+                            val isSelected = uiState.quickActions.contains(action)
+                            Surface(
+                                onClick = { onToggleQuickAction(action) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surface,
+                                border = BorderStroke(1.dp, if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = action.label,
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    ),
+                                    color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
                             }
                         }
                     }
                 }
             }
-
-            // 0. Capture Frame
-            LumioSheetTile(
-                title = "Capture Frame",
-                subtitle = "Save pristine uncompressed frame to Pictures/Lumio",
-                leadingIcon = Icons.Default.CameraAlt,
-                onClick = {
-                    onDismiss()
-                    onTakeScreenshot()
-                },
-            )
-
-            // 1. Lock Screen Action
-            LumioSheetTile(
-                title = "Lock Screen",
-                subtitle = "Disable gestures and controls during playback",
-                leadingIcon = Icons.Default.Lock,
-                onClick = {
-                    onDismiss()
-                    onToggleLock()
-                },
-            )
-
-            // 2. Decoder
-            val decoderSubtitle = when (uiState.decoderPriority) {
-                org.lumio.core.model.playback.DecoderPriority.AUTO -> "Auto (Hardware with SW fallback)"
-                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Force Hardware (MediaCodec)"
-                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Force Software (FFmpeg)"
-            }
-            LumioSheetTile(
-                title = "Decoder Engine",
-                subtitle = decoderSubtitle,
-                leadingIcon = Icons.Default.Settings,
-                onClick = {
-                    onDismiss()
-                    onSelectDecoder()
-                },
-            )
-
-            // 3. Sleep Timer
-            val timerSubtitle = if (uiState.sleepTimerRemainingMinutes != null) {
-                "${uiState.sleepTimerRemainingMinutes} minutes remaining"
-            } else {
-                "Turn off playback automatically"
-            }
-            LumioSheetTile(
-                title = "Sleep Timer",
-                subtitle = timerSubtitle,
-                leadingIcon = Icons.Default.Timer,
-                onClick = {
-                    onDismiss()
-                    onSelectSleepTimer()
-                },
-            )
-
-            // 4. Media Info
-            LumioSheetTile(
-                title = "Media Information",
-                subtitle = "Resolution, codecs, and stream properties",
-                leadingIcon = Icons.Default.Info,
-                onClick = {
-                    onDismiss()
-                    onSelectMediaInfo()
-                },
-            )
-
-            // 5. Stats for Nerds
-            LumioSheetTile(
-                title = "Stats for Nerds (HUD)",
-                subtitle = if (uiState.debugOverlayEnabled) "Enabled" else "Disabled",
-                isSelected = uiState.debugOverlayEnabled,
-                leadingIcon = Icons.Default.BugReport,
-                onClick = {
-                    onDismiss()
-                    onToggleStats()
-                },
-            )
-
-            androidx.compose.material3.HorizontalDivider(
-                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
-                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-            )
-
-            // 6. Delete File (Destructive)
-            LumioSheetTile(
-                title = "Delete File",
-                subtitle = "Permanently remove this file from your device",
-                leadingIcon = Icons.Default.Delete,
-                contentColor = LumioTheme.colors.error,
-                onClick = {
-                    onDismiss()
-                    onDeleteClick()
-                },
-            )
-
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
         }
+
+        // 0. Capture Frame
+        LumioSheetTile(
+            title = "Capture Frame",
+            subtitle = "Save pristine uncompressed frame to Pictures/Lumio",
+            leadingIcon = Icons.Default.CameraAlt,
+            onClick = {
+                onDismiss()
+                onTakeScreenshot()
+            },
+        )
+
+        // 1. Lock Screen Action
+        LumioSheetTile(
+            title = "Lock Screen",
+            subtitle = "Disable gestures and controls during playback",
+            leadingIcon = Icons.Default.Lock,
+            onClick = {
+                onDismiss()
+                onToggleLock()
+            },
+        )
+
+        // 2. Decoder
+        val decoderSubtitle = when (uiState.decoderPriority) {
+            org.lumio.core.model.playback.DecoderPriority.AUTO -> "Auto (Hardware with SW fallback)"
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Force Hardware (MediaCodec)"
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Force Software (FFmpeg)"
+        }
+        LumioSheetTile(
+            title = "Decoder Engine",
+            subtitle = decoderSubtitle,
+            leadingIcon = Icons.Default.Settings,
+            onClick = {
+                onDismiss()
+                onSelectDecoder()
+            },
+        )
+
+        // 3. Sleep Timer
+        val timerSubtitle = if (uiState.sleepTimerRemainingMinutes != null) {
+            "${uiState.sleepTimerRemainingMinutes} minutes remaining"
+        } else {
+            "Turn off playback automatically"
+        }
+        LumioSheetTile(
+            title = "Sleep Timer",
+            subtitle = timerSubtitle,
+            leadingIcon = Icons.Default.Timer,
+            onClick = {
+                onDismiss()
+                onSelectSleepTimer()
+            },
+        )
+
+        // 4. Media Info
+        LumioSheetTile(
+            title = "Media Information",
+            subtitle = "Resolution, codecs, and stream properties",
+            leadingIcon = Icons.Default.Info,
+            onClick = {
+                onDismiss()
+                onSelectMediaInfo()
+            },
+        )
+
+        // 5. Stats for Nerds
+        LumioSheetTile(
+            title = "Stats for Nerds (HUD)",
+            subtitle = if (uiState.debugOverlayEnabled) "Enabled" else "Disabled",
+            isSelected = uiState.debugOverlayEnabled,
+            leadingIcon = Icons.Default.BugReport,
+            onClick = {
+                onDismiss()
+                onToggleStats()
+            },
+        )
+
+        androidx.compose.material3.HorizontalDivider(
+            modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+            color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
+        )
+
+        // 6. Delete File (Destructive)
+        LumioSheetTile(
+            title = "Delete File",
+            subtitle = "Permanently remove this file from your device",
+            leadingIcon = Icons.Default.Delete,
+            contentColor = LumioTheme.colors.error,
+            onClick = {
+                onDismiss()
+                onDeleteClick()
+            },
+        )
+
+        Spacer(modifier = Modifier.height(LumioTheme.spacing.space32))
     }
 }
 

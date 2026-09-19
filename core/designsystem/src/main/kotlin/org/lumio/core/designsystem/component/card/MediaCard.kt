@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -75,6 +79,7 @@ fun MediaCard(
     thumbnailUrl: Any? = null,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val coroutineScope = rememberCoroutineScope()
@@ -283,16 +288,6 @@ fun MediaCard(
 
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
-        // Title
-        Text(
-            text = mediaItem.title,
-            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = LumioTheme.colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
-
         // Metadata Subtitle
         val subtitleText = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.artist, mediaItem.album, mediaItem.folderName) {
             if (mediaItem.isAudio) {
@@ -322,15 +317,47 @@ fun MediaCard(
             }
         }
 
-        if (subtitleText.isNotBlank()) {
-            Text(
-                text = subtitleText,
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                // Title
+                Text(
+                    text = mediaItem.title,
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (subtitleText.isNotBlank()) {
+                    Text(
+                        text = subtitleText,
+                        style = LumioTheme.typography.bodySmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!isSelectionMode && onMoreClick != null) {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Options",
+                        tint = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }

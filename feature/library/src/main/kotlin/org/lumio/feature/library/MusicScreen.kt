@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -453,6 +454,11 @@ fun MusicRoute(
                 Toast.makeText(context, "Moved '${item.title}' to Private Vault", Toast.LENGTH_SHORT).show()
             }
         },
+        onMoveItemsToVault = { items ->
+            viewModel.moveItemsToVault(items) {
+                Toast.makeText(context, "Moved ${items.size} song(s) to Private Vault", Toast.LENGTH_SHORT).show()
+            }
+        },
         modifier = modifier,
     )
 }
@@ -478,6 +484,7 @@ fun MusicScreen(
     onMediaDetailsClick: (MediaItem) -> Unit,
     onDeleteMediaItems: (List<MediaItem>) -> Unit,
     onMoveToVault: (MediaItem) -> Unit = {},
+    onMoveItemsToVault: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
@@ -604,6 +611,20 @@ fun MusicScreen(
                                 tint = LumioTheme.colors.onSurface,
                             )
                         }
+                    }
+
+                    IconButton(onClick = {
+                        val targetMedia = songs.filter { it.id in selectedIds }
+                        if (targetMedia.isNotEmpty()) {
+                            onMoveItemsToVault(targetMedia)
+                            selectedIds = emptySet()
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Move to Private Vault",
+                            tint = LumioTheme.colors.primary,
+                        )
                     }
 
                     IconButton(onClick = {
@@ -920,6 +941,7 @@ fun MusicScreen(
                                             isSelectionMode = isSelectionMode,
                                             isSelected = isSelected,
                                             format = CardFormat.POSTER,
+                                            onMoreClick = { activeBottomSheetItem = item },
                                         )
                                     }
                                 }
