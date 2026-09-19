@@ -210,6 +210,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun restoreMultipleFromTrash(items: List<MediaItem>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            mediaRepository.restoreItemsFromTrash(items.map { it.id })
+            _actionFeedback.value = if (items.size == 1) "Restored '${items.first().title}'" else "Restored ${items.size} items"
+            onComplete()
+        }
+    }
+
     fun emptyTrash() {
         viewModelScope.launch {
             mediaRepository.emptyTrash()
@@ -223,20 +231,34 @@ class SettingsViewModel @Inject constructor(
         onConsentRequired: (IntentSenderRequest) -> Unit,
         onComplete: () -> Unit = {},
     ) {
+        deleteMultiplePermanentlyFromTrash(
+            items = listOf(item),
+            context = context,
+            onConsentRequired = onConsentRequired,
+            onComplete = onComplete,
+        )
+    }
+
+    fun deleteMultiplePermanentlyFromTrash(
+        items: List<MediaItem>,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            val pairs = listOf(item.uri to item.path)
+            val pairs = items.map { it.uri to it.path }
             when (val res = FileDeletionHelper.deleteMultipleMediaItems(context, pairs)) {
                 is DeletionResult.Success -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    _actionFeedback.value = "Permanently deleted '${item.title}'"
+                    mediaRepository.deleteMediaItems(items.map { it.id })
+                    _actionFeedback.value = if (items.size == 1) "Permanently deleted '${items.first().title}'" else "Permanently deleted ${items.size} items"
                     onComplete()
                 }
                 is DeletionResult.RequiresConsent -> {
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    _actionFeedback.value = "Permanently deleted '${item.title}'"
+                    mediaRepository.deleteMediaItems(items.map { it.id })
+                    _actionFeedback.value = if (items.size == 1) "Permanently deleted '${items.first().title}'" else "Permanently deleted ${items.size} items"
                     onComplete()
                 }
             }
@@ -244,9 +266,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onConsentDeleteTrashSuccess(itemId: String) {
+        onConsentDeleteMultipleTrashSuccess(listOf(itemId))
+    }
+
+    fun onConsentDeleteMultipleTrashSuccess(itemIds: List<String>) {
         viewModelScope.launch {
-            mediaRepository.deleteMediaItem(itemId)
-            _actionFeedback.value = "Permanently deleted item from trash"
+            mediaRepository.deleteMediaItems(itemIds)
+            _actionFeedback.value = if (itemIds.size == 1) "Permanently deleted item from trash" else "Permanently deleted ${itemIds.size} items from trash"
         }
     }
 

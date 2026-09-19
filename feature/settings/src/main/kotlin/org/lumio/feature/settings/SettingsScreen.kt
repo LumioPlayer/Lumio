@@ -75,6 +75,7 @@ import java.util.Locale
 
 @Composable
 fun SettingsRoute(
+    onTrashClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -139,6 +140,7 @@ fun SettingsRoute(
             onClearWatchHistory = viewModel::clearWatchHistory,
             onRescanMedia = viewModel::rescanMedia,
             onViewModeChange = viewModel::setViewMode,
+            onTrashClick = onTrashClick,
             onRestoreFromTrash = viewModel::restoreFromTrash,
             onDeletePermanentlyFromTrash = { item ->
                 viewModel.deletePermanentlyFromTrash(
@@ -188,6 +190,7 @@ fun SettingsScreen(
     onClearWatchHistory: () -> Unit,
     onRescanMedia: () -> Unit,
     onViewModeChange: (String) -> Unit = {},
+    onTrashClick: () -> Unit = {},
     onRestoreFromTrash: (MediaItem) -> Unit = {},
     onDeletePermanentlyFromTrash: (MediaItem) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
@@ -209,7 +212,6 @@ fun SettingsScreen(
     var showDecoderPriorityDialog by remember { mutableStateOf(false) }
     var showViewModeDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
-    var showTrashDialog by remember { mutableStateOf(false) }
     var showVaultDialog by remember { mutableStateOf(false) }
     var showStorageDetectiveDialog by remember { mutableStateOf(false) }
     var showTelemetryDialog by remember { mutableStateOf(false) }
@@ -388,7 +390,7 @@ fun SettingsScreen(
                     title = "Trash Bin (30-Day Safety Net)",
                     subtitle = if (trashItemsWithTimestamps.isEmpty()) "Empty • Deleted items stay safe for 30 days"
                     else "${trashItemsWithTimestamps.size} item(s) pending auto-purge",
-                    onClick = { showTrashDialog = true },
+                    onClick = onTrashClick,
                 )
                 SettingsClickableItem(
                     title = "Private Vault",
@@ -688,16 +690,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showTrashDialog) {
-        TrashBinDialog(
-            items = trashItemsWithTimestamps,
-            onRestore = onRestoreFromTrash,
-            onDeletePermanently = onDeletePermanentlyFromTrash,
-            onEmptyTrash = onEmptyTrash,
-            onDismiss = { showTrashDialog = false },
-        )
-    }
-
     if (showVaultDialog) {
         PrivateVaultDialog(
             items = vaultItems,
@@ -933,207 +925,6 @@ private fun SettingsSwitchItem(
             ),
         )
     }
-}
-
-@Composable
-private fun TrashBinDialog(
-    items: List<Pair<MediaItem, Long>>,
-    onRestore: (MediaItem) -> Unit,
-    onDeletePermanently: (MediaItem) -> Unit,
-    onEmptyTrash: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var showConfirmEmpty by remember { mutableStateOf(false) }
-    var itemToDeletePermanently by remember { mutableStateOf<MediaItem?>(null) }
-
-    if (showConfirmEmpty) {
-        AlertDialog(
-            onDismissRequest = { showConfirmEmpty = false },
-            title = { Text("Empty Trash Permanently?") },
-            text = { Text("This will permanently delete all ${items.size} item(s) from your device storage. This action cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onEmptyTrash()
-                        showConfirmEmpty = false
-                    },
-                ) {
-                    Text("Empty Trash", color = LumioTheme.colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmEmpty = false }) {
-                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
-    }
-
-    if (itemToDeletePermanently != null) {
-        val target = itemToDeletePermanently!!
-        AlertDialog(
-            onDismissRequest = { itemToDeletePermanently = null },
-            title = { Text("Delete Permanently?") },
-            text = { Text("Permanently delete '${target.title}' from your device storage? This action cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeletePermanently(target)
-                        itemToDeletePermanently = null
-                    },
-                ) {
-                    Text("Delete Permanently", color = LumioTheme.colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { itemToDeletePermanently = null }) {
-                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Trash Bin", style = LumioTheme.typography.titleLarge)
-                if (items.isNotEmpty()) {
-                    TextButton(onClick = { showConfirmEmpty = true }) {
-                        Text("Empty Trash", color = LumioTheme.colors.error, style = LumioTheme.typography.labelMedium)
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp),
-            ) {
-                Text(
-                    text = "Items in trash are automatically purged after 30 days. You can restore them to their original location or permanently delete them from device storage.",
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-                if (items.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.outline,
-                                modifier = Modifier.size(40.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Trash is empty",
-                                style = LumioTheme.typography.bodyMedium,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    val now = remember { System.currentTimeMillis() }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(items, key = { it.first.id }) { (item, trashedAt) ->
-                            val elapsedDays = ((now - trashedAt) / (1000 * 60 * 60 * 24L)).coerceAtLeast(0)
-                            val daysLeft = (30L - elapsedDays).coerceAtLeast(0)
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = LumioTheme.colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val meta = buildString {
-                                        if (item.sizeBytes > 0) append(formatBytes(item.sizeBytes))
-                                        if (item.isVideo) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Video")
-                                        } else if (item.isAudio) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Audio")
-                                        }
-                                        if (isNotEmpty()) append(" • ")
-                                        append(if (daysLeft == 1L) "1 day left" else "$daysLeft days left")
-                                    }
-                                    Text(
-                                        text = meta,
-                                        style = LumioTheme.typography.labelSmall,
-                                        color = if (daysLeft <= 3) LumioTheme.colors.error else LumioTheme.colors.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        onClick = { onRestore(item) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = "Restore",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = LumioTheme.colors.primary,
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Restore",
-                                            color = LumioTheme.colors.primary,
-                                            style = LumioTheme.typography.labelMedium,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { itemToDeletePermanently = item },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DeleteForever,
-                                            contentDescription = "Delete Permanently",
-                                            tint = LumioTheme.colors.error,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = LumioTheme.colors.primary)
-            }
-        },
-        containerColor = LumioTheme.colors.surfaceContainer,
-    )
 }
 
 @Composable

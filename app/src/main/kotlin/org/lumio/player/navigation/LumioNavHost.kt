@@ -66,6 +66,7 @@ import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
+import org.lumio.feature.settings.TrashRoute
 import org.lumio.player.MainViewModel
 
 private const val TRANSITION_DURATION_MS = 200
@@ -141,6 +142,7 @@ fun LumioApp(
 
     val isOnboardingScreen = currentRoute?.contains("Onboarding") == true
     val isPlayerScreen = currentRoute?.contains("Player") == true
+    val isTrashScreen = currentRoute?.contains("Trash") == true
 
     val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -404,7 +406,40 @@ fun LumioApp(
                 popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
                 popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
             ) {
-                SettingsRoute()
+                SettingsRoute(
+                    onTrashClick = { navController.navigate(Route.Trash) },
+                )
+            }
+
+            composable<Route.Trash>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
+                TrashRoute(
+                    onBackClick = { navController.popBackStack() },
+                )
             }
 
             composable<Route.Search>(
@@ -448,7 +483,7 @@ fun LumioApp(
         }
 
         AnimatedVisibility(
-            visible = !isPlayerScreen && !isOnboardingScreen,
+            visible = !isPlayerScreen && !isOnboardingScreen && !isTrashScreen,
             enter = slideInVertically(
                 initialOffsetY = { it },
                 animationSpec = tween(260, easing = FastOutSlowInEasing),
