@@ -1080,69 +1080,71 @@ fun SpeedSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = LumioTheme.spacing.space8)
-                .padding(bottom = LumioTheme.spacing.space16),
+                .padding(vertical = 4.dp)
+                .padding(bottom = 12.dp),
         ) {
             LumioSheetHeader(
                 title = "Playback Speed",
-                subtitle = "Adjust audio & video playback rate",
                 icon = Icons.Default.PlayArrow,
                 trailing = {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(8.dp),
+                        color = LumioTheme.colors.primary.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
                     ) {
                         Text(
                             text = "%.2fx".format(currentSpeed),
-                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            style = LumioTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                             color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
                 },
             )
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Quick Preset Chips (Compact horizontal flow)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = LumioTheme.spacing.marginMobile),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 presets.forEach { speed ->
                     val isSelected = kotlin.math.abs(speed - currentSpeed) < 0.04f
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 onSpeedSelect(speed)
                                 onDismiss()
                             },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
-                        border = if (isSelected) null else BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                        border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)) else BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "${speed}x",
-                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
+                                style = LumioTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (isSelected) LumioTheme.colors.primary else Color.White.copy(alpha = 0.9f),
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space24))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Fine-grained continuous Slider
             Column(modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile)) {
@@ -1200,81 +1202,68 @@ fun AspectRatioSheet(
     onDismiss: () -> Unit,
 ) {
     val modes = listOf(
-        Triple(VideoResizeMode.FIT, "Fit", "Letterbox / Full image"),
-        Triple(VideoResizeMode.CROP, "Zoom to Fill", "Fill screen, crop edges"),
-        Triple(VideoResizeMode.FILL, "Stretch", "Stretch to full display"),
-        Triple(VideoResizeMode.RATIO_16_9, "16:9", "Standard widescreen"),
-        Triple(VideoResizeMode.RATIO_4_3, "4:3", "Classic TV format"),
-        Triple(VideoResizeMode.ORIGINAL, "Original", "Native stream aspect"),
+        Pair(VideoResizeMode.FIT, "Fit"),
+        Pair(VideoResizeMode.CROP, "Zoom to Fill"),
+        Pair(VideoResizeMode.FILL, "Stretch"),
+        Pair(VideoResizeMode.RATIO_16_9, "16:9"),
+        Pair(VideoResizeMode.RATIO_4_3, "4:3"),
+        Pair(VideoResizeMode.ORIGINAL, "Original"),
     )
 
     LumioBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = LumioTheme.spacing.space8)
-                .padding(bottom = LumioTheme.spacing.space16),
+                .padding(vertical = 4.dp)
+                .padding(bottom = 12.dp),
         ) {
             LumioSheetHeader(
                 title = "Aspect Ratio",
-                subtitle = "Choose display framing mode",
                 icon = Icons.Default.Tune,
             )
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Column(
                 modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                modes.chunked(2).forEach { rowModes ->
+                modes.chunked(3).forEach { rowModes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        rowModes.forEach { (mode, title, desc) ->
+                        rowModes.forEach { (mode, title) ->
                             val isSelected = mode == currentMode
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable {
                                         onModeSelect(mode)
                                         onDismiss()
                                     },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
-                                border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                                border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f)) else BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
                             ) {
-                                Row(
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = title,
-                                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                        )
-                                        Text(
-                                            text = desc,
-                                            style = LumioTheme.typography.labelSmall,
-                                            color = LumioTheme.colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    Text(
+                                        text = title,
+                                        style = LumioTheme.typography.labelMedium.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (isSelected) LumioTheme.colors.primary else Color.White.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
                                 }
                             }
                         }

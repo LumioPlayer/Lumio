@@ -2,6 +2,7 @@ package org.lumio.player.navigation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -342,9 +343,14 @@ fun LumioApp(
             }
 
             composable<Route.Playlists> {
+                val fabBottomPadding by animateDpAsState(
+                    targetValue = if (currentMedia != null) 140.dp else 72.dp,
+                    label = "playlists_fab_bottom_padding",
+                )
                 org.lumio.feature.playlists.PlaylistsRoute(
                     onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
                     onBackClick = { navController.popBackStack() },
+                    fabBottomPadding = fabBottomPadding,
                 )
             }
 
@@ -357,9 +363,14 @@ fun LumioApp(
                         onBackClick = { navController.popBackStack() },
                     )
                 } else {
+                    val fabBottomPadding by animateDpAsState(
+                        targetValue = if (currentMedia != null) 140.dp else 72.dp,
+                        label = "playlists_fab_bottom_padding",
+                    )
                     org.lumio.feature.playlists.PlaylistsRoute(
                         onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
                         onBackClick = { navController.popBackStack() },
+                        fabBottomPadding = fabBottomPadding,
                     )
                 }
             }

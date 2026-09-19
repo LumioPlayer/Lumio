@@ -535,6 +535,8 @@ fun PlayerScreen(
     LaunchedEffect(uiState.zoomResetTrigger, uiState.resizeMode, uiState.mediaItem?.id) {
         zoomScale = 1.0f
         panOffset = Offset.Zero
+        zoomIndicatorVisible = false
+        zoomIndicatorJob?.cancel()
     }
 
     // Auto orientation detection based on video dimensions and rotation metadata
@@ -853,7 +855,7 @@ fun PlayerScreen(
                     }
                     zoomIndicatorJob?.cancel()
                     zoomIndicatorJob = coroutineScope.launch {
-                        delay(1200L)
+                        delay(200L)
                         zoomIndicatorVisible = false
                     }
                 },
@@ -983,9 +985,9 @@ fun PlayerScreen(
 
         // Layer 3.46: Zoom Scale Indicator Pill
         AnimatedVisibility(
-            visible = (zoomIndicatorVisible || animatedZoomScale > 1.05f) && !isInPip,
-            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
-            exit = fadeOut(tween(250)) + scaleOut(tween(250)),
+            visible = zoomIndicatorVisible && !isInPip,
+            enter = fadeIn(tween(120)) + scaleIn(tween(120)),
+            exit = fadeOut(tween(200)) + scaleOut(tween(200)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -995,14 +997,15 @@ fun PlayerScreen(
                 onClick = {
                     zoomScale = 1.0f
                     panOffset = Offset.Zero
+                    zoomIndicatorVisible = false
                 },
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
-                shadowElevation = 8.dp,
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black.copy(alpha = 0.75f),
+                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.5f)),
+                shadowElevation = 6.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1010,11 +1013,11 @@ fun PlayerScreen(
                         imageVector = Icons.Default.ZoomIn,
                         contentDescription = "Reset Zoom",
                         tint = VideoOverlayAccent,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "${(animatedZoomScale * 100).toInt()}%",
-                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        text = "${(zoomScale * 100).toInt()}%",
+                        style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )
                 }

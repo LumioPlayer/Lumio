@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -28,6 +30,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.playlist.Playlist
 
@@ -99,6 +108,26 @@ fun AddToPlaylistBottomSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             if (isCreatingNew) {
+                val focusRequester = remember { FocusRequester() }
+                val keyboardController = LocalSoftwareKeyboardController.current
+
+                LaunchedEffect(Unit) {
+                    delay(150)
+                    try {
+                        focusRequester.requestFocus()
+                        keyboardController?.show()
+                    } catch (_: Throwable) {}
+                }
+
+                val handleCreate = {
+                    val trimmed = newPlaylistName.trim()
+                    if (trimmed.isNotBlank()) {
+                        onCreatePlaylist(trimmed)
+                        isCreatingNew = false
+                        newPlaylistName = ""
+                    }
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -110,7 +139,16 @@ fun AddToPlaylistBottomSheet(
                         onValueChange = { newPlaylistName = it },
                         label = { Text("Playlist Name") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { handleCreate() },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = LumioTheme.colors.primary,
                             unfocusedBorderColor = LumioTheme.colors.outlineVariant,
@@ -132,14 +170,7 @@ fun AddToPlaylistBottomSheet(
                         }
 
                         Button(
-                            onClick = {
-                                val trimmed = newPlaylistName.trim()
-                                if (trimmed.isNotBlank()) {
-                                    onCreatePlaylist(trimmed)
-                                    isCreatingNew = false
-                                    newPlaylistName = ""
-                                }
-                            },
+                            onClick = handleCreate,
                             enabled = newPlaylistName.trim().isNotBlank(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = LumioTheme.colors.primary,

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,36 +41,38 @@ fun LumioBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor: Color = LumioTheme.colors.surfaceContainerHigh,
+    containerColor: Color = Color(0xD9101114),
+    scrimColor: Color = Color.Black.copy(alpha = 0.22f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val maxHeight = if (isLandscape) (configuration.screenHeightDp * 0.88f).dp else 620.dp
+    val maxHeight = if (isLandscape) (configuration.screenHeightDp * 0.85f).dp else 520.dp
+    val maxWidth = if (isLandscape) 420.dp else 390.dp
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
             .fillMaxWidth()
             .wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(max = 540.dp),
+            .widthIn(max = maxWidth),
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
         containerColor = containerColor,
         contentColor = LumioTheme.colors.onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = scrimColor,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
-                color = LumioTheme.colors.outline.copy(alpha = 0.5f),
-                width = 36.dp,
-                height = 4.dp,
+                color = Color.White.copy(alpha = 0.25f),
+                width = 24.dp,
+                height = 3.dp,
             )
         },
         content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 540.dp)
+                    .widthIn(max = maxWidth)
                     .heightIn(max = maxHeight),
                 content = content,
             )
@@ -88,13 +91,13 @@ fun LumioSheetHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
+            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f, fill = false),
         ) {
             if (icon != null) {
@@ -102,13 +105,16 @@ fun LumioSheetHeader(
                     imageVector = icon,
                     contentDescription = null,
                     tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             Column {
                 Text(
                     text = title,
-                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = LumioTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    ),
                     color = LumioTheme.colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -116,8 +122,8 @@ fun LumioSheetHeader(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = LumioTheme.typography.bodySmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
+                        style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -143,32 +149,33 @@ fun LumioSheetTile(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
-        border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else null,
+        shape = RoundedCornerShape(10.dp),
+        color = if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.16f) else Color.Transparent,
+        border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.45f)) else null,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 2.dp),
+            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 1.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = contentColor ?: if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = LumioTheme.typography.bodyMedium.copy(
+                        fontSize = 13.5.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
                     color = contentColor ?: if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurface.copy(alpha = 0.85f),
@@ -178,8 +185,8 @@ fun LumioSheetTile(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = LumioTheme.typography.bodySmall,
-                        color = contentColor?.copy(alpha = 0.8f) ?: LumioTheme.colors.onSurfaceVariant,
+                        style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = contentColor?.copy(alpha = 0.8f) ?: LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -192,7 +199,7 @@ fun LumioSheetTile(
                     imageVector = Icons.Default.Check,
                     contentDescription = "Selected",
                     tint = contentColor ?: LumioTheme.colors.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
