@@ -161,6 +161,17 @@ class DefaultMediaRepository @Inject constructor(
         thumbnailCache.remove(id)
     }
 
+    override suspend fun deleteMediaItems(ids: List<String>) = withContext(ioDispatcher) {
+        if (ids.isEmpty()) return@withContext
+        mediaDao.deleteMediaItems(ids)
+        ids.forEach { id ->
+            playbackPositionDao.deletePosition(id)
+            favoriteDao.removeFavorite(id)
+            historyDao.deleteHistoryForMedia(id)
+            thumbnailCache.remove(id)
+        }
+    }
+
     override suspend fun toggleFavorite(mediaItemId: String) = withContext(ioDispatcher) {
         val isFav = favoriteDao.isFavorite(mediaItemId).first()
         if (isFav) {
@@ -172,7 +183,7 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun rescanMedia() = withContext(ioDispatcher) {
         try {
-            purgeOldTrash(7)
+            purgeOldTrash(30)
         } catch (_: Exception) {}
         val existingItems = mediaDao.getAllMediaItems().first()
         val existingLookup = mutableMapOf<String, String>()
@@ -252,7 +263,7 @@ class DefaultMediaRepository @Inject constructor(
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
         playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
 
-    // --- Trash (7-day safety net) ---
+    // --- Trash (30-day safety net) ---
     override fun getTrashItems(): Flow<List<MediaItem>> =
         combine(
             mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
@@ -260,6 +271,15 @@ class DefaultMediaRepository @Inject constructor(
         ) { items, trashed ->
             val trashedSet = trashed.toHashSet()
             items.filter { it.id in trashedSet }
+        }
+
+    override fun getTrashItemsWithTimestamps(): Flow<List<Pair<MediaItem, Long>>> =
+        combine(
+            mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
+            trashDao.getAllTrashed(),
+        ) { items, trashedList ->
+            val trashedMap = trashedList.associate { it.mediaItemId to it.trashedAt }
+            items.filter { it.id in trashedMap }.map { it to (trashedMap[it.id] ?: System.currentTimeMillis()) }
         }
 
     override suspend fun moveToTrash(mediaItemId: String) = withContext(ioDispatcher) {
@@ -274,15 +294,42 @@ class DefaultMediaRepository @Inject constructor(
         )
     }
 
+    override suspend fun moveItemsToTrash(mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        if (mediaItemIds.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        val entities = mediaItemIds.map { id ->
+            val item = mediaDao.getMediaItemWithDetails(id).first()
+            val originalPath = item?.files?.firstOrNull()?.path
+            TrashEntity(
+                mediaItemId = id,
+                trashedAt = now,
+                originalPath = originalPath,
+            )
+        }
+        trashDao.insertTrashAll(entities)
+    }
+
     override suspend fun restoreFromTrash(mediaItemId: String) = withContext(ioDispatcher) {
         trashDao.restoreItem(mediaItemId)
     }
 
+    override suspend fun restoreItemsFromTrash(mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        if (mediaItemIds.isEmpty()) return@withContext
+        trashDao.restoreItems(mediaItemIds)
+    }
+
     override suspend fun emptyTrash() = withContext(ioDispatcher) {
         val trashedIds = trashDao.getTrashedIdList()
-        trashedIds.forEach { id ->
-            deleteMediaItem(id)
+        val trashedEntities = trashDao.getExpiredTrash(System.currentTimeMillis() + 86400000L)
+        trashedEntities.forEach { entity ->
+            entity.originalPath?.let { path ->
+                try {
+                    val file = java.io.File(path)
+                    if (file.exists()) file.delete()
+                } catch (_: Exception) {}
+            }
         }
+        deleteMediaItems(trashedIds)
         trashDao.emptyTrash()
     }
 
@@ -290,6 +337,12 @@ class DefaultMediaRepository @Inject constructor(
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(retentionDays.toLong())
         val expired = trashDao.getExpiredTrash(cutoff)
         expired.forEach { item ->
+            item.originalPath?.let { path ->
+                try {
+                    val file = java.io.File(path)
+                    if (file.exists()) file.delete()
+                } catch (_: Exception) {}
+            }
             deleteMediaItem(item.mediaItemId)
         }
         trashDao.deleteExpiredTrash(cutoff)

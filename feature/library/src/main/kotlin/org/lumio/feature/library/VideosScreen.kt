@@ -26,12 +26,22 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -69,6 +79,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.card.FolderCard
@@ -77,6 +89,7 @@ import org.lumio.core.designsystem.component.card.FolderListItem
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.card.MediaDetailedListItem
 import org.lumio.core.designsystem.component.card.MediaListItem
+import org.lumio.core.designsystem.component.dialog.DeleteConfirmationDialog
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
@@ -209,27 +222,52 @@ class VideosViewModel @Inject constructor(
         }
     }
 
-    fun deleteMediaItem(
-        item: MediaItem,
+    fun moveItemsToTrash(
+        items: List<MediaItem>,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            mediaRepository.moveItemsToTrash(items.map { it.id })
+            onComplete()
+        }
+    }
+
+    fun deleteMultipleMediaItems(
+        items: List<MediaItem>,
         context: Context,
         onConsentRequired: (IntentSenderRequest) -> Unit,
         onComplete: () -> Unit = {},
     ) {
         viewModelScope.launch {
-            when (val res = FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+            val pairs = items.map { it.uri to it.path }
+            when (val res = FileDeletionHelper.deleteMultipleMediaItems(context, pairs)) {
                 is DeletionResult.Success -> {
-                    mediaRepository.deleteMediaItem(item.id)
+                    mediaRepository.deleteMediaItems(items.map { it.id })
                     onComplete()
                 }
                 is DeletionResult.RequiresConsent -> {
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
+                    mediaRepository.deleteMediaItems(items.map { it.id })
                     onComplete()
                 }
             }
         }
+    }
+
+    fun deleteMediaItem(
+        item: MediaItem,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        deleteMultipleMediaItems(
+            items = listOf(item),
+            context = context,
+            onConsentRequired = onConsentRequired,
+            onComplete = onComplete,
+        )
     }
 
     val playlists: StateFlow<List<Playlist>> = mediaRepository.getPlaylists()
@@ -245,6 +283,14 @@ class VideosViewModel @Inject constructor(
         }
     }
 
+    fun addMultipleMediaToPlaylist(playlistId: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaItemIds.forEach { mediaItemId ->
+                mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            }
+        }
+    }
+
     fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
         viewModelScope.launch {
             val playlistId = mediaRepository.createPlaylist(title)
@@ -252,9 +298,24 @@ class VideosViewModel @Inject constructor(
         }
     }
 
+    fun createPlaylistAndAddMultipleMedia(title: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaItemIds.forEach { mediaItemId ->
+                mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            }
+        }
+    }
+
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
             mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
+    fun onConsentDeleteMultipleSuccess(itemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItems(itemIds)
         }
     }
 }
@@ -279,15 +340,56 @@ fun VideosRoute(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    var pendingDeleteItem by remember { mutableStateOf<MediaItem?>(null) }
+    var pendingDeleteItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var pendingConsentDeleteIds by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            pendingDeleteItem?.let { viewModel.onConsentDeleteSuccess(it.id) }
+            if (pendingConsentDeleteIds.isNotEmpty()) {
+                viewModel.onConsentDeleteMultipleSuccess(pendingConsentDeleteIds)
+            }
         }
-        pendingDeleteItem = null
+        pendingConsentDeleteIds = emptyList()
+    }
+
+    if (pendingDeleteItems != null) {
+        val targetItems = pendingDeleteItems!!
+        DeleteConfirmationDialog(
+            items = targetItems,
+            onConfirm = { moveToTrash ->
+                if (moveToTrash) {
+                    viewModel.moveItemsToTrash(targetItems) {
+                        Toast.makeText(
+                            context,
+                            if (targetItems.size == 1) "Moved '${targetItems.first().title}' to Trash (30 days)"
+                            else "Moved ${targetItems.size} items to Trash (30 days)",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                } else {
+                    viewModel.deleteMultipleMediaItems(
+                        items = targetItems,
+                        context = context,
+                        onConsentRequired = { request ->
+                            pendingConsentDeleteIds = targetItems.map { it.id }
+                            consentLauncher.launch(request)
+                        },
+                        onComplete = {
+                            Toast.makeText(
+                                context,
+                                if (targetItems.size == 1) "Permanently deleted '${targetItems.first().title}'"
+                                else "Permanently deleted ${targetItems.size} items",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    )
+                }
+                pendingDeleteItems = null
+            },
+            onDismiss = { pendingDeleteItems = null },
+        )
     }
 
     VideosScreen(
@@ -308,15 +410,10 @@ fun VideosRoute(
         onSettingsClick = onSettingsClick,
         onMediaDetailsClick = onMediaDetailsClick,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onAddMultipleToPlaylist = { playlist, items -> viewModel.addMultipleMediaToPlaylist(playlist.id, items.map { it.id }) },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
-        onDeleteMediaItem = { item ->
-            pendingDeleteItem = item
-            viewModel.deleteMediaItem(
-                item = item,
-                context = context,
-                onConsentRequired = { consentLauncher.launch(it) },
-                onComplete = { pendingDeleteItem = null },
-            )
+        onDeleteMediaItems = { items ->
+            pendingDeleteItems = items
         },
         modifier = modifier,
     )
@@ -340,13 +437,22 @@ fun VideosScreen(
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
-    onDeleteMediaItem: (MediaItem) -> Unit,
+    onDeleteMediaItems: (List<MediaItem>) -> Unit,
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedIds = emptySet()
+    }
 
     if (playlistTargetItem != null) {
         val target = playlistTargetItem!!
@@ -381,7 +487,7 @@ fun VideosScreen(
             onDelete = {
                 val target = activeBottomSheetItem
                 activeBottomSheetItem = null
-                if (target != null) onDeleteMediaItem(target)
+                if (target != null) onDeleteMediaItems(listOf(target))
             },
             onDetails = {
                 val target = activeBottomSheetItem
@@ -393,48 +499,128 @@ fun VideosScreen(
 
 
     Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(
-            title = "Videos",
-            actions = {
-                IconButton(onClick = onSearchClick) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search Videos",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        val nextMode = when (viewMode) {
-                            "GRID" -> "LIST"
-                            "LIST" -> "DETAILED"
-                            else -> "GRID"
-                        }
-                        onViewModeChange(nextMode)
-                    },
-                ) {
-                    val icon = when (viewMode) {
-                        "LIST" -> Icons.AutoMirrored.Filled.ViewList
-                        "DETAILED" -> Icons.Default.ViewStream
-                        else -> Icons.Default.GridView
+        if (isSelectionMode) {
+            LumioTopBar(
+                title = "${selectedIds.size} selected",
+                navigationIcon = {
+                    IconButton(onClick = { selectedIds = emptySet() }) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Exit Selection",
+                            tint = LumioTheme.colors.onSurface,
+                        )
                     }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = "View Mode",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
+                },
+                actions = {
+                    val allSelected = selectedIds.size == videos.size && videos.isNotEmpty()
+                    IconButton(onClick = {
+                        selectedIds = if (allSelected) emptySet() else videos.map { it.id }.toSet()
+                    }) {
+                        Icon(
+                            imageVector = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+                            contentDescription = if (allSelected) "Deselect All" else "Select All",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
 
-                IconButton(onClick = onSettingsClick) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-            },
-        )
+                    IconButton(onClick = {
+                        val selectedMedia = videos.filter { it.id in selectedIds }
+                        val uris = selectedMedia.mapNotNull { it.uri.takeIf { u -> u.isNotBlank() }?.let { u -> Uri.parse(u) } }
+                        if (uris.isNotEmpty()) {
+                            val shareIntent = Intent().apply {
+                                action = if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+                                type = "video/*"
+                                if (uris.size == 1) {
+                                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                                } else {
+                                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                                }
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share ${selectedMedia.size} video(s)"))
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share Selected",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+
+                    if (playlists.isNotEmpty()) {
+                        IconButton(onClick = {
+                            val target = videos.firstOrNull { it.id in selectedIds }
+                            if (target != null) {
+                                playlistTargetItem = target
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Add to Playlist",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = {
+                        val targetMedia = videos.filter { it.id in selectedIds }
+                        if (targetMedia.isNotEmpty()) {
+                            onDeleteMediaItems(targetMedia)
+                            selectedIds = emptySet()
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete Selected",
+                            tint = LumioTheme.colors.error,
+                        )
+                    }
+                },
+            )
+        } else {
+            LumioTopBar(
+                title = "Videos",
+                actions = {
+                    IconButton(onClick = onSearchClick) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Videos",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val nextMode = when (viewMode) {
+                                "GRID" -> "LIST"
+                                "LIST" -> "DETAILED"
+                                else -> "GRID"
+                            }
+                            onViewModeChange(nextMode)
+                        },
+                    ) {
+                        val icon = when (viewMode) {
+                            "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                            "DETAILED" -> Icons.Default.ViewStream
+                            else -> Icons.Default.GridView
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = "View Mode",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+                },
+            )
+        }
 
         // Category Filter Chips
         Row(
@@ -560,9 +746,24 @@ fun VideosScreen(
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
                             items(videos, key = { it.id }) { item ->
+                                val isSelected = item.id in selectedIds
                                 MediaListItem(
                                     mediaItem = item,
-                                    onClick = onMediaClick,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                        } else {
+                                            onMediaClick(item)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!isSelectionMode) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedIds = setOf(item.id)
+                                        }
+                                    },
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
                                     onMoreClick = { activeBottomSheetItem = item },
                                     position = positions[item.id],
                                 )
@@ -576,9 +777,24 @@ fun VideosScreen(
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
                             items(videos, key = { it.id }) { item ->
+                                val isSelected = item.id in selectedIds
                                 MediaDetailedListItem(
                                     mediaItem = item,
-                                    onClick = onMediaClick,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                        } else {
+                                            onMediaClick(item)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!isSelectionMode) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedIds = setOf(item.id)
+                                        }
+                                    },
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
                                     onMoreClick = { activeBottomSheetItem = item },
                                     position = positions[item.id],
                                 )
@@ -600,9 +816,24 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(videos, key = { it.id }) { item ->
+                                val isSelected = item.id in selectedIds
                                 MediaCard(
                                     mediaItem = item,
-                                    onClick = onMediaClick,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                        } else {
+                                            onMediaClick(item)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!isSelectionMode) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedIds = setOf(item.id)
+                                        }
+                                    },
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
                                     format = CardFormat.LANDSCAPE,
                                     position = positions[item.id],
                                 )

@@ -1,7 +1,10 @@
 package org.lumio.core.designsystem.component.card
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +16,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -71,23 +76,61 @@ private fun formatDate(timestamp: Long): String {
 /**
  * Compact single-row item with small thumbnail, title, subtitle, duration, and trailing action.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaListItem(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
+    onLongClick: ((MediaItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(mediaItem) }
+            .then(
+                if (isSelected) Modifier.background(LumioTheme.colors.primary.copy(alpha = 0.12f))
+                else Modifier
+            )
+            .combinedClickable(
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 12.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) LumioTheme.colors.primary
+                        else LumioTheme.colors.surfaceContainerHighest
+                    )
+                    .border(
+                        width = 2.dp,
+                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = LumioTheme.colors.onPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
         // Thumbnail Container
         Surface(
             shape = RoundedCornerShape(8.dp),
@@ -158,7 +201,7 @@ fun MediaListItem(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        if (onMoreClick != null) {
+        if (!isSelectionMode && onMoreClick != null) {
             IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
@@ -174,23 +217,61 @@ fun MediaListItem(
 /**
  * Detailed expanded row with larger thumbnail, title, artist/album, format badge, file size, date, duration.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaDetailedListItem(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
+    onLongClick: ((MediaItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(mediaItem) }
+            .then(
+                if (isSelected) Modifier.background(LumioTheme.colors.primary.copy(alpha = 0.12f))
+                else Modifier
+            )
+            .combinedClickable(
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 12.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) LumioTheme.colors.primary
+                        else LumioTheme.colors.surfaceContainerHighest
+                    )
+                    .border(
+                        width = 2.dp,
+                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = LumioTheme.colors.onPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
         // Larger Thumbnail
         Surface(
             shape = RoundedCornerShape(10.dp),
@@ -317,7 +398,7 @@ fun MediaDetailedListItem(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        if (onMoreClick != null) {
+        if (!isSelectionMode && onMoreClick != null) {
             IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,

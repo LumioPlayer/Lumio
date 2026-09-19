@@ -1,10 +1,13 @@
 package org.lumio.feature.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
@@ -50,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,11 +81,23 @@ fun SettingsRoute(
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isRescanning by viewModel.isRescanning.collectAsStateWithLifecycle()
     val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
+    val trashItemsWithTimestamps by viewModel.trashItemsWithTimestamps.collectAsStateWithLifecycle()
     val vaultItems by viewModel.vaultItems.collectAsStateWithLifecycle()
     val storageAudit by viewModel.storageAudit.collectAsStateWithLifecycle()
     val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val context = LocalContext.current
+    var pendingTrashConsentId by remember { mutableStateOf<String?>(null) }
+    val trashConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            pendingTrashConsentId?.let { viewModel.onConsentDeleteTrashSuccess(it) }
+        }
+        pendingTrashConsentId = null
+    }
 
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
@@ -99,6 +116,7 @@ fun SettingsRoute(
             prefs = prefs,
             isRescanning = isRescanning,
             trashItems = trashItems,
+            trashItemsWithTimestamps = trashItemsWithTimestamps,
             vaultItems = vaultItems,
             storageAudit = storageAudit,
             isAuditing = isAuditing,
@@ -122,6 +140,16 @@ fun SettingsRoute(
             onRescanMedia = viewModel::rescanMedia,
             onViewModeChange = viewModel::setViewMode,
             onRestoreFromTrash = viewModel::restoreFromTrash,
+            onDeletePermanentlyFromTrash = { item ->
+                viewModel.deletePermanentlyFromTrash(
+                    item = item,
+                    context = context,
+                    onConsentRequired = {
+                        pendingTrashConsentId = item.id
+                        trashConsentLauncher.launch(it)
+                    },
+                )
+            },
             onEmptyTrash = viewModel::emptyTrash,
             onRestoreFromVault = viewModel::restoreFromVault,
             onAuditStorage = viewModel::auditStorage,
@@ -137,6 +165,7 @@ fun SettingsScreen(
     prefs: UserPreferences,
     isRescanning: Boolean,
     trashItems: List<MediaItem> = emptyList(),
+    trashItemsWithTimestamps: List<Pair<MediaItem, Long>> = emptyList(),
     vaultItems: List<MediaItem> = emptyList(),
     storageAudit: StorageAuditResult? = null,
     isAuditing: Boolean = false,
@@ -160,6 +189,7 @@ fun SettingsScreen(
     onRescanMedia: () -> Unit,
     onViewModeChange: (String) -> Unit = {},
     onRestoreFromTrash: (MediaItem) -> Unit = {},
+    onDeletePermanentlyFromTrash: (MediaItem) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
     onRestoreFromVault: (MediaItem) -> Unit = {},
     onAuditStorage: () -> Unit = {},
@@ -355,9 +385,9 @@ fun SettingsScreen(
                     },
                 )
                 SettingsClickableItem(
-                    title = "Trash Bin (7-Day Safety Net)",
-                    subtitle = if (trashItems.isEmpty()) "Empty • Deleted items stay safe for 7 days"
-                    else "${trashItems.size} item(s) pending auto-purge",
+                    title = "Trash Bin (30-Day Safety Net)",
+                    subtitle = if (trashItemsWithTimestamps.isEmpty()) "Empty • Deleted items stay safe for 30 days"
+                    else "${trashItemsWithTimestamps.size} item(s) pending auto-purge",
                     onClick = { showTrashDialog = true },
                 )
                 SettingsClickableItem(
@@ -660,8 +690,9 @@ fun SettingsScreen(
 
     if (showTrashDialog) {
         TrashBinDialog(
-            items = trashItems,
+            items = trashItemsWithTimestamps,
             onRestore = onRestoreFromTrash,
+            onDeletePermanently = onDeletePermanentlyFromTrash,
             onEmptyTrash = onEmptyTrash,
             onDismiss = { showTrashDialog = false },
         )
@@ -906,12 +937,14 @@ private fun SettingsSwitchItem(
 
 @Composable
 private fun TrashBinDialog(
-    items: List<MediaItem>,
+    items: List<Pair<MediaItem, Long>>,
     onRestore: (MediaItem) -> Unit,
+    onDeletePermanently: (MediaItem) -> Unit,
     onEmptyTrash: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var showConfirmEmpty by remember { mutableStateOf(false) }
+    var itemToDeletePermanently by remember { mutableStateOf<MediaItem?>(null) }
 
     if (showConfirmEmpty) {
         AlertDialog(
@@ -930,6 +963,31 @@ private fun TrashBinDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmEmpty = false }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            containerColor = LumioTheme.colors.surfaceContainer,
+        )
+    }
+
+    if (itemToDeletePermanently != null) {
+        val target = itemToDeletePermanently!!
+        AlertDialog(
+            onDismissRequest = { itemToDeletePermanently = null },
+            title = { Text("Delete Permanently?") },
+            text = { Text("Permanently delete '${target.title}' from your device storage? This action cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeletePermanently(target)
+                        itemToDeletePermanently = null
+                    },
+                ) {
+                    Text("Delete Permanently", color = LumioTheme.colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemToDeletePermanently = null }) {
                     Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
                 }
             },
@@ -957,10 +1015,10 @@ private fun TrashBinDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp),
+                    .heightIn(max = 440.dp),
             ) {
                 Text(
-                    text = "Items in trash are automatically purged after 7 days. You can restore them to your library at any time.",
+                    text = "Items in trash are automatically purged after 30 days. You can restore them to their original location or permanently delete them from device storage.",
                     style = LumioTheme.typography.bodySmall,
                     color = LumioTheme.colors.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 12.dp),
@@ -988,11 +1046,15 @@ private fun TrashBinDialog(
                         }
                     }
                 } else {
+                    val now = remember { System.currentTimeMillis() }
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(items, key = { it.id }) { item ->
+                        items(items, key = { it.first.id }) { (item, trashedAt) ->
+                            val elapsedDays = ((now - trashedAt) / (1000 * 60 * 60 * 24L)).coerceAtLeast(0)
+                            val daysLeft = (30L - elapsedDays).coerceAtLeast(0)
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1019,18 +1081,45 @@ private fun TrashBinDialog(
                                             if (isNotEmpty()) append(" • ")
                                             append("Audio")
                                         }
+                                        if (isNotEmpty()) append(" • ")
+                                        append(if (daysLeft == 1L) "1 day left" else "$daysLeft days left")
                                     }
-                                    if (meta.isNotBlank()) {
-                                        Text(
-                                            text = meta,
-                                            style = LumioTheme.typography.labelSmall,
-                                            color = LumioTheme.colors.onSurfaceVariant,
-                                        )
-                                    }
+                                    Text(
+                                        text = meta,
+                                        style = LumioTheme.typography.labelSmall,
+                                        color = if (daysLeft <= 3) LumioTheme.colors.error else LumioTheme.colors.onSurfaceVariant,
+                                    )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
-                                TextButton(onClick = { onRestore(item) }) {
-                                    Text("Restore", color = LumioTheme.colors.primary, style = LumioTheme.typography.labelMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        onClick = { onRestore(item) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = "Restore",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = LumioTheme.colors.primary,
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Restore",
+                                            color = LumioTheme.colors.primary,
+                                            style = LumioTheme.typography.labelMedium,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { itemToDeletePermanently = item },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteForever,
+                                            contentDescription = "Delete Permanently",
+                                            tint = LumioTheme.colors.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -114,8 +114,14 @@ interface TrashDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTrash(item: TrashEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrashAll(items: List<TrashEntity>)
+
     @Query("DELETE FROM trash_items WHERE mediaItemId = :mediaItemId")
     suspend fun restoreItem(mediaItemId: String)
+
+    @Query("DELETE FROM trash_items WHERE mediaItemId IN (:mediaItemIds)")
+    suspend fun restoreItems(mediaItemIds: List<String>)
 
     @Query("DELETE FROM trash_items")
     suspend fun emptyTrash()

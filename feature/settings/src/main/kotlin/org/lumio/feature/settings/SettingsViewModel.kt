@@ -1,5 +1,7 @@
 package org.lumio.feature.settings
 
+import android.content.Context
+import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -11,6 +13,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.storage.StorageAuditResult
+import org.lumio.core.platform.storage.DeletionResult
+import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
@@ -31,6 +35,12 @@ class SettingsViewModel @Inject constructor(
     )
 
     val trashItems: StateFlow<List<MediaItem>> = mediaRepository.getTrashItems().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val trashItemsWithTimestamps: StateFlow<List<Pair<MediaItem, Long>>> = mediaRepository.getTrashItemsWithTimestamps().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -204,6 +214,39 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             mediaRepository.emptyTrash()
             _actionFeedback.value = "Trash emptied permanently"
+        }
+    }
+
+    fun deletePermanentlyFromTrash(
+        item: MediaItem,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val pairs = listOf(item.uri to item.path)
+            when (val res = FileDeletionHelper.deleteMultipleMediaItems(context, pairs)) {
+                is DeletionResult.Success -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    _actionFeedback.value = "Permanently deleted '${item.title}'"
+                    onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    mediaRepository.deleteMediaItem(item.id)
+                    _actionFeedback.value = "Permanently deleted '${item.title}'"
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun onConsentDeleteTrashSuccess(itemId: String) {
+        viewModelScope.launch {
+            mediaRepository.deleteMediaItem(itemId)
+            _actionFeedback.value = "Permanently deleted item from trash"
         }
     }
 

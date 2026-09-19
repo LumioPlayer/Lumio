@@ -128,6 +128,35 @@ object FileDeletionHelper {
         return if (failureCount == 0) DeletionResult.Success else DeletionResult.Error("Failed to delete $failureCount items")
     }
 
+    fun deleteMultipleMediaItems(
+        context: Context,
+        items: List<Pair<String, String?>>,
+    ): DeletionResult {
+        if (items.isEmpty()) return DeletionResult.Success
+        val resolvedUris = mutableListOf<Uri>()
+        for ((uriStr, path) in items) {
+            var uri = if (uriStr.isNotBlank()) Uri.parse(uriStr) else null
+            val effectivePath = path?.removePrefix("file://") ?: if (uri?.scheme == "file") uri?.path else null
+            if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+                if (!effectivePath.isNullOrBlank()) {
+                    val mediaStoreUri = findMediaStoreUri(context, effectivePath)
+                    if (mediaStoreUri != null) {
+                        uri = mediaStoreUri
+                    }
+                }
+            }
+            if (uri != null) {
+                resolvedUris.add(uri)
+            } else if (!effectivePath.isNullOrBlank()) {
+                try {
+                    val f = File(effectivePath)
+                    if (f.exists()) f.delete()
+                } catch (_: Exception) {}
+            }
+        }
+        return deleteMultipleFiles(context, resolvedUris)
+    }
+
     fun findMediaStoreUri(context: Context, filePath: String): Uri? {
         val resolver = context.contentResolver
         val tables = listOf(
