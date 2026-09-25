@@ -553,7 +553,32 @@ fun HomeScreen(
                             }
                         }
 
-                        // 3. Recently Added Videos Rail
+                        // 3. Media Folders Shelf (Elevated for effortless navigation)
+                        val mediaFolders = uiState.folders.filter { it.itemCount > 0 }.take(10)
+                        if (mediaFolders.isNotEmpty()) {
+                            item(key = "media_folders") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HomeSectionHeader(
+                                        title = "Media Folders",
+                                        onSeeAllClick = { onCategoryClick("Files") },
+                                    )
+                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    ) {
+                                        items(mediaFolders, key = { it.id }) { folder ->
+                                            FolderCard(
+                                                folder = folder,
+                                                onClick = onFolderClick,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Recently Added Videos Rail
                         val recentVideos = uiState.recentlyAdded.filter { !it.isAudio }.ifEmpty { uiState.videoTracks }.take(10)
                         if (recentVideos.isNotEmpty()) {
                             item(key = "recently_added_videos") {
@@ -569,7 +594,7 @@ fun HomeScreen(
                             }
                         }
 
-                        // 4. Quick Tunes / Audio Shelf
+                        // 5. Quick Tunes / Audio Shelf
                         if (uiState.audioTracks.isNotEmpty()) {
                             item(key = "quick_tunes") {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -587,31 +612,6 @@ fun HomeScreen(
                                                 mediaItem = item,
                                                 onClick = onMediaClick,
                                                 onLongClick = { actionSheetItem = item },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 5. Media Folders Shelf
-                        val mediaFolders = uiState.folders.filter { it.itemCount > 0 }.take(8)
-                        if (mediaFolders.isNotEmpty()) {
-                            item(key = "media_folders") {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    HomeSectionHeader(
-                                        title = "Media Folders",
-                                        onSeeAllClick = { onCategoryClick("Files") },
-                                    )
-                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
-                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    ) {
-                                        items(mediaFolders, key = { it.id }) { folder ->
-                                            FolderCard(
-                                                folder = folder,
-                                                onClick = onFolderClick,
                                             )
                                         }
                                     }
