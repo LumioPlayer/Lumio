@@ -71,6 +71,7 @@ import java.util.Locale
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
+    onVaultClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
@@ -102,6 +103,7 @@ fun SettingsRoute(
             vaultItems = vaultItems,
             storageAudit = storageAudit,
             isAuditing = isAuditing,
+            onVaultClick = onVaultClick,
             onThemeChange = viewModel::setTheme,
             onDynamicColorChange = viewModel::setDynamicColor,
             onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
@@ -140,6 +142,7 @@ fun SettingsScreen(
     vaultItems: List<MediaItem> = emptyList(),
     storageAudit: StorageAuditResult? = null,
     isAuditing: Boolean = false,
+    onVaultClick: () -> Unit = {},
     onThemeChange: (ThemeConfig) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -364,21 +367,7 @@ fun SettingsScreen(
                     title = "Private Vault",
                     subtitle = if (vaultItems.isEmpty()) "Empty • Hidden media storage"
                     else "${vaultItems.size} hidden item(s) • Protected",
-                    onClick = {
-                        if (fragmentActivity != null) {
-                            org.lumio.core.platform.security.BiometricAuthHelper.authenticate(
-                                activity = fragmentActivity,
-                                title = "Unlock Private Vault",
-                                subtitle = "Verify your biometric credentials or device PIN",
-                                onSuccess = { showVaultDialog = true },
-                                onError = { errorMsg ->
-                                    android.widget.Toast.makeText(context, errorMsg, android.widget.Toast.LENGTH_SHORT).show()
-                                },
-                            )
-                        } else {
-                            showVaultDialog = true
-                        }
-                    },
+                    onClick = onVaultClick,
                 )
                 SettingsSwitchItem(
                     title = "Record Watch History",
