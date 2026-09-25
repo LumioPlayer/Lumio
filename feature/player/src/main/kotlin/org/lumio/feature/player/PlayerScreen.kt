@@ -136,13 +136,17 @@ fun PlayerRoute(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     initialIsAudio: Boolean? = null,
+    isVault: Boolean = false,
     onSearchClick: () -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(mediaItemId) {
-        viewModel.loadMedia(mediaItemId)
+    LaunchedEffect(mediaItemId, initialIsAudio, isVault) {
+        if (initialIsAudio == true) {
+            viewModel.setAudioMode(true)
+        }
+        viewModel.loadMedia(mediaItemId, isVault = isVault)
     }
 
     val isMediaMatch = uiState.mediaItem?.let {
@@ -457,6 +461,7 @@ fun PlayerRoute(
                     onToggleStats = viewModel::toggleDebugOverlay,
                     onTakeScreenshot = { viewModel.captureScreenshot(context) },
                     onToggleQuickAction = viewModel::toggleQuickAction,
+                    onToggleAudioMode = viewModel::toggleAudioMode,
                     onDeleteClick = executeDelete,
                     onDismiss = viewModel::dismissSheet,
                 )
