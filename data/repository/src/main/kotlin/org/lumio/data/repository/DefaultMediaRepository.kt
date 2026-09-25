@@ -185,23 +185,37 @@ class DefaultMediaRepository @Inject constructor(
         mediaDao.upsertMediaFiles(result.files)
         folderDao.upsertFolders(result.folders)
 
-        // Prune deleted items safely avoiding SQLite 999 parameter limit
+        // Prune deleted items safely avoiding SQLite 999 parameter limit & guarding against accidental cascade deletion
         val scannedItemIds = result.items.map { it.id }.toSet()
         val existingItemIds = mediaDao.getAllItemIds()
-        val staleItemIds = existingItemIds.filter { it !in scannedItemIds }
-        if (staleItemIds.isNotEmpty()) {
-            staleItemIds.chunked(500).forEach { chunk ->
-                mediaDao.deleteMediaItems(chunk)
+        if (scannedItemIds.isNotEmpty() || existingItemIds.size < 5) {
+            val pathMap = existingItems.associate { it.id to it.path }
+            val staleItemIds = existingItemIds.filter { id ->
+                if (id in scannedItemIds) return@filter false
+                val path = pathMap[id]
+                // Only prune if the physical file does not exist on disk
+                if (!path.isNullOrBlank() && path.startsWith("/")) {
+                    !java.io.File(path).exists()
+                } else {
+                    true
+                }
+            }
+            if (staleItemIds.isNotEmpty()) {
+                staleItemIds.chunked(500).forEach { chunk ->
+                    mediaDao.deleteMediaItems(chunk)
+                }
             }
         }
 
-        // Prune deleted folders
+        // Prune deleted folders safely
         val scannedFolderIds = result.folders.map { it.id }.toSet()
         val existingFolderIds = folderDao.getAllFolderIds()
-        val staleFolderIds = existingFolderIds.filter { it !in scannedFolderIds }
-        if (staleFolderIds.isNotEmpty()) {
-            staleFolderIds.chunked(500).forEach { chunk ->
-                folderDao.deleteFolders(chunk)
+        if (scannedFolderIds.isNotEmpty() || existingFolderIds.size < 5) {
+            val staleFolderIds = existingFolderIds.filter { it !in scannedFolderIds }
+            if (staleFolderIds.isNotEmpty()) {
+                staleFolderIds.chunked(500).forEach { chunk ->
+                    folderDao.deleteFolders(chunk)
+                }
             }
         }
     }
