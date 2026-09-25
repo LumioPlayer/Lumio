@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -50,6 +51,7 @@ fun MediaActionBottomSheet(
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
+    onPlayAsAudio: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onMoveToTrash: (() -> Unit)? = null,
@@ -122,6 +124,40 @@ fun MediaActionBottomSheet(
                     style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = LumioTheme.colors.onSurface,
                 )
+            }
+
+            // Play as Audio (Music Mode) Action for Videos
+            if (!mediaItem.isAudio && onPlayAsAudio != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            onDismiss()
+                            onPlayAsAudio()
+                        }
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Headphones,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                    )
+                    Column {
+                        Text(
+                            text = "Play as Audio (Music Mode)",
+                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Text(
+                            text = "Listen in background with screen off",
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             // Details Action (Optional)
