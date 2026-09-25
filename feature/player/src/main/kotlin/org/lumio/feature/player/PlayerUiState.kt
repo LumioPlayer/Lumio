@@ -98,9 +98,11 @@ data class PlayerUiState(
         PlayerQuickAction.SPEED,
         PlayerQuickAction.AB_LOOP,
     ),
+    val playWhenReady: Boolean = false,
 ) {
     val isPlaying: Boolean
-        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
+        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
+            (playbackState is PlaybackState.Buffering && playWhenReady)
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering
