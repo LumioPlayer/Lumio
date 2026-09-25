@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
@@ -146,6 +147,7 @@ fun LumioAudioPlayer(
     onToggleMute: () -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
+    onSearchClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -308,15 +310,25 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                Box {
-                    IconButton(onClick = { showActionMenu = true }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onSearchClick) {
                         Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Player Actions",
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
                             tint = LumioTheme.colors.onSurface,
                             modifier = Modifier.size(24.dp),
                         )
                     }
+
+                    Box {
+                        IconButton(onClick = { showActionMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Player Actions",
+                                tint = LumioTheme.colors.onSurface,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
 
                     DropdownMenu(
                         expanded = showActionMenu,
@@ -412,6 +424,7 @@ fun LumioAudioPlayer(
                     }
                 }
             }
+        }
 
             // 2. Central Player Content (Flexible, non-crowded hierarchy)
             Column(
