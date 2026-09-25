@@ -199,6 +199,8 @@ fun LumioApp(
             ) {
                 HomeRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
+                    onVaultClick = { navController.navigate(Route.Vault) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
                     onSearchClick = { navController.navigate(Route.Search()) },
@@ -225,6 +227,7 @@ fun LumioApp(
             ) {
                 VideosRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, false)) },
+                    onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { navController.navigate(Route.Search()) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
@@ -293,6 +296,7 @@ fun LumioApp(
                     folderId = route.folderId,
                     folderTitle = route.title,
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -337,6 +341,7 @@ fun LumioApp(
                 PlayerRoute(
                     mediaItemId = route.mediaItemId,
                     initialIsAudio = route.isAudio,
+                    isVault = route.isVault,
                     onBackClick = { navController.popBackStack() },
                     onSearchClick = { navController.navigate(Route.Search()) },
                 )
@@ -394,7 +399,43 @@ fun LumioApp(
                 popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
                 popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
             ) {
-                SettingsRoute()
+                SettingsRoute(
+                    onVaultClick = { navController.navigate(Route.Vault) },
+                )
+            }
+
+            composable<Route.Vault>(
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+                },
+            ) {
+                org.lumio.feature.library.VaultRoute(
+                    onBackClick = { navController.popBackStack() },
+                    onMediaClick = { item, isAudio ->
+                        navController.navigate(Route.Player(item.id, isAudio = isAudio, isVault = true))
+                    },
+                )
             }
 
             composable<Route.Search>(
