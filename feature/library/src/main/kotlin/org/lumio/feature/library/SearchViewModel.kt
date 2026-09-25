@@ -32,6 +32,13 @@ enum class SearchFilter(val label: String) {
     AUDIO("Audio"),
 }
 
+data class QuickFilter(
+    val label: String,
+    val query: String,
+    val count: Int,
+    val iconType: String = "FORMAT",
+)
+
 data class SearchUiState(
     val query: String = "",
     val selectedFilter: SearchFilter = SearchFilter.ALL,
@@ -40,6 +47,8 @@ data class SearchUiState(
     val totalMediaCount: Int = 0,
     val positions: Map<String, PlaybackPosition> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
+    val smartFilters: List<QuickFilter> = emptyList(),
+    val topFolders: List<QuickFilter> = emptyList(),
 )
 
 @HiltViewModel
@@ -87,6 +96,35 @@ class SearchViewModel @Inject constructor(
             SearchFilter.AUDIO -> allMedia.filter { it.isAudio }
         }
 
+        // Compute dynamic smart filters from actual indexed media
+        val formats = mutableListOf<QuickFilter>()
+        val count4k = allMedia.count { (it.width ?: 0) >= 3840 || (it.height ?: 0) >= 2160 }
+        if (count4k > 0) formats.add(QuickFilter("4K Ultra HD", "4K", count4k, "VIDEO"))
+
+        val count1080p = allMedia.count { (it.height ?: 0) in 1000..2159 || (it.width ?: 0) in 1900..3839 }
+        if (count1080p > 0) formats.add(QuickFilter("1080p Full HD", "1080", count1080p, "VIDEO"))
+
+        val countFlac = allMedia.count { it.path.endsWith(".flac", ignoreCase = true) || it.mimeType.contains("flac", ignoreCase = true) }
+        if (countFlac > 0) formats.add(QuickFilter("FLAC Lossless", "flac", countFlac, "AUDIO"))
+
+        val countMp3 = allMedia.count { it.path.endsWith(".mp3", ignoreCase = true) || it.mimeType.contains("mpeg", ignoreCase = true) }
+        if (countMp3 > 0) formats.add(QuickFilter("MP3 Audio", "mp3", countMp3, "AUDIO"))
+
+        val countWav = allMedia.count { it.path.endsWith(".wav", ignoreCase = true) || it.mimeType.contains("wav", ignoreCase = true) }
+        if (countWav > 0) formats.add(QuickFilter("WAV Audio", "wav", countWav, "AUDIO"))
+
+        val folderCounts = mutableMapOf<String, Int>()
+        allMedia.forEach { item ->
+            val parent = java.io.File(item.path).parentFile?.name
+            if (!parent.isNullOrBlank() && parent != "0" && parent != "emulated") {
+                folderCounts[parent] = (folderCounts[parent] ?: 0) + 1
+            }
+        }
+        val topFolders = folderCounts.entries
+            .sortedByDescending { it.value }
+            .take(6)
+            .map { QuickFilter(it.key, it.key, it.value, "FOLDER") }
+
         if (trimmedQuery.isBlank()) {
             SearchUiState(
                 query = query,
@@ -96,6 +134,8 @@ class SearchViewModel @Inject constructor(
                 totalMediaCount = allMedia.size,
                 positions = positions,
                 recentSearches = recent,
+                smartFilters = formats,
+                topFolders = topFolders,
             )
         } else {
             val terms = trimmedQuery.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -141,6 +181,8 @@ class SearchViewModel @Inject constructor(
                 totalMediaCount = allMedia.size,
                 positions = positions,
                 recentSearches = recent,
+                smartFilters = formats,
+                topFolders = topFolders,
             )
         }
     }
