@@ -20,8 +20,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -105,6 +107,8 @@ fun HomeRoute(
     onCategoryClick: (String) -> Unit = {},
     onPlaylistsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
+    onVaultClick: () -> Unit = {},
+    onPlayAsAudio: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -202,6 +206,8 @@ fun HomeRoute(
         onCategoryClick = onCategoryClick,
         onPlaylistsClick = onPlaylistsClick,
         onFavoritesClick = onFavoritesClick,
+        onVaultClick = onVaultClick,
+        onPlayAsAudio = onPlayAsAudio,
         onQueueItemClick = viewModel::playQueueIndex,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
         onDeleteMedia = executeDeleteMedia,
@@ -237,6 +243,8 @@ fun HomeScreen(
     onCategoryClick: (String) -> Unit = {},
     onPlaylistsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
+    onVaultClick: () -> Unit = {},
+    onPlayAsAudio: (MediaItem) -> Unit = {},
     onQueueItemClick: (Int) -> Unit = {},
     onDismissContinueWatching: (MediaItem) -> Unit = {},
     onDeleteMedia: (MediaItem) -> Unit = {},
@@ -249,6 +257,27 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val fragmentActivity = context as? androidx.fragment.app.FragmentActivity
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var dragOffset by remember { mutableStateOf(0f) }
+
+    val openVault = {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        if (fragmentActivity != null) {
+            org.lumio.core.platform.security.BiometricAuthHelper.authenticate(
+                activity = fragmentActivity,
+                title = "Unlock Private Vault",
+                subtitle = "Biometric credentials or PIN required",
+                onSuccess = { onVaultClick() },
+                onError = { error ->
+                    android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+        } else {
+            onVaultClick()
+        }
+    }
+
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
@@ -261,6 +290,23 @@ fun HomeScreen(
         LumioTopBar(
             title = "Lumio",
             showLogo = true,
+            onTitleLongClick = openVault,
+            modifier = Modifier.pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (dragOffset > 70f) {
+                            openVault()
+                        }
+                        dragOffset = 0f
+                    },
+                    onDragCancel = { dragOffset = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        if (dragAmount > 0) {
+                            dragOffset += dragAmount
+                        }
+                    },
+                )
+            },
             actions = {
                 IconButton(onClick = { showStreamDialog = true }) {
                     Icon(
@@ -690,6 +736,7 @@ fun HomeScreen(
             mediaItem = item,
             onDismiss = { actionSheetItem = null },
             onPlay = { onMediaClick(item) },
+            onPlayAsAudio = { onPlayAsAudio(item) },
             onDetails = { onMediaDetailsClick(item) },
             onDelete = { onDeleteMedia(item) },
             onAddToPlaylist = { addToPlaylistItem = item },
