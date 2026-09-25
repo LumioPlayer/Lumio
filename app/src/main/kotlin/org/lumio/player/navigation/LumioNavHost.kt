@@ -338,6 +338,7 @@ fun LumioApp(
                     mediaItemId = route.mediaItemId,
                     initialIsAudio = route.isAudio,
                     onBackClick = { navController.popBackStack() },
+                    onSearchClick = { navController.navigate(Route.Search()) },
                 )
             }
 
