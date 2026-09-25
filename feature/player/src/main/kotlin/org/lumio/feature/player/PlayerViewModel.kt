@@ -314,14 +314,14 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun loadMedia(mediaItemId: String) {
+    fun loadMedia(mediaItemId: String, isVault: Boolean = false) {
         currentTargetMediaId = mediaItemId
         loadMediaJob?.cancel()
         loadMediaJob = viewModelScope.launch {
             val current = playbackEngine.currentMedia.value
             if (current != null && (current.id == mediaItemId || current.uri == mediaItemId || current.path == mediaItemId)) {
                 currentMediaItem = current
-                _uiState.update { it.copy(mediaItem = current) }
+                _uiState.update { it.copy(mediaItem = current, isVault = isVault) }
                 loadLyricsFor(current)
                 return@launch
             }
@@ -330,6 +330,7 @@ class PlayerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     mediaItem = null,
+                    isVault = isVault,
                     error = null,
                     isExternalSubtitleActive = false,
                     activeExternalSubtitleUri = null,
@@ -361,7 +362,7 @@ class PlayerViewModel @Inject constructor(
             }
             _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed, zoomResetTrigger = it.zoomResetTrigger + 1L) }
 
-            val allMedia = mediaRepository.getAllMedia().first()
+            val allMedia = if (isVault) mediaRepository.getVaultItems().first() else mediaRepository.getAllMedia().first()
             val item = mediaRepository.getMediaItem(mediaItemId).first()
                 ?: allMedia.firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId }
 
@@ -445,7 +446,10 @@ class PlayerViewModel @Inject constructor(
                     allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
                 }
 
-                val queueToLoad = if (sameFolderMedia.isNotEmpty()) {
+                val queueToLoad = if (isVault) {
+                    val vaultTyped = allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
+                    if (vaultTyped.none { it.id == item.id }) vaultTyped + item else vaultTyped
+                } else if (sameFolderMedia.isNotEmpty()) {
                     if (sameFolderMedia.none { it.id == item.id }) {
                         sameFolderMedia + item
                     } else {
@@ -455,7 +459,7 @@ class PlayerViewModel @Inject constructor(
                     listOf(item)
                 }
 
-                _uiState.update { it.copy(mediaItem = item) }
+                _uiState.update { it.copy(mediaItem = item, isVault = isVault) }
                 loadLyricsFor(item)
                 if (!item.isAudio) {
                     autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
