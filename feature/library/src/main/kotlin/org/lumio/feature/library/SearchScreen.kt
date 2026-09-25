@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
@@ -367,36 +368,157 @@ fun SearchScreen(
                         }
                     }
 
-                    // Quick Tags / Suggestions Shelf
-                    Text(
-                        text = "Explore By Category",
-                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.onSurface,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
+                    // Dynamic Smart Filters & Formats
+                    if (uiState.smartFilters.isNotEmpty()) {
+                        Text(
+                            text = "Smart Filters & Formats",
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
 
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        QUICK_SEARCH_TAGS.forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = LumioTheme.colors.surfaceContainer,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        localQuery = tag
-                                        onQueryChange(tag)
-                                    },
-                            ) {
-                                Text(
-                                    text = tag,
-                                    style = LumioTheme.typography.labelLarge,
-                                    color = LumioTheme.colors.primary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            uiState.smartFilters.forEach { filter ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = LumioTheme.colors.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            localQuery = filter.query
+                                            onQueryChange(filter.query)
+                                        },
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        val icon = when (filter.iconType) {
+                                            "AUDIO" -> Icons.Default.MusicNote
+                                            "VIDEO" -> Icons.Default.Videocam
+                                            else -> Icons.Default.Search
+                                        }
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = filter.label,
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = LumioTheme.colors.primary.copy(alpha = 0.15f),
+                                            modifier = Modifier.padding(start = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = "${filter.count}",
+                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = LumioTheme.colors.primary,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Top Media Folders
+                    if (uiState.topFolders.isNotEmpty()) {
+                        Text(
+                            text = "Top Media Folders",
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            uiState.topFolders.forEach { folderFilter ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = LumioTheme.colors.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            localQuery = folderFilter.query
+                                            onQueryChange(folderFilter.query)
+                                        },
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = folderFilter.label,
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = LumioTheme.colors.surfaceContainerHighest,
+                                            modifier = Modifier.padding(start = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = "${folderFilter.count}",
+                                                style = LumioTheme.typography.labelSmall,
+                                                color = LumioTheme.colors.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (uiState.smartFilters.isEmpty()) {
+                        Text(
+                            text = "Quick Formats",
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf("4K", "1080p", "FLAC", "MP3", "WAV", "MKV").forEach { tag ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = LumioTheme.colors.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            localQuery = tag
+                                            onQueryChange(tag)
+                                        },
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        style = LumioTheme.typography.labelLarge,
+                                        color = LumioTheme.colors.primary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }
