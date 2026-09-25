@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
@@ -2753,6 +2754,7 @@ fun MoreOptionsSheet(
     onDeleteClick: () -> Unit,
     onTakeScreenshot: () -> Unit = {},
     onToggleQuickAction: (org.lumio.feature.player.PlayerQuickAction) -> Unit = {},
+    onToggleAudioMode: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2771,6 +2773,17 @@ fun MoreOptionsSheet(
             )
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+            // Audio-Only Mode (Music Mode) Tile
+            LumioSheetTile(
+                title = if (uiState.forceAudioMode) "Switch to Video Mode" else "Play as Audio (Music Mode)",
+                subtitle = if (uiState.forceAudioMode) "Resume video rendering surface" else "Listen with screen off or multitask in background",
+                leadingIcon = Icons.Default.Headphones,
+                onClick = {
+                    onDismiss()
+                    onToggleAudioMode()
+                },
+            )
 
             // Quick Actions Customization Tile
             LumioSheetTile(
