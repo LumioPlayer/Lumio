@@ -38,6 +38,9 @@ interface PlaybackEngine {
     fun play()
     fun pause()
     fun seekTo(position: Duration)
+    fun seekTo(position: Duration, fastSync: Boolean) {
+        seekTo(position)
+    }
     fun playNext()
     fun playPrevious()
     fun toggleShuffle()
