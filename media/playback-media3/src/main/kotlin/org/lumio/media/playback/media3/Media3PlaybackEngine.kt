@@ -330,7 +330,7 @@ class Media3PlaybackEngine @Inject constructor(
     private fun ensurePlaybackServiceStarted() {
         try {
             val serviceIntent = Intent(context, LumioPlaybackService::class.java)
-            context.startService(serviceIntent)
+            androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to start LumioPlaybackService: ${e.message}")
         }
@@ -716,12 +716,20 @@ class Media3PlaybackEngine @Inject constructor(
             }
         }
 
-        val isHls = uriToUse.contains(".m3u8", ignoreCase = true)
-        val isDash = uriToUse.contains(".mpd", ignoreCase = true)
-        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true)
-        val isMp4 = uriToUse.contains(".mp4", ignoreCase = true) || uriToUse.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
-        val isWebm = uriToUse.contains(".webm", ignoreCase = true) || item.mimeType == "video/webm"
-        val isMkv = uriToUse.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
+        val cleanUri = uriToUse.substringBefore('?')
+        val isHls = cleanUri.contains(".m3u8", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
+            item.mimeType == "application/x-mpegURL" ||
+            item.mimeType == "application/vnd.apple.mpegurl"
+        val isDash = cleanUri.contains(".mpd", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_MPD ||
+            item.mimeType == "application/dash+xml"
+        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
+            item.mimeType == "application/x-rtsp"
+        val isMp4 = cleanUri.contains(".mp4", ignoreCase = true) || cleanUri.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
+        val isWebm = cleanUri.contains(".webm", ignoreCase = true) || item.mimeType == "video/webm"
+        val isMkv = cleanUri.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
 
         val exoMediaItemBuilder = ExoMediaItem.Builder()
             .setUri(uriToUse)
@@ -748,7 +756,15 @@ class Media3PlaybackEngine @Inject constructor(
         player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
-        player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+        if (isRtsp) {
+            val rtspMediaSource = androidx.media3.exoplayer.rtsp.RtspMediaSource.Factory()
+                .setForceUseRtpTcp(true)
+                .setDebugLoggingEnabled(false)
+                .createMediaSource(exoMediaItem)
+            player.setMediaSource(rtspMediaSource, startPosition.inWholeMilliseconds)
+        } else {
+            player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+        }
         player.prepare()
     }
 
@@ -769,6 +785,15 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun seekTo(position: Duration) {
+        seekTo(position, fastSync = false)
+    }
+
+    override fun seekTo(position: Duration, fastSync: Boolean) {
+        if (fastSync) {
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        } else {
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
+        }
         isSeeking = true
         lastSeekTimestamp = System.currentTimeMillis()
         _position.value = position
