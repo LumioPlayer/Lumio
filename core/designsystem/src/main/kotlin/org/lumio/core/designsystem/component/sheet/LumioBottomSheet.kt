@@ -2,6 +2,7 @@ package org.lumio.core.designsystem.component.sheet
 
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -55,9 +56,10 @@ fun LumioBottomSheet(
             .widthIn(max = 540.dp),
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = containerColor,
+        containerColor = containerColor.copy(alpha = 1.0f),
         contentColor = LumioTheme.colors.onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        tonalElevation = 0.dp,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 color = LumioTheme.colors.outline.copy(alpha = 0.5f),
@@ -70,7 +72,8 @@ fun LumioBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 540.dp)
-                    .heightIn(max = maxHeight),
+                    .heightIn(max = maxHeight)
+                    .background(containerColor.copy(alpha = 1.0f)),
                 content = content,
             )
         },
