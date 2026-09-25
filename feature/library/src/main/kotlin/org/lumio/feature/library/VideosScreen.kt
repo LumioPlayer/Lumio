@@ -266,6 +266,7 @@ fun VideosRoute(
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
+    onPlayAsAudio: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: VideosViewModel = hiltViewModel(),
 ) {
@@ -307,6 +308,7 @@ fun VideosRoute(
         onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
         onMediaDetailsClick = onMediaDetailsClick,
+        onPlayAsAudio = onPlayAsAudio,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
         onDeleteMediaItem = { item ->
@@ -340,6 +342,7 @@ fun VideosScreen(
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
+    onPlayAsAudio: (MediaItem) -> Unit = {},
     onDeleteMediaItem: (MediaItem) -> Unit,
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
@@ -372,6 +375,10 @@ fun VideosScreen(
             onPlay = {
                 activeBottomSheetItem = null
                 onMediaClick(item)
+            },
+            onPlayAsAudio = {
+                activeBottomSheetItem = null
+                onPlayAsAudio(item)
             },
             onAddToPlaylist = {
                 val target = activeBottomSheetItem
