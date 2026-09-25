@@ -714,6 +714,19 @@ fun PlaybackControls(
                                                 )
                                             }
                                         }
+                                        PlayerQuickAction.AUDIO_MODE -> {
+                                            IconButton(
+                                                onClick = onToggleAudioMode,
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Headphones,
+                                                    contentDescription = "Audio-Only Mode",
+                                                    tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
