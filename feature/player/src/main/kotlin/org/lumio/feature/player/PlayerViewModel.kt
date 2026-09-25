@@ -69,14 +69,17 @@ class PlayerViewModel @Inject constructor(
     private var lyricsJob: Job? = null
     private var resumePromptJob: Job? = null
     private var currentMediaItem: MediaItem? = null
+    private var currentTargetMediaId: String? = null
 
     init {
         // Collect engine state streams
         viewModelScope.launch {
             playbackEngine.state.collect { state ->
+                val isStatePlaying = (state as? PlaybackState.Ready)?.isPlaying == true
                 _uiState.update { current ->
                     current.copy(
                         playbackState = state,
+                        playWhenReady = if (state is PlaybackState.Ready) isStatePlaying else if (state is PlaybackState.Buffering) current.playWhenReady else false,
                         error = if (state is PlaybackState.Ready || state is PlaybackState.Buffering) null else current.error,
                     )
                 }
@@ -204,14 +207,18 @@ class PlayerViewModel @Inject constructor(
             ) { item, favs ->
                 item to (item != null && favs.any { f -> f.id == item.id })
             }.collect { (item, isFav) ->
+                val targetId = currentTargetMediaId
                 if (item != null) {
-                    val prevItem = currentMediaItem
-                    currentMediaItem = item
-                    _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
-                    if (prevItem?.id != item.id) {
-                        loadLyricsFor(item)
-                        if (!item.isAudio) {
-                            autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
+                    if (targetId == null || item.id == targetId || item.uri == targetId || item.path == targetId) {
+                        currentTargetMediaId = null
+                        val prevItem = currentMediaItem
+                        currentMediaItem = item
+                        _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
+                        if (prevItem?.id != item.id) {
+                            loadLyricsFor(item)
+                            if (!item.isAudio) {
+                                autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
+                            }
                         }
                     }
                 } else {
@@ -308,21 +315,21 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun loadMedia(mediaItemId: String) {
+        currentTargetMediaId = mediaItemId
         loadMediaJob?.cancel()
         loadMediaJob = viewModelScope.launch {
             val current = playbackEngine.currentMedia.value
-            if (current != null && current.id == mediaItemId) {
+            if (current != null && (current.id == mediaItemId || current.uri == mediaItemId || current.path == mediaItemId)) {
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
                 return@launch
             }
 
-            _externalSubtitleCues = emptyList()
-            _externalSubtitleTracks = emptyList()
-            _externalSubtitleCuesMap.clear()
+            // Immediately clear stale media item from previous playback to eliminate cover art flash
             _uiState.update {
                 it.copy(
+                    mediaItem = null,
                     error = null,
                     isExternalSubtitleActive = false,
                     activeExternalSubtitleUri = null,
@@ -332,6 +339,10 @@ class PlayerViewModel @Inject constructor(
                     subtitleSpeed = 1.0f,
                 )
             }
+
+            _externalSubtitleCues = emptyList()
+            _externalSubtitleTracks = emptyList()
+            _externalSubtitleCuesMap.clear()
 
             val prefs = userDataRepository.userPreferences.first()
             val initialMode = when (prefs.video.defaultAspectRatio.lowercase()) {
@@ -466,12 +477,20 @@ class PlayerViewModel @Inject constructor(
 
                 val displayName = fileName.substringBeforeLast('.')
                 val isAudioGuess = isAudioFileName(fileName)
+                val cleanEffectiveUri = effectiveUri.substringBefore('?')
+                val detectedMime = when {
+                    cleanEffectiveUri.endsWith(".m3u8", ignoreCase = true) || effectiveUri.contains(".m3u8") -> "application/x-mpegURL"
+                    cleanEffectiveUri.endsWith(".mpd", ignoreCase = true) || effectiveUri.contains(".mpd") -> "application/dash+xml"
+                    cleanEffectiveUri.startsWith("rtsp://", ignoreCase = true) -> "application/x-rtsp"
+                    isAudioGuess -> "audio/*"
+                    else -> "video/*"
+                }
                 val directItem = MediaItem(
                     id = mediaItemId,
                     title = if (displayName.isNotBlank()) displayName else fileName,
                     uri = effectiveUri,
                     path = localPath ?: "",
-                    mimeType = if (isAudioGuess) "audio/*" else "video/*",
+                    mimeType = detectedMime,
                 )
 
                 val savedPos = if (directItem.isAudio) null else {
@@ -619,22 +638,24 @@ class PlayerViewModel @Inject constructor(
 
     fun togglePlayPause() {
         if (_uiState.value.isPlaying) {
+            _uiState.update { it.copy(playWhenReady = false) }
             playbackEngine.pause()
             cancelControlsHide()
         } else {
+            _uiState.update { it.copy(playWhenReady = true) }
             playbackEngine.play()
             scheduleControlsHide()
         }
     }
 
-    fun seekTo(position: Duration) {
+    fun seekTo(position: Duration, fastSync: Boolean = false) {
         _uiState.update { it.copy(currentPosition = position, error = null) }
-        playbackEngine.seekTo(position)
+        playbackEngine.seekTo(position, fastSync)
         updateActiveSubtitleCue(position)
         scheduleControlsHide()
     }
 
-    fun seekBy(delta: Duration) {
+    fun seekBy(delta: Duration, fastSync: Boolean = false) {
         val dur = if (_uiState.value.duration > Duration.ZERO) {
             _uiState.value.duration
         } else {
@@ -642,7 +663,7 @@ class PlayerViewModel @Inject constructor(
             if (itemDur > 0L) itemDur.milliseconds else Duration.INFINITE
         }
         val newPos = (_uiState.value.currentPosition + delta).coerceIn(Duration.ZERO, dur)
-        seekTo(newPos)
+        seekTo(newPos, fastSync)
     }
 
     fun setSpeed(speed: Float) {
@@ -1706,10 +1727,12 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playNext() {
+        currentTargetMediaId = null
         playbackEngine.playNext()
     }
 
     fun playPrevious() {
+        currentTargetMediaId = null
         playbackEngine.playPrevious()
     }
 
@@ -1722,6 +1745,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playQueueIndex(index: Int) {
+        currentTargetMediaId = null
         playbackEngine.playQueueIndex(index)
     }
 
