@@ -136,6 +136,7 @@ fun PlayerRoute(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     initialIsAudio: Boolean? = null,
+    onSearchClick: () -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -144,12 +145,22 @@ fun PlayerRoute(
         viewModel.loadMedia(mediaItemId)
     }
 
-    val isAudio = uiState.forceAudioMode || (uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
-        val lower = mediaItemId.lowercase()
-        lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
-            lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
-            lower.endsWith(".opus") || lower.contains("/audio/")
-    })
+    val isMediaMatch = uiState.mediaItem?.let {
+        it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId
+    } ?: false
+
+    val isAudio = uiState.forceAudioMode || (
+        if (initialIsAudio != null) {
+            initialIsAudio
+        } else if (isMediaMatch && uiState.mediaItem != null) {
+            uiState.mediaItem!!.isAudio
+        } else {
+            val lower = mediaItemId.lowercase()
+            lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
+                lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
+                lower.endsWith(".opus") || lower.contains("/audio/")
+        }
+    )
 
     val handleBack = {
         if (!isAudio) {
@@ -246,6 +257,7 @@ fun PlayerRoute(
                 onToggleMute = viewModel::toggleMute,
                 onToggleAudioMode = viewModel::toggleAudioMode,
                 onDeleteClick = executeDelete,
+                onSearchClick = onSearchClick,
             )
         } else {
             PlayerScreen(
@@ -254,6 +266,8 @@ fun PlayerRoute(
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSeekTo = viewModel::seekTo,
                 onSeekBy = viewModel::seekBy,
+                onSeekToFast = viewModel::seekTo,
+                onSeekByFast = viewModel::seekBy,
                 onPlayNext = viewModel::playNext,
                 onPlayPrevious = viewModel::playPrevious,
                 onToggleLock = viewModel::toggleLock,
@@ -395,6 +409,14 @@ fun PlayerRoute(
                     currentIndex = uiState.currentIndex,
                     onTrackSelect = viewModel::playQueueIndex,
                     onDismiss = viewModel::dismissSheet,
+                    currentMediaItem = uiState.mediaItem,
+                    isPlaying = uiState.isPlaying,
+                    currentPosition = uiState.currentPosition,
+                    duration = uiState.duration,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onPlayNext = viewModel::playNext,
+                    onPlayPrevious = viewModel::playPrevious,
+                    onSeekTo = viewModel::seekTo,
                 )
             }
             ActiveSheet.LYRICS -> {
@@ -452,6 +474,8 @@ fun PlayerScreen(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (kotlin.time.Duration) -> Unit,
     onSeekBy: (kotlin.time.Duration) -> Unit,
+    onSeekToFast: (kotlin.time.Duration, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
+    onSeekByFast: (kotlin.time.Duration, Boolean) -> Unit = { delta, _ -> onSeekBy(delta) },
     onPlayNext: () -> Unit = {},
     onPlayPrevious: () -> Unit = {},
     onToggleLock: () -> Unit,
@@ -650,8 +674,8 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        // Layer 1: Media Surface (Audio Artwork or Video Media3 PlayerView)
-        if (uiState.mediaItem?.isAudio == true) {
+        // Layer 1: Media Surface (Audio Artwork only when forceAudioMode is explicitly requested, else Video PlayerView)
+        if (uiState.mediaItem?.isAudio == true && uiState.forceAudioMode) {
             AudioPlaybackSurface(
                 mediaItem = uiState.mediaItem,
                 isPlaying = uiState.isPlaying,
@@ -814,8 +838,9 @@ fun PlayerScreen(
                         doubleTapJob = coroutineScope.launch {
                             delay(800L)
                             doubleTapFeedback = null
+                            onSeekToFast(uiState.currentPosition, false)
                         }
-                        onSeekBy(delta)
+                        onSeekByFast(delta, true)
                     }
                 },
                 onBrightnessDrag = onBrightnessDrag,
