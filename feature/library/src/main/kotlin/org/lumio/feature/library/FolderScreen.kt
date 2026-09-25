@@ -125,6 +125,7 @@ fun FolderRoute(
     folderTitle: String,
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
+    onPlayAsAudio: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: FolderViewModel = hiltViewModel(),
 ) {
@@ -171,6 +172,7 @@ fun FolderRoute(
         isLoading = isLoading,
         positions = positions,
         onMediaClick = onMediaClick,
+        onPlayAsAudio = onPlayAsAudio,
         onDeleteMedia = executeDeleteMedia,
         onBackClick = onBackClick,
         modifier = modifier,
@@ -187,6 +189,7 @@ fun FolderScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     positions: Map<String, PlaybackPosition> = emptyMap(),
+    onPlayAsAudio: (MediaItem) -> Unit = {},
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
 
@@ -249,6 +252,7 @@ fun FolderScreen(
             mediaItem = item,
             onDismiss = { actionSheetItem = null },
             onPlay = { onMediaClick(item) },
+            onPlayAsAudio = { onPlayAsAudio(item) },
             onDetails = { },
             onDelete = { onDeleteMedia(item) },
         )
