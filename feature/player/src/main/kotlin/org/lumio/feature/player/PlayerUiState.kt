@@ -99,6 +99,7 @@ data class PlayerUiState(
         PlayerQuickAction.AB_LOOP,
     ),
     val playWhenReady: Boolean = false,
+    val isVault: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
@@ -119,4 +120,5 @@ enum class PlayerQuickAction(val label: String) {
     ORIENTATION("Rotate"),
     ASPECT_RATIO("Aspect Ratio"),
     SCREENSHOT("Screenshot"),
+    AUDIO_MODE("Audio Mode"),
 }
