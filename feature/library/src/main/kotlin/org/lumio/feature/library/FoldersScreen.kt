@@ -583,20 +583,6 @@ fun FoldersScreen(
             title = "Files",
             onBackClick = if (contents.breadcrumbs.size > 1) onNavigateUp else null,
             actions = {
-                // Display Mode Toggle Button (Flat Media Folders vs Tree)
-                IconButton(onClick = onToggleDisplayMode) {
-                    val icon = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) {
-                        Icons.Default.FolderShared
-                    } else {
-                        Icons.Default.Folder
-                    }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Media Folders Mode" else "Directory Tree Mode",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-
                 // View Mode Toggle Button
                 IconButton(
                     onClick = {
@@ -638,6 +624,77 @@ fun FoldersScreen(
                 }
             },
         )
+
+        // Segmented Control Row: Media Folders and All Folders in the same row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val isMedia = displayMode == FolderDisplayMode.MEDIA_FOLDERS
+            val isTree = displayMode == FolderDisplayMode.FILE_TREE
+
+            Surface(
+                onClick = { onDisplayModeChange(FolderDisplayMode.MEDIA_FOLDERS) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isMedia) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderShared,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (isMedia) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Media Folders",
+                        style = LumioTheme.typography.labelLarge.copy(
+                            fontWeight = if (isMedia) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (isMedia) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Surface(
+                onClick = { onDisplayModeChange(FolderDisplayMode.FILE_TREE) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isTree) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (isTree) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "All Folders",
+                        style = LumioTheme.typography.labelLarge.copy(
+                            fontWeight = if (isTree) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (isTree) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
 
         // Breadcrumb Navigation Bar
         Row(
