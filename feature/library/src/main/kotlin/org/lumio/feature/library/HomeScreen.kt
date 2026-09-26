@@ -91,6 +91,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -263,50 +264,42 @@ fun HomeScreen(
 
     val openVault = {
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        if (fragmentActivity != null) {
-            org.lumio.core.platform.security.BiometricAuthHelper.authenticate(
-                activity = fragmentActivity,
-                title = "Unlock Private Vault",
-                subtitle = "Biometric credentials or PIN required",
-                onSuccess = { onVaultClick() },
-                onError = { error ->
-                    android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
-                },
-            )
-        } else {
-            onVaultClick()
-        }
+        onVaultClick()
     }
 
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
 
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(bottom = 8.dp),
-    ) {
-        LumioTopBar(
-            title = "Lumio",
-            showLogo = true,
-            onTitleLongClick = openVault,
-            modifier = Modifier.pointerInput(Unit) {
+            .padding(bottom = 8.dp)
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragOffsetX = 0f
+                    },
                     onDragEnd = {
-                        if (dragOffset > 70f) {
+                        if (dragOffsetX > 80.dp.toPx()) {
                             openVault()
                         }
-                        dragOffset = 0f
+                        dragOffsetX = 0f
                     },
-                    onDragCancel = { dragOffset = 0f },
+                    onDragCancel = { dragOffsetX = 0f },
                     onHorizontalDrag = { _, dragAmount ->
                         if (dragAmount > 0) {
-                            dragOffset += dragAmount
+                            dragOffsetX += dragAmount
                         }
                     },
                 )
             },
+    ) {
+        LumioTopBar(
+            title = "Lumio",
+            showLogo = true,
             actions = {
                 IconButton(onClick = { showStreamDialog = true }) {
                     Icon(
