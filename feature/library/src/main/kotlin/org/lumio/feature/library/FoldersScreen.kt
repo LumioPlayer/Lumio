@@ -128,8 +128,6 @@ class FoldersViewModel @Inject constructor(
     private val defaultRootPath = Environment.getExternalStorageDirectory().absolutePath
 
     private val currentPathFlow = MutableStateFlow(defaultRootPath)
-    private val sortOrderFlow = MutableStateFlow(FolderSortOrder.NAME_ASC)
-    private val displayModeFlow = MutableStateFlow(FolderDisplayMode.MEDIA_FOLDERS)
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.viewMode }
@@ -139,17 +137,25 @@ class FoldersViewModel @Inject constructor(
             initialValue = "GRID",
         )
 
-    val sortOrder: StateFlow<FolderSortOrder> = sortOrderFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = FolderSortOrder.NAME_ASC,
-    )
+    val sortOrder: StateFlow<FolderSortOrder> = userDataRepository.userPreferences
+        .map { prefs ->
+            runCatching { FolderSortOrder.valueOf(prefs.library.sortOrder) }.getOrDefault(FolderSortOrder.NAME_ASC)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = FolderSortOrder.NAME_ASC,
+        )
 
-    val displayMode: StateFlow<FolderDisplayMode> = displayModeFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = FolderDisplayMode.MEDIA_FOLDERS,
-    )
+    val displayMode: StateFlow<FolderDisplayMode> = userDataRepository.userPreferences
+        .map { prefs ->
+            runCatching { FolderDisplayMode.valueOf(prefs.library.foldersDisplayMode) }.getOrDefault(FolderDisplayMode.MEDIA_FOLDERS)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = FolderDisplayMode.MEDIA_FOLDERS,
+        )
 
     companion object {
         private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, FolderContents>()
@@ -157,13 +163,13 @@ class FoldersViewModel @Inject constructor(
 
     val folderContents: StateFlow<FolderContents> = combine(
         currentPathFlow,
-        displayModeFlow,
+        displayMode,
     ) { path, mode -> path to mode }
         .flatMapLatest { (currentPath, mode) ->
             val normalizedCurrent = normalizePath(currentPath)
             val isAtRoot = normalizedCurrent == defaultRootPath || normalizedCurrent == "/" || normalizedCurrent == "/storage/emulated/0"
             val breadcrumbs = if (isAtRoot && mode == FolderDisplayMode.MEDIA_FOLDERS) {
-                listOf(Breadcrumb("All Folders", defaultRootPath))
+                listOf(Breadcrumb("Media Folders", defaultRootPath))
             } else {
                 buildBreadcrumbs(normalizedCurrent, defaultRootPath)
             }
@@ -186,7 +192,7 @@ class FoldersViewModel @Inject constructor(
 
                 combine(
                     mediaRepository.getAllMedia(),
-                    sortOrderFlow,
+                    sortOrder,
                 ) { allMedia, sort ->
                     withContext(Dispatchers.IO) {
                         val currentDir = File(normalizedCurrent)
@@ -218,6 +224,14 @@ class FoldersViewModel @Inject constructor(
                                             totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                         )
                                     }
+                                }
+                            }
+                        } else if (!isAtRoot && mode == FolderDisplayMode.MEDIA_FOLDERS) {
+                            // Inside a selected Media Folder: directly show all media files belonging to it
+                            for (item in allMedia) {
+                                val itemPath = item.path.ifBlank { item.uri }
+                                if (itemPath.startsWith(normalizedCurrent)) {
+                                    filesInCurrentDir.add(item)
                                 }
                             }
                         } else {
@@ -353,19 +367,25 @@ class FoldersViewModel @Inject constructor(
     }
 
     fun setSortOrder(order: FolderSortOrder) {
-        sortOrderFlow.value = order
+        viewModelScope.launch {
+            userDataRepository.setSortOrder(order.name)
+        }
     }
 
     fun setDisplayMode(mode: FolderDisplayMode) {
-        displayModeFlow.value = mode
+        viewModelScope.launch {
+            userDataRepository.setFoldersDisplayMode(mode.name)
+        }
     }
 
     fun toggleDisplayMode() {
-        displayModeFlow.value = if (displayModeFlow.value == FolderDisplayMode.MEDIA_FOLDERS) {
+        val current = displayMode.value
+        val next = if (current == FolderDisplayMode.MEDIA_FOLDERS) {
             FolderDisplayMode.FILE_TREE
         } else {
             FolderDisplayMode.MEDIA_FOLDERS
         }
+        setDisplayMode(next)
     }
 
     fun setViewMode(mode: String) {
@@ -578,11 +598,27 @@ fun FoldersScreen(
         )
     }
 
+    val isAtRoot = contents.breadcrumbs.size <= 1
+    val topBarTitle = if (isAtRoot) {
+        if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Media Folders" else "All Folders"
+    } else {
+        contents.breadcrumbs.lastOrNull()?.name ?: "Files"
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(
-            title = "Files",
-            onBackClick = if (contents.breadcrumbs.size > 1) onNavigateUp else null,
+            title = topBarTitle,
+            onBackClick = if (!isAtRoot) onNavigateUp else null,
             actions = {
+                // Folder Mode Toggle Button (Media Folders vs Directory Tree)
+                IconButton(onClick = onToggleDisplayMode) {
+                    Icon(
+                        imageVector = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) Icons.Default.FolderShared else Icons.Default.Folder,
+                        contentDescription = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Switch to All Folders" else "Switch to Media Folders",
+                        tint = LumioTheme.colors.primary,
+                    )
+                }
+
                 // View Mode Toggle Button
                 IconButton(
                     onClick = {
@@ -625,76 +661,8 @@ fun FoldersScreen(
             },
         )
 
-        // Segmented Control Row: Media Folders and All Folders in the same row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val isMedia = displayMode == FolderDisplayMode.MEDIA_FOLDERS
-            val isTree = displayMode == FolderDisplayMode.FILE_TREE
-
-            Surface(
-                onClick = { onDisplayModeChange(FolderDisplayMode.MEDIA_FOLDERS) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (isMedia) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FolderShared,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = if (isMedia) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Media Folders",
-                        style = LumioTheme.typography.labelLarge.copy(
-                            fontWeight = if (isMedia) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (isMedia) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Surface(
-                onClick = { onDisplayModeChange(FolderDisplayMode.FILE_TREE) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (isTree) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = if (isTree) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "All Folders",
-                        style = LumioTheme.typography.labelLarge.copy(
-                            fontWeight = if (isTree) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (isTree) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        // Breadcrumb Navigation Bar (shown only when navigated into subdirectories)
+        if (!isAtRoot) {
 
         // Breadcrumb Navigation Bar
         Row(
@@ -738,6 +706,7 @@ fun FoldersScreen(
                 }
             }
         }
+    }
 
         val totalItems = contents.subfolders.size + contents.mediaFiles.size
         val folderSectionTitle = if (contents.breadcrumbs.size <= 1 && displayMode == FolderDisplayMode.MEDIA_FOLDERS) {

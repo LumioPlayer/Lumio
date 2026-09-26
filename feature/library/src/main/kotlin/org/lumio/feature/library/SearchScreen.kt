@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,17 +35,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -69,6 +74,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -96,6 +102,7 @@ private val QUICK_SEARCH_TAGS = listOf(
 @Composable
 fun SearchRoute(
     initialQuery: String = "",
+    initialFilter: String? = null,
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -104,9 +111,17 @@ fun SearchRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
 
-    LaunchedEffect(initialQuery) {
+    LaunchedEffect(initialQuery, initialFilter) {
         if (initialQuery.isNotBlank() && uiState.query.isBlank()) {
             viewModel.onQueryChange(initialQuery)
+        }
+        if (initialFilter != null) {
+            val filterEnum = when (initialFilter.uppercase()) {
+                "AUDIO" -> SearchFilter.AUDIO
+                "VIDEOS" -> SearchFilter.VIDEOS
+                else -> SearchFilter.ALL
+            }
+            viewModel.onFilterSelect(filterEnum)
         }
     }
 
@@ -281,6 +296,90 @@ fun SearchScreen(
                         labelColor = LumioTheme.colors.onSurface,
                     ),
                 )
+            }
+        }
+
+        // Spotify-style Dropdown Suggestions
+        if (localQuery.isNotBlank() && uiState.suggestions.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = LumioTheme.colors.surfaceContainerHigh,
+                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 4.dp),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    uiState.suggestions.forEachIndexed { index, suggestion ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f),
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (suggestion.mediaItem != null) {
+                                        onMediaClick(suggestion.mediaItem)
+                                    } else {
+                                        localQuery = suggestion.title
+                                        onQueryChange(suggestion.title)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(LumioTheme.colors.surfaceContainerHighest),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val icon = when (suggestion.type) {
+                                    "VIDEO" -> Icons.Default.Videocam
+                                    "ARTIST" -> Icons.Default.Person
+                                    "ALBUM" -> Icons.Default.Album
+                                    else -> Icons.Default.MusicNote
+                                }
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = suggestion.title,
+                                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LumioTheme.colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = suggestion.subtitle,
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Select suggestion",
+                                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 

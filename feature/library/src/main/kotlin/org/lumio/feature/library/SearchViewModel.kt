@@ -39,11 +39,19 @@ data class QuickFilter(
     val iconType: String = "FORMAT",
 )
 
+data class SearchSuggestion(
+    val title: String,
+    val subtitle: String,
+    val type: String, // "TRACK", "ARTIST", "ALBUM", "VIDEO"
+    val mediaItem: MediaItem? = null,
+)
+
 data class SearchUiState(
     val query: String = "",
     val selectedFilter: SearchFilter = SearchFilter.ALL,
     val isLoading: Boolean = false,
     val results: List<MediaItem> = emptyList(),
+    val suggestions: List<SearchSuggestion> = emptyList(),
     val totalMediaCount: Int = 0,
     val positions: Map<String, PlaybackPosition> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
@@ -59,10 +67,16 @@ class SearchViewModel @Inject constructor(
     @Dispatcher(AppDispatchers.Default) private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
+    private val initialFilterArg = savedStateHandle.get<String>("filter")
     private val _query = MutableStateFlow(savedStateHandle.get<String>("initialQuery") ?: "")
     val query: StateFlow<String> = _query.asStateFlow()
 
-    private val _selectedFilter = MutableStateFlow(SearchFilter.ALL)
+    private val initialFilterEnum = when (initialFilterArg?.uppercase()) {
+        "AUDIO" -> SearchFilter.AUDIO
+        "VIDEOS" -> SearchFilter.VIDEOS
+        else -> SearchFilter.ALL
+    }
+    private val _selectedFilter = MutableStateFlow(initialFilterEnum)
     val selectedFilter: StateFlow<SearchFilter> = _selectedFilter.asStateFlow()
 
     private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
@@ -173,11 +187,58 @@ class SearchViewModel @Inject constructor(
                     .thenBy { it.first.title.lowercase() }
             ).map { it.first }
 
+            val suggestions = if (trimmedQuery.isNotBlank()) {
+                val q = trimmedQuery.lowercase()
+                val list = mutableListOf<SearchSuggestion>()
+
+                ranked.take(4).forEach { item ->
+                    list.add(
+                        SearchSuggestion(
+                            title = item.title,
+                            subtitle = item.artist ?: if (item.isVideo) "Video" else "Audio",
+                            type = if (item.isVideo) "VIDEO" else "TRACK",
+                            mediaItem = item,
+                        )
+                    )
+                }
+
+                filteredByType.mapNotNull { it.artist }.distinct()
+                    .filter { it.lowercase().contains(q) }
+                    .take(2)
+                    .forEach { artist ->
+                        list.add(
+                            SearchSuggestion(
+                                title = artist,
+                                subtitle = "Artist",
+                                type = "ARTIST",
+                            )
+                        )
+                    }
+
+                filteredByType.mapNotNull { it.album }.distinct()
+                    .filter { it.lowercase().contains(q) }
+                    .take(2)
+                    .forEach { album ->
+                        list.add(
+                            SearchSuggestion(
+                                title = album,
+                                subtitle = "Album",
+                                type = "ALBUM",
+                            )
+                        )
+                    }
+
+                list
+            } else {
+                emptyList()
+            }
+
             SearchUiState(
                 query = query,
                 selectedFilter = filter,
                 isLoading = false,
                 results = ranked,
+                suggestions = suggestions,
                 totalMediaCount = allMedia.size,
                 positions = positions,
                 recentSearches = recent,
