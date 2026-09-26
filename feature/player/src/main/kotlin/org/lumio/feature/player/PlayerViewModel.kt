@@ -446,14 +446,22 @@ class PlayerViewModel @Inject constructor(
                     allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
                 }
 
+                val sortedSameFolder = when (prefs.library.sortOrder) {
+                    "NAME_DESC" -> sameFolderMedia.sortedByDescending { it.title.lowercase() }
+                    "DATE_DESC" -> sameFolderMedia.sortedByDescending { it.modifiedAt.coerceAtLeast(it.addedAt) }
+                    "SIZE_DESC" -> sameFolderMedia.sortedByDescending { it.sizeBytes }
+                    "TYPE" -> sameFolderMedia.sortedWith(compareBy({ !it.isVideo }, { it.title.lowercase() }))
+                    else -> sameFolderMedia.sortedBy { it.title.lowercase() }
+                }
+
                 val queueToLoad = if (isVault) {
                     val vaultTyped = allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
                     if (vaultTyped.none { it.id == item.id }) vaultTyped + item else vaultTyped
-                } else if (sameFolderMedia.isNotEmpty()) {
-                    if (sameFolderMedia.none { it.id == item.id }) {
-                        sameFolderMedia + item
+                } else if (sortedSameFolder.isNotEmpty()) {
+                    if (sortedSameFolder.none { it.id == item.id }) {
+                        sortedSameFolder + item
                     } else {
-                        sameFolderMedia
+                        sortedSameFolder
                     }
                 } else {
                     listOf(item)
@@ -628,14 +636,16 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun setAudioMode(enabled: Boolean) {
+    fun setAudioMode(enabled: Boolean, showNotification: Boolean = false) {
         if (enabled) {
             detachVideoOutput()
         }
         _uiState.update {
             it.copy(
                 forceAudioMode = enabled,
-                subtitleNotificationMessage = if (enabled) "Audio-only playback active" else "Video playback active",
+                subtitleNotificationMessage = if (showNotification) {
+                    if (enabled) "Audio-only playback active" else "Video playback active"
+                } else null,
             )
         }
     }
@@ -1535,8 +1545,11 @@ class PlayerViewModel @Inject constructor(
         equalizerController?.setLoudnessGain(gainMb)
     }
 
-    fun onSeekPreview(position: Duration?) {
-        _uiState.update { it.copy(seekPreviewPosition = position) }
+    fun onSeekPreview(position: Duration?, deltaMs: Long? = null, liveFrame: Boolean = true) {
+        _uiState.update { it.copy(seekPreviewPosition = position, seekPreviewDeltaMs = deltaMs) }
+        if (position != null && liveFrame) {
+            playbackEngine.seekTo(position, fastSync = true)
+        }
     }
 
     private fun scheduleControlsHide() {

@@ -48,6 +48,7 @@ data class PlayerUiState(
     val currentBrightness: Float = 0.5f,
     val volumePercent: Float? = null,
     val seekPreviewPosition: Duration? = null,
+    val seekPreviewDeltaMs: Long? = null,
     val sleepTimerRemainingMinutes: Int? = null,
     val doubleTapSeekSeconds: Int = 10,
     val volumeGestureEnabled: Boolean = true,

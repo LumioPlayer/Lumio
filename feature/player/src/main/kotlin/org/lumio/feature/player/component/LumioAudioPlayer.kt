@@ -335,7 +335,7 @@ fun LumioAudioPlayer(
                         onDismissRequest = { showActionMenu = false },
                         modifier = Modifier.background(LumioTheme.colors.surfaceContainerHigh),
                     ) {
-                        if (uiState.forceAudioMode || item?.isVideo == true) {
+                        if (item?.isVideo == true) {
                             DropdownMenuItem(
                                 text = { Text("Switch to Video", color = LumioTheme.colors.onSurface) },
                                 leadingIcon = {
@@ -540,7 +540,7 @@ fun LumioAudioPlayer(
                                     }
                                 }
 
-                                if (uiState.forceAudioMode || item?.isVideo == true) {
+                                if (item?.isVideo == true) {
                                     Surface(
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)

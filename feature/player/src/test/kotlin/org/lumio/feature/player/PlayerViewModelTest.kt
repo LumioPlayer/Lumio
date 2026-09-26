@@ -115,6 +115,8 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setAudioNormalization(enabled: Boolean) {}
     override suspend fun setOnboardingCompleted(completed: Boolean) {}
     override suspend fun setViewMode(viewMode: String) {}
+    override suspend fun setFoldersDisplayMode(mode: String) {}
+    override suspend fun setSortOrder(order: String) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
