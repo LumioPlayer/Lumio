@@ -31,7 +31,7 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    fun completeOnboarding(theme: ThemeConfig = ThemeConfig.BLACK) {
+    fun completeOnboarding(theme: ThemeConfig = currentTheme.value) {
         viewModelScope.launch {
             userDataRepository.setTheme(theme)
             userDataRepository.setOnboardingCompleted(true)

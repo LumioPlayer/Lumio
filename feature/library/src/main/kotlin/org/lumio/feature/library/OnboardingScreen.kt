@@ -151,7 +151,7 @@ fun OnboardingScreen(
                 if (pagerState.currentPage < 2) {
                     TextButton(
                         onClick = {
-                            viewModel.completeOnboarding(ThemeConfig.BLACK)
+                            viewModel.completeOnboarding(currentTheme)
                             onCompleteOnboarding()
                         },
                     ) {
@@ -244,7 +244,7 @@ fun OnboardingScreen(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = LumioTheme.colors.primary,
-                        contentColor = Color.Black,
+                        contentColor = LumioTheme.colors.onPrimary,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -440,6 +440,15 @@ private fun OnboardingThemePage(
                 onClick = { onThemeSelect(ThemeConfig.LIGHT) },
             )
             ThemeOptionCard(
+                title = "Amber Glow",
+                subtitle = "Warm amber & burnt orange accents",
+                theme = ThemeConfig.AMBER,
+                icon = Icons.Default.Palette,
+                isSelected = selectedTheme == ThemeConfig.AMBER,
+                previewColor = Color(0xFF100F0D),
+                onClick = { onThemeSelect(ThemeConfig.AMBER) },
+            )
+            ThemeOptionCard(
                 title = "System Default",
                 subtitle = "Matches device display settings",
                 theme = ThemeConfig.SYSTEM,
@@ -460,26 +469,51 @@ private fun LiveThemeMockupCard(
     val isLight = theme == ThemeConfig.LIGHT
     val bgColor = when (theme) {
         ThemeConfig.BLACK -> Color(0xFF000000)
-        ThemeConfig.DARK -> Color(0xFF161920)
-        ThemeConfig.LIGHT -> Color(0xFFF7F4EE)
-        ThemeConfig.AMBER -> Color(0xFF1E140A)
-        ThemeConfig.SYSTEM -> Color(0xFF1E222D)
+        ThemeConfig.DARK -> Color(0xFF111317)
+        ThemeConfig.LIGHT -> Color(0xFFFFFFFF)
+        ThemeConfig.AMBER -> Color(0xFF100F0D)
+        ThemeConfig.SYSTEM -> LumioTheme.colors.background
     }
     val surfaceColor = when (theme) {
-        ThemeConfig.BLACK -> Color(0xFF1C1C1E)
-        ThemeConfig.DARK -> Color(0xFF222733)
-        ThemeConfig.LIGHT -> Color(0xFFFFFFFF)
-        ThemeConfig.AMBER -> Color(0xFF2E1C0C)
-        ThemeConfig.SYSTEM -> Color(0xFF2B313F)
+        ThemeConfig.BLACK -> Color(0xFF121212)
+        ThemeConfig.DARK -> Color(0xFF1A1E26)
+        ThemeConfig.LIGHT -> Color(0xFFF1F5F9)
+        ThemeConfig.AMBER -> Color(0xFF1E1B17)
+        ThemeConfig.SYSTEM -> LumioTheme.colors.surfaceContainer
     }
-    val textColor = if (isLight) Color(0xFF1C1B1F) else Color(0xFFE6E1E5)
-    val textVariantColor = if (isLight) Color(0xFF49454F) else Color(0xFFCAC4D0)
-    val accentColor = Color(0xFFFFB800)
+    val textColor = when (theme) {
+        ThemeConfig.BLACK -> Color(0xFFF8FAFC)
+        ThemeConfig.DARK -> Color(0xFFECEFF2)
+        ThemeConfig.LIGHT -> Color(0xFF0F172A)
+        ThemeConfig.AMBER -> Color(0xFFF5EFE6)
+        ThemeConfig.SYSTEM -> LumioTheme.colors.onSurface
+    }
+    val textVariantColor = when (theme) {
+        ThemeConfig.BLACK -> Color(0xFF94A3B8)
+        ThemeConfig.DARK -> Color(0xFF8E98A5)
+        ThemeConfig.LIGHT -> Color(0xFF64748B)
+        ThemeConfig.AMBER -> Color(0xFFA69E92)
+        ThemeConfig.SYSTEM -> LumioTheme.colors.onSurfaceVariant
+    }
+    val accentColor = when (theme) {
+        ThemeConfig.BLACK -> Color(0xFFFFFFFF)
+        ThemeConfig.DARK -> Color(0xFF8FA8BF)
+        ThemeConfig.LIGHT -> Color(0xFF0F172A)
+        ThemeConfig.AMBER -> Color(0xFFFF9800)
+        ThemeConfig.SYSTEM -> LumioTheme.colors.primary
+    }
+    val onAccentColor = when (theme) {
+        ThemeConfig.BLACK -> Color(0xFF000000)
+        ThemeConfig.DARK -> Color(0xFF0F1A24)
+        ThemeConfig.LIGHT -> Color(0xFFFFFFFF)
+        ThemeConfig.AMBER -> Color(0xFF381E00)
+        ThemeConfig.SYSTEM -> LumioTheme.colors.onPrimary
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = bgColor,
-        border = BorderStroke(1.dp, if (isLight) Color(0xFFE0DBD0) else Color(0xFF333846)),
+        border = BorderStroke(1.dp, if (isLight) Color(0xFFE2E8F0) else Color(0xFF282D38)),
         modifier = modifier.fillMaxWidth(),
         shadowElevation = 6.dp,
     ) {
@@ -623,7 +657,7 @@ private fun ThemeOptionCard(
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = "Selected",
-                        tint = Color.Black,
+                        tint = LumioTheme.colors.onPrimary,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -703,13 +737,13 @@ private fun OnboardingPermissionPage(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LumioTheme.colors.primary,
-                    contentColor = Color.Black,
+                    contentColor = LumioTheme.colors.onPrimary,
                 ),
             ) {
                 Icon(
                     imageVector = Icons.Default.FolderShared,
                     contentDescription = null,
-                    tint = Color.Black,
+                    tint = LumioTheme.colors.onPrimary,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
