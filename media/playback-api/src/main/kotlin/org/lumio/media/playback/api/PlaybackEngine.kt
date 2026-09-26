@@ -46,6 +46,8 @@ interface PlaybackEngine {
     fun toggleShuffle()
     fun toggleRepeat()
     fun playQueueIndex(index: Int)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {}
+    fun removeQueueItem(index: Int) {}
     fun stop()
 
     fun setSpeed(speed: Float)

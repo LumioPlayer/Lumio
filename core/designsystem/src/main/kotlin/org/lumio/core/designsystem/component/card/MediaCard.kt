@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.BorderStroke
@@ -71,6 +72,7 @@ fun MediaCard(
     position: PlaybackPosition? = null,
     format: CardFormat = CardFormat.LANDSCAPE,
     thumbnailUrl: Any? = null,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val coroutineScope = rememberCoroutineScope()
@@ -232,6 +234,30 @@ fun MediaCard(
                     color = LumioTheme.colors.primary,
                     trackColor = Color.Black.copy(alpha = 0.5f),
                 )
+            }
+
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LumioTheme.colors.primary.copy(alpha = 0.35f)),
+                    contentAlignment = Alignment.TopEnd,
+                ) {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = LumioTheme.colors.primary,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .size(24.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.padding(3.dp),
+                        )
+                    }
+                }
             }
         }
 

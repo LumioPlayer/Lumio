@@ -31,6 +31,7 @@ import org.lumio.media.playback.api.PlaybackEngine
 import org.lumio.media.playback.api.PlaybackState
 import org.lumio.media.subtitles.LrcParser
 import org.lumio.media.subtitles.OfflineLyricsStore
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import kotlin.time.Duration
@@ -47,12 +48,14 @@ class PlayerViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
     private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
     private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
+    private val audioOutputController: org.lumio.core.platform.audio.AudioOutputController? = null,
     private val lrcParser: LrcParser = LrcParser(),
     private val offlineLyricsStore: OfflineLyricsStore? = null,
     private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val subtitleParser: org.lumio.media.subtitles.SubtitleParser = org.lumio.media.subtitles.SubtitleParser(),
     private val savedStateHandle: SavedStateHandle,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    @ApplicationContext private val context: Context? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -282,6 +285,14 @@ class PlayerViewModel @Inject constructor(
             }
         }
 
+        audioOutputController?.let { aoc ->
+            viewModelScope.launch {
+                aoc.availableDevices.collect { devs ->
+                    _uiState.update { it.copy(audioOutputDevices = devs) }
+                }
+            }
+        }
+
         volumeController?.let { vc ->
             viewModelScope.launch {
                 vc.volumeFraction.collect { vol ->
@@ -404,7 +415,9 @@ class PlayerViewModel @Inject constructor(
                     savedPos.positionMs <= maxPosMs &&
                     (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
                 if (shouldShowResume) {
-                    _uiState.update { it.copy(resumePromptPositionMs = savedPos!!.positionMs) }
+                    savedPos?.let { pos ->
+                        _uiState.update { it.copy(resumePromptPositionMs = pos.positionMs) }
+                    }
                     resumePromptJob?.cancel()
                     resumePromptJob = viewModelScope.launch {
                         delay(6000L)
@@ -467,7 +480,13 @@ class PlayerViewModel @Inject constructor(
                     listOf(item)
                 }
 
-                _uiState.update { it.copy(mediaItem = item, isVault = isVault) }
+                _uiState.update {
+                    it.copy(
+                        mediaItem = item,
+                        isVault = isVault,
+                        forceAudioMode = if (item.isAudio) it.forceAudioMode else false,
+                    )
+                }
                 loadLyricsFor(item)
                 if (!item.isAudio) {
                     autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
@@ -528,7 +547,9 @@ class PlayerViewModel @Inject constructor(
                     savedPos.positionMs <= maxPosMs &&
                     (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
                 if (shouldShowResume) {
-                    _uiState.update { it.copy(resumePromptPositionMs = savedPos!!.positionMs) }
+                    savedPos?.let { pos ->
+                        _uiState.update { it.copy(resumePromptPositionMs = pos.positionMs) }
+                    }
                     resumePromptJob?.cancel()
                     resumePromptJob = viewModelScope.launch {
                         delay(6000L)
@@ -578,7 +599,12 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 currentMediaItem = directItem
-                _uiState.update { it.copy(mediaItem = directItem) }
+                _uiState.update {
+                    it.copy(
+                        mediaItem = directItem,
+                        forceAudioMode = if (directItem.isAudio) it.forceAudioMode else false,
+                    )
+                }
                 loadLyricsFor(directItem)
                 if (!directItem.isAudio) {
                     autoDetectExternalSubtitles(directItem.path.ifBlank { directItem.uri })
@@ -592,7 +618,12 @@ class PlayerViewModel @Inject constructor(
             if (!uri.isNullOrBlank()) {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = uri)
                 currentMediaItem = fallbackItem
-                _uiState.update { it.copy(mediaItem = fallbackItem) }
+                _uiState.update {
+                    it.copy(
+                        mediaItem = fallbackItem,
+                        forceAudioMode = if (fallbackItem.isAudio) it.forceAudioMode else false,
+                    )
+                }
                 loadLyricsFor(fallbackItem)
                 if (!fallbackItem.isAudio) {
                     autoDetectExternalSubtitles(fallbackItem.path.ifBlank { fallbackItem.uri })
@@ -602,7 +633,12 @@ class PlayerViewModel @Inject constructor(
             } else {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = mediaItemId)
                 currentMediaItem = fallbackItem
-                _uiState.update { it.copy(mediaItem = fallbackItem) }
+                _uiState.update {
+                    it.copy(
+                        mediaItem = fallbackItem,
+                        forceAudioMode = if (fallbackItem.isAudio) it.forceAudioMode else false,
+                    )
+                }
                 loadLyricsFor(fallbackItem)
                 if (!fallbackItem.isAudio) {
                     autoDetectExternalSubtitles(fallbackItem.path.ifBlank { fallbackItem.uri })
@@ -822,12 +858,31 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private fun resolveFilePathFromContentUri(uriString: String): String? {
+        val appContext = context ?: return null
+        val uri = runCatching { android.net.Uri.parse(uriString) }.getOrNull() ?: return null
+        val resolver = appContext.contentResolver
+        val projection = arrayOf(android.provider.MediaStore.MediaColumns.DATA)
+        return runCatching {
+            resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+                    if (idx != -1 && !cursor.isNull(idx)) {
+                        cursor.getString(idx)
+                    } else null
+                } else null
+            }
+        }.getOrNull()
+    }
+
     private suspend fun autoDetectExternalSubtitles(videoPathOrUri: String) {
         if (videoPathOrUri.isBlank()) return
         val rawPath = if (videoPathOrUri.startsWith("file://")) {
             videoPathOrUri.removePrefix("file://")
         } else if (videoPathOrUri.startsWith("/")) {
             videoPathOrUri
+        } else if (videoPathOrUri.startsWith("content://")) {
+            resolveFilePathFromContentUri(videoPathOrUri) ?: return
         } else {
             return
         }
@@ -1545,6 +1600,14 @@ class PlayerViewModel @Inject constructor(
         equalizerController?.setLoudnessGain(gainMb)
     }
 
+    fun setBassBoost(strength: Int) {
+        equalizerController?.setBassBoost(strength)
+    }
+
+    fun setVirtualizer(strength: Int) {
+        equalizerController?.setVirtualizer(strength)
+    }
+
     fun onSeekPreview(position: Duration?, deltaMs: Long? = null, liveFrame: Boolean = true) {
         _uiState.update { it.copy(seekPreviewPosition = position, seekPreviewDeltaMs = deltaMs) }
         if (position != null && liveFrame) {
@@ -1875,8 +1938,8 @@ class PlayerViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is org.lumio.core.platform.storage.DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    onDeleted()
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
+                    _uiState.update { it.copy(mediaItem = item) }
                 }
             }
         }
@@ -1886,6 +1949,26 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             mediaRepository.deleteMediaItem(itemId)
         }
+    }
+
+    fun selectAudioOutputDevice(device: org.lumio.core.platform.audio.AudioOutputDevice) {
+        audioOutputController?.selectDevice(device)
+    }
+
+    fun clearAudioDeviceOverride() {
+        audioOutputController?.clearDeviceOverride()
+    }
+
+    fun openSoundSettings() {
+        audioOutputController?.openSoundSettings()
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        playbackEngine.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun removeQueueItem(index: Int) {
+        playbackEngine.removeQueueItem(index)
     }
 
     public override fun onCleared() {

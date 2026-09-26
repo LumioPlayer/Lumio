@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
@@ -40,11 +41,15 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.WifiOff
 import org.lumio.feature.player.model.SubtitleBackground
 import org.lumio.feature.player.model.SubtitleColor
@@ -1546,8 +1551,8 @@ fun MediaInfoSheet(
                     SectionHeader(title = "AUDIO & DECODING")
                     MonoInfoRow(label = "Quality Tier", value = qualityInfo.badgeText)
                     MonoInfoRow(label = "Format", value = qualityInfo.formatFormatted)
-                    if (qualityInfo.bitDepthFormatted != null) {
-                        MonoInfoRow(label = "Bit Depth", value = qualityInfo.bitDepthFormatted!!)
+                    qualityInfo.bitDepthFormatted?.let { bitDepth ->
+                        MonoInfoRow(label = "Bit Depth", value = bitDepth)
                     }
                     MonoInfoRow(label = "Sample rate", value = sampleRate)
                     MonoInfoRow(label = "Channels", value = qualityInfo.channelLayoutFormatted ?: audioChannels)
@@ -1710,6 +1715,8 @@ fun QueueSheet(
     onPlayNext: () -> Unit = {},
     onPlayPrevious: () -> Unit = {},
     onSeekTo: (Duration) -> Unit = {},
+    onMoveQueueItem: ((fromIndex: Int, toIndex: Int) -> Unit)? = null,
+    onRemoveQueueItem: ((index: Int) -> Unit)? = null,
 ) {
     val initialScrollIndex = remember(currentIndex, queue.size) {
         (currentIndex - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
@@ -2131,6 +2138,53 @@ fun QueueSheet(
                                         modifier = Modifier.padding(start = 8.dp),
                                     )
                                 }
+
+                                if (onMoveQueueItem != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    ) {
+                                        if (realIndex > 0) {
+                                            IconButton(
+                                                onClick = { onMoveQueueItem(realIndex, realIndex - 1) },
+                                                modifier = Modifier.size(28.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                                    contentDescription = "Move Up",
+                                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                        if (realIndex < queue.lastIndex) {
+                                            IconButton(
+                                                onClick = { onMoveQueueItem(realIndex, realIndex + 1) },
+                                                modifier = Modifier.size(28.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = "Move Down",
+                                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                        if (onRemoveQueueItem != null && queue.size > 1) {
+                                            IconButton(
+                                                onClick = { onRemoveQueueItem(realIndex) },
+                                                modifier = Modifier.size(28.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove from Queue",
+                                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2149,6 +2203,8 @@ fun EqualizerSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     onLoudnessGainChange: (Int) -> Unit = {},
+    onBassBoostChange: (Int) -> Unit = {},
+    onVirtualizerChange: (Int) -> Unit = {},
     onToggleDialogueClarity: (Boolean) -> Unit = {},
     onToggleVolumeLeveling: (Boolean) -> Unit = {},
 ) {
@@ -2257,6 +2313,112 @@ fun EqualizerSheet(
                         value = equalizerState.loudnessGainMb.toFloat(),
                         onValueChange = { onLoudnessGainChange(it.toInt()) },
                         valueRange = 0f..1200f,
+                        enabled = equalizerState.isEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LumioTheme.colors.primary,
+                            activeTrackColor = LumioTheme.colors.primary,
+                            inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                // Bass Boost
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerHigh)
+                        .padding(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = if (equalizerState.bassBoostStrength > 0) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Bass Boost",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                        val percent = equalizerState.bassBoostStrength / 10
+                        Text(
+                            text = if (equalizerState.bassBoostStrength == 0) "Off" else "$percent%",
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (equalizerState.bassBoostStrength > 0) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Slider(
+                        value = equalizerState.bassBoostStrength.toFloat(),
+                        onValueChange = { onBassBoostChange(it.toInt()) },
+                        valueRange = 0f..1000f,
+                        enabled = equalizerState.isEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LumioTheme.colors.primary,
+                            activeTrackColor = LumioTheme.colors.primary,
+                            inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                // 3D Audio Virtualizer
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerHigh)
+                        .padding(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Headphones,
+                                contentDescription = null,
+                                tint = if (equalizerState.virtualizerStrength > 0) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "3D Surround Virtualizer",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                        val percent = equalizerState.virtualizerStrength / 10
+                        Text(
+                            text = if (equalizerState.virtualizerStrength == 0) "Off" else "$percent%",
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (equalizerState.virtualizerStrength > 0) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Slider(
+                        value = equalizerState.virtualizerStrength.toFloat(),
+                        onValueChange = { onVirtualizerChange(it.toInt()) },
+                        valueRange = 0f..1000f,
                         enabled = equalizerState.isEnabled,
                         colors = SliderDefaults.colors(
                             thumbColor = LumioTheme.colors.primary,
@@ -2629,13 +2791,14 @@ fun LyricsSheet(
                     }
                 }
                 !lyrics?.plainText.isNullOrBlank() -> {
+                    val lines = lyrics?.plainText?.lines().orEmpty()
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(340.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(lyrics!!.plainText!!.lines()) { textLine ->
+                        items(lines) { textLine ->
                             Text(
                                 text = textLine,
                                 style = LumioTheme.typography.bodyLarge,
@@ -2804,6 +2967,7 @@ fun MoreOptionsSheet(
     onTakeScreenshot: () -> Unit = {},
     onToggleQuickAction: (org.lumio.feature.player.PlayerQuickAction) -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
+    onSelectAudioOutput: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2831,6 +2995,20 @@ fun MoreOptionsSheet(
                 onClick = {
                     onDismiss()
                     onToggleAudioMode()
+                },
+            )
+
+            // Audio Output Device Destination Tile
+            val activeDevice = uiState.audioOutputDevices.firstOrNull { it.isSelected }
+            val outputSubtitle = activeDevice?.let { "${it.name} (${it.type.name.lowercase().replace('_', ' ')})" }
+                ?: "Switch between phone speaker, Bluetooth, or headphones"
+            LumioSheetTile(
+                title = "Audio Output Device",
+                subtitle = outputSubtitle,
+                leadingIcon = Icons.AutoMirrored.Filled.VolumeUp,
+                onClick = {
+                    onDismiss()
+                    onSelectAudioOutput()
                 },
             )
 
@@ -2978,6 +3156,92 @@ fun MoreOptionsSheet(
                 onClick = {
                     onDismiss()
                     onDeleteClick()
+                },
+            )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+        }
+    }
+}
+
+@Composable
+fun AudioOutputSheet(
+    devices: List<org.lumio.core.platform.audio.AudioOutputDevice>,
+    onSelectDevice: (org.lumio.core.platform.audio.AudioOutputDevice) -> Unit,
+    onOpenSoundSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LumioBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = LumioTheme.spacing.space8),
+        ) {
+            LumioSheetHeader(
+                title = "Audio Output",
+                subtitle = "Choose device for sound playback",
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+            )
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+            if (devices.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Default audio device active",
+                        style = LumioTheme.typography.bodyMedium,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                devices.forEach { device ->
+                    val icon = when (device.type) {
+                        org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> Icons.AutoMirrored.Filled.VolumeUp
+                        org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> Icons.Default.Headphones
+                        org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> Icons.Default.Bluetooth
+                        org.lumio.core.platform.audio.AudioDeviceType.USB -> Icons.Default.Usb
+                        else -> Icons.Default.Speaker
+                    }
+                    val typeLabel = when (device.type) {
+                        org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> "Phone Speaker"
+                        org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> "Wired Headphones / Headset"
+                        org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> "Bluetooth Audio Device"
+                        org.lumio.core.platform.audio.AudioDeviceType.USB -> "USB Audio Output"
+                        else -> "Audio Output"
+                    }
+                    LumioSheetTile(
+                        title = device.name,
+                        subtitle = typeLabel,
+                        leadingIcon = icon,
+                        isSelected = device.isSelected,
+                        onClick = {
+                            onSelectDevice(device)
+                        },
+                    )
+                }
+            }
+
+            androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.padding(
+                    horizontal = LumioTheme.spacing.marginMobile,
+                    vertical = LumioTheme.spacing.space8,
+                ),
+                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
+            )
+
+            LumioSheetTile(
+                title = "System Sound Settings",
+                subtitle = "Open Android sound & Bluetooth preferences",
+                leadingIcon = Icons.Default.Settings,
+                onClick = {
+                    onDismiss()
+                    onOpenSoundSettings()
                 },
             )
 

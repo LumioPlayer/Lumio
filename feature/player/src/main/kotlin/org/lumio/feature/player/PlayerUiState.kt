@@ -28,6 +28,7 @@ enum class ActiveSheet {
     EQUALIZER,
     DECODER,
     MORE_OPTIONS,
+    AUDIO_OUTPUT,
 }
 
 data class PlayerUiState(
@@ -101,6 +102,7 @@ data class PlayerUiState(
     ),
     val playWhenReady: Boolean = false,
     val isVault: Boolean = false,
+    val audioOutputDevices: List<org.lumio.core.platform.audio.AudioOutputDevice> = emptyList(),
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||

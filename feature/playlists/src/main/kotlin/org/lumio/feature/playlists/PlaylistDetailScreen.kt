@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
@@ -115,6 +117,12 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
+    fun moveItem(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            mediaRepository.reorderPlaylistItems(_playlistId.value, fromIndex, toIndex)
+        }
+    }
+
     fun deletePlaylist(onDeleted: () -> Unit) {
         viewModelScope.launch {
             mediaRepository.deletePlaylist(_playlistId.value)
@@ -145,6 +153,7 @@ fun PlaylistDetailRoute(
         items = items,
         onMediaClick = onMediaClick,
         onRemoveItem = viewModel::removeItem,
+        onMoveItem = viewModel::moveItem,
         onDeletePlaylist = { viewModel.deletePlaylist(onBackClick) },
         onBackClick = onBackClick,
         modifier = modifier,
@@ -160,6 +169,7 @@ fun PlaylistDetailScreen(
     onDeletePlaylist: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -315,13 +325,44 @@ fun PlaylistDetailScreen(
                                 )
                             }
 
-                            IconButton(onClick = { onRemoveItem(item.id) }) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Remove",
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (index > 0) {
+                                    IconButton(
+                                        onClick = { onMoveItem(index, index - 1) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "Move Up",
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                if (index < items.lastIndex) {
+                                    IconButton(
+                                        onClick = { onMoveItem(index, index + 1) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Move Down",
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onRemoveItem(item.id) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Remove",
+                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                         }
                     }

@@ -1,12 +1,15 @@
 package org.lumio.feature.library
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -236,8 +239,7 @@ class MusicViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    onComplete()
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -263,9 +265,44 @@ class MusicViewModel @Inject constructor(
         }
     }
 
+    fun moveToVault(id: String) {
+        viewModelScope.launch {
+            mediaRepository.moveToVault(id)
+        }
+    }
+
+    fun deleteMediaItems(
+        items: List<MediaItem>,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val uris = items.mapNotNull { if (it.uri.isNotBlank()) android.net.Uri.parse(it.uri) else null }
+            when (val res = FileDeletionHelper.deleteMultipleFiles(context, uris)) {
+                is DeletionResult.Success -> {
+                    items.forEach { mediaRepository.deleteMediaItem(it.id) }
+                    onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
             mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemIds: List<String>) {
+        viewModelScope.launch {
+            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
         }
     }
 }
@@ -291,15 +328,15 @@ fun MusicRoute(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    var pendingDeleteItem by remember { mutableStateOf<MediaItem?>(null) }
+    var pendingDeleteItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            pendingDeleteItem?.let { viewModel.onConsentDeleteSuccess(it.id) }
+            viewModel.onConsentDeleteSuccess(pendingDeleteItems.map { it.id })
         }
-        pendingDeleteItem = null
+        pendingDeleteItems = emptyList()
     }
 
     MusicScreen(
@@ -321,14 +358,27 @@ fun MusicRoute(
         onSettingsClick = onSettingsClick,
         onMediaDetailsClick = onMediaDetailsClick,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onAddMultipleToPlaylist = { playlist, items ->
+            items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+        },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onMoveToVault = viewModel::moveToVault,
         onDeleteMediaItem = { item ->
-            pendingDeleteItem = item
+            pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
                 item = item,
                 context = context,
                 onConsentRequired = { consentLauncher.launch(it) },
-                onComplete = { pendingDeleteItem = null },
+                onComplete = { pendingDeleteItems = emptyList() },
+            )
+        },
+        onDeleteMediaItems = { items ->
+            pendingDeleteItems = items
+            viewModel.deleteMediaItems(
+                items = items,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = { pendingDeleteItems = emptyList() },
             )
         },
         modifier = modifier,
@@ -355,15 +405,41 @@ fun MusicScreen(
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onDeleteMediaItem: (MediaItem) -> Unit,
+    onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onMoveToVault: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    val context = LocalContext.current
 
-    if (playlistTargetItem != null) {
-        val target = playlistTargetItem!!
+    BackHandler(enabled = selectedItemIds.isNotEmpty()) {
+        selectedItemIds = emptySet()
+    }
+
+    batchPlaylistTargetItems?.let { targetItems ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddMultipleToPlaylist(playlist, targetItems)
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onCreatePlaylist = { name ->
+                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onDismiss = { batchPlaylistTargetItems = null },
+        )
+    }
+
+    playlistTargetItem?.let { target ->
         AddToPlaylistBottomSheet(
             playlists = playlists,
             onSelectPlaylist = { playlist ->
@@ -378,8 +454,7 @@ fun MusicScreen(
         )
     }
 
-    if (activeBottomSheetItem != null) {
-        val item = activeBottomSheetItem!!
+    activeBottomSheetItem?.let { item ->
         MediaActionBottomSheet(
             mediaItem = item,
             onDismiss = { activeBottomSheetItem = null },
@@ -405,18 +480,44 @@ fun MusicScreen(
         )
     }
 
-
     Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(
-            title = "Music",
-            actions = {
-                IconButton(onClick = onSearchClick) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search Music",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
+        if (selectedItemIds.isNotEmpty()) {
+            MultiSelectTopBar(
+                selectedCount = selectedItemIds.size,
+                totalCount = songs.size,
+                onClearSelection = { selectedItemIds = emptySet() },
+                onToggleSelectAll = {
+                    selectedItemIds = if (selectedItemIds.size == songs.size) emptySet() else songs.map { it.id }.toSet()
+                },
+                onShare = {
+                    val selected = songs.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
+                },
+                onMoveToVault = {
+                    selectedItemIds.forEach { onMoveToVault(it) }
+                    selectedItemIds = emptySet()
+                },
+                onDelete = {
+                    val selected = songs.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        } else {
+            LumioTopBar(
+                title = "Music",
+                actions = {
+                    IconButton(onClick = onSearchClick) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Music",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
 
                 IconButton(
                     onClick = {
@@ -449,6 +550,7 @@ fun MusicScreen(
                 }
             },
         )
+    }
 
         // Hero Controls Bar: "Play All" and "Shuffle"
         if (songs.isNotEmpty()) {
@@ -687,7 +789,17 @@ fun MusicScreen(
                                     items(songs, key = { it.id }) { item ->
                                         MediaCard(
                                             mediaItem = item,
-                                            onClick = onMediaClick,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
                                             format = CardFormat.POSTER,
                                         )
                                     }
@@ -701,7 +813,17 @@ fun MusicScreen(
                                     items(songs, key = { it.id }) { item ->
                                         MediaDetailedListItem(
                                             mediaItem = item,
-                                            onClick = onMediaClick,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
@@ -717,7 +839,17 @@ fun MusicScreen(
                                     items(songs, key = { it.id }) { item ->
                                         MediaListItem(
                                             mediaItem = item,
-                                            onClick = onMediaClick,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)

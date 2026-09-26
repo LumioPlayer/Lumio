@@ -48,13 +48,18 @@ import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.MediaCardSkeleton
+import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
+import org.lumio.core.model.playlist.Playlist
 import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.repository.MediaRepository
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,8 +110,56 @@ class FolderViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val playlists: StateFlow<List<Playlist>> = mediaRepository.getPlaylists()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {
+        viewModelScope.launch {
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun moveToVault(id: String) {
+        viewModelScope.launch {
+            mediaRepository.moveToVault(id)
+        }
+    }
+
+    fun deleteMediaItems(
+        items: List<MediaItem>,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val uris = items.mapNotNull { if (it.uri.isNotBlank()) android.net.Uri.parse(it.uri) else null }
+            when (val res = FileDeletionHelper.deleteMultipleFiles(context, uris)) {
+                is DeletionResult.Success -> {
+                    items.forEach { mediaRepository.deleteMediaItem(it.id) }
                     onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -115,6 +168,12 @@ class FolderViewModel @Inject constructor(
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
             mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemIds: List<String>) {
+        viewModelScope.launch {
+            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
         }
     }
 }
@@ -136,34 +195,19 @@ fun FolderRoute(
     val items by viewModel.items.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val positions by viewModel.positions.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
 
-    val deleteConsentLauncher = rememberLauncherForActivityResult(
+    val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            itemPendingConsentDelete?.let { id ->
-                viewModel.onConsentDeleteSuccess(id)
-                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
-            }
+            viewModel.onConsentDeleteSuccess(pendingDeleteItems.map { it.id })
+            Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
         }
-        itemPendingConsentDelete = null
-    }
-
-    val executeDeleteMedia = { item: MediaItem ->
-        viewModel.deleteMediaItem(
-            item = item,
-            context = context,
-            onConsentRequired = { request ->
-                itemPendingConsentDelete = item.id
-                deleteConsentLauncher.launch(request)
-            },
-            onComplete = {
-                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
-            },
-        )
+        pendingDeleteItems = emptyList()
     }
 
     FolderScreen(
@@ -171,9 +215,39 @@ fun FolderRoute(
         items = items,
         isLoading = isLoading,
         positions = positions,
+        playlists = playlists,
         onMediaClick = onMediaClick,
         onPlayAsAudio = onPlayAsAudio,
-        onDeleteMedia = executeDeleteMedia,
+        onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onAddMultipleToPlaylist = { playlist, mediaItems ->
+            mediaItems.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+        },
+        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onMoveToVault = viewModel::moveToVault,
+        onDeleteMedia = { item ->
+            pendingDeleteItems = listOf(item)
+            viewModel.deleteMediaItem(
+                item = item,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = {
+                    pendingDeleteItems = emptyList()
+                    Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
+                },
+            )
+        },
+        onDeleteMediaItems = { deleteItems ->
+            pendingDeleteItems = deleteItems
+            viewModel.deleteMediaItems(
+                items = deleteItems,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = {
+                    pendingDeleteItems = emptyList()
+                    Toast.makeText(context, "Files deleted", Toast.LENGTH_SHORT).show()
+                },
+            )
+        },
         onBackClick = onBackClick,
         modifier = modifier,
     )
@@ -189,16 +263,90 @@ fun FolderScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     positions: Map<String, PlaybackPosition> = emptyMap(),
+    playlists: List<Playlist> = emptyList(),
     onPlayAsAudio: (MediaItem) -> Unit = {},
+    onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
+    onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onMoveToVault: (String) -> Unit = {},
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    val context = LocalContext.current
+
+    BackHandler(enabled = selectedItemIds.isNotEmpty()) {
+        selectedItemIds = emptySet()
+    }
+
+    batchPlaylistTargetItems?.let { targetItems ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddMultipleToPlaylist(playlist, targetItems)
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onCreatePlaylist = { name ->
+                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onDismiss = { batchPlaylistTargetItems = null },
+        )
+    }
+
+    playlistTargetItem?.let { target ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddToPlaylist(playlist, target)
+                playlistTargetItem = null
+            },
+            onCreatePlaylist = { name ->
+                onCreatePlaylistAndAdd(name, target)
+                playlistTargetItem = null
+            },
+            onDismiss = { playlistTargetItem = null },
+        )
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(
-            title = folderTitle,
-            subtitle = if (isLoading) "Loading..." else "${items.size} items",
-            onBackClick = onBackClick,
-        )
+        if (selectedItemIds.isNotEmpty()) {
+            MultiSelectTopBar(
+                selectedCount = selectedItemIds.size,
+                totalCount = items.size,
+                onClearSelection = { selectedItemIds = emptySet() },
+                onToggleSelectAll = {
+                    selectedItemIds = if (selectedItemIds.size == items.size) emptySet() else items.map { it.id }.toSet()
+                },
+                onShare = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
+                },
+                onMoveToVault = {
+                    selectedItemIds.forEach { onMoveToVault(it) }
+                    selectedItemIds = emptySet()
+                },
+                onDelete = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        } else {
+            LumioTopBar(
+                title = folderTitle,
+                subtitle = if (isLoading) "Loading..." else "${items.size} items",
+                onBackClick = onBackClick,
+            )
+        }
 
         if (isLoading) {
             LazyVerticalGrid(
@@ -236,8 +384,17 @@ fun FolderScreen(
                 items(items, key = { it.id }, contentType = { "media_card" }) { item ->
                     MediaCard(
                         mediaItem = item,
-                        onClick = onMediaClick,
-                        onLongClick = { actionSheetItem = it },
+                        onClick = { clickedItem ->
+                            if (selectedItemIds.isNotEmpty()) {
+                                selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                            } else {
+                                onMediaClick(clickedItem)
+                            }
+                        },
+                        onLongClick = { clickedItem ->
+                            selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                        },
+                        isSelected = item.id in selectedItemIds,
                         position = positions[item.id] ?: positions[item.path],
                         format = CardFormat.LANDSCAPE,
                         modifier = Modifier.fillMaxWidth(),
@@ -251,10 +408,30 @@ fun FolderScreen(
         MediaActionBottomSheet(
             mediaItem = item,
             onDismiss = { actionSheetItem = null },
-            onPlay = { onMediaClick(item) },
-            onPlayAsAudio = { onPlayAsAudio(item) },
+            onPlay = {
+                actionSheetItem = null
+                onMediaClick(item)
+            },
+            onPlayAsAudio = {
+                actionSheetItem = null
+                onPlayAsAudio(item)
+            },
+            onAddToPlaylist = {
+                val target = actionSheetItem
+                actionSheetItem = null
+                playlistTargetItem = target
+            },
+            onMoveToVault = {
+                val target = actionSheetItem
+                actionSheetItem = null
+                if (target != null) onMoveToVault(target.id)
+            },
             onDetails = { },
-            onDelete = { onDeleteMedia(item) },
+            onDelete = {
+                val target = actionSheetItem
+                actionSheetItem = null
+                if (target != null) onDeleteMedia(target)
+            },
         )
     }
 }

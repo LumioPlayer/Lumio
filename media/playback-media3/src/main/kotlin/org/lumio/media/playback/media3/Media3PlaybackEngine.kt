@@ -327,10 +327,30 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    private fun isPhoneCallActive(): Boolean {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return false
+        return audioManager.mode == android.media.AudioManager.MODE_IN_CALL ||
+            audioManager.mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+            audioManager.mode == android.media.AudioManager.MODE_RINGTONE
+    }
+
     private fun ensurePlaybackServiceStarted() {
+        if (isPhoneCallActive()) {
+            LumioLog.w(TAG, "Phone or VoIP call active; suppressing background service start")
+            return
+        }
         try {
             val serviceIntent = Intent(context, LumioPlaybackService::class.java)
-            androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
+            // Use standard startService. LumioPlaybackService (MediaSessionService)
+            // automatically promotes itself to foreground once playback actually commences,
+            // avoiding the strict 5s fatal ForegroundServiceDidNotStartInTimeException.
+            try {
+                context.startService(serviceIntent)
+            } catch (e: Exception) {
+                if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
+                    androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
+                }
+            }
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to start LumioPlaybackService: ${e.message}")
         }
@@ -684,13 +704,14 @@ class Media3PlaybackEngine @Inject constructor(
             scope.launch { _errors.emit(domainError) }
             return@withContext
         }
+        val isVaulted = item.path.contains(".vault", ignoreCase = true) || item.uri.contains(".vault", ignoreCase = true)
         val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
-            .setTitle(item.title)
-            .setDisplayTitle(item.title)
-            .setArtist(item.artist?.ifBlank { null } ?: "Lumio")
-        if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
+            .setTitle(if (isVaulted) "Protected Media" else item.title)
+            .setDisplayTitle(if (isVaulted) "Protected Media" else item.title)
+            .setArtist(if (isVaulted) "Private Vault" else (item.artist?.ifBlank { null } ?: "Lumio"))
+        if (!item.album.isNullOrBlank() && !isVaulted) metadataBuilder.setAlbumTitle(item.album)
 
-        val artBytes = withContext(ioDispatcher) {
+        val artBytes = if (isVaulted) null else withContext(ioDispatcher) {
             extractArtworkBytes(effectiveUri)
         }
         if (artBytes != null && artBytes.isNotEmpty()) {
@@ -769,6 +790,13 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun play() {
+        if (isPhoneCallActive()) {
+            LumioLog.w(TAG, "Active phone/VoIP call in progress. Suppressing playback.")
+            scope.launch {
+                _errors.emit(PlaybackError.Unknown("Cannot start playback during an active call"))
+            }
+            return
+        }
         ensurePlaybackServiceStarted()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
             if (player.playbackState == Player.STATE_ENDED) {
@@ -886,6 +914,37 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    override fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val q = _queue.value.toMutableList()
+        if (fromIndex in q.indices && toIndex in q.indices && fromIndex != toIndex) {
+            val item = q.removeAt(fromIndex)
+            q.add(toIndex, item)
+            _queue.value = q
+            val current = _currentMedia.value
+            if (current != null) {
+                val newIdx = q.indexOfFirst { it.id == current.id }
+                if (newIdx != -1) {
+                    _currentIndex.value = newIdx
+                }
+            }
+        }
+    }
+
+    override fun removeQueueItem(index: Int) {
+        val q = _queue.value.toMutableList()
+        if (index in q.indices && q.size > 1) {
+            q.removeAt(index)
+            _queue.value = q
+            val current = _currentMedia.value
+            if (current != null) {
+                val newIdx = q.indexOfFirst { it.id == current.id }
+                if (newIdx != -1) {
+                    _currentIndex.value = newIdx
+                }
+            }
+        }
+    }
+
     override fun stop() {
         loadJob?.cancel()
         loadJob = null
@@ -981,14 +1040,31 @@ class Media3PlaybackEngine @Inject constructor(
         } else if (minutes > 0) {
             _sleepTimerMinutes.value = minutes
             sleepTimerJob = scope.launch {
-                var remaining = minutes
-                while (isActive && remaining > 0) {
-                    delay(60_000L)
-                    remaining -= 1
-                    _sleepTimerMinutes.value = remaining
+                val initialVolume = _player?.volume ?: 1.0f
+                try {
+                    var remaining = minutes
+                    while (isActive && remaining > 1) {
+                        delay(60_000L)
+                        remaining -= 1
+                        _sleepTimerMinutes.value = remaining
+                    }
+                    if (isActive && remaining == 1) {
+                        // Wait 45 seconds before starting gentle fade-out
+                        delay(45_000L)
+                        val fadeSteps = 15
+                        for (i in 1..fadeSteps) {
+                            if (!isActive) break
+                            val factor = (fadeSteps - i).toFloat() / fadeSteps
+                            _player?.volume = initialVolume * factor
+                            delay(1_000L)
+                        }
+                        _sleepTimerMinutes.value = 0
+                    }
+                    pause()
+                    _sleepTimerMinutes.value = null
+                } finally {
+                    _player?.volume = initialVolume
                 }
-                pause()
-                _sleepTimerMinutes.value = null
             }
         }
     }
@@ -997,6 +1073,7 @@ class Media3PlaybackEngine @Inject constructor(
         currentVideoOutput = output
         when (output) {
             is PlayerView -> {
+                output.artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
                 output.player = player
             }
             is SurfaceView -> player.setVideoSurfaceView(output)

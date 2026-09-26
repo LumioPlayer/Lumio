@@ -1,7 +1,9 @@
 package org.lumio.core.designsystem.component.card
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -71,6 +74,7 @@ private fun formatDate(timestamp: Long): String {
 /**
  * Compact single-row item with small thumbnail, title, subtitle, duration, and trailing action.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaListItem(
     mediaItem: MediaItem,
@@ -78,13 +82,23 @@ fun MediaListItem(
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
+    onLongClick: ((MediaItem) -> Unit)? = null,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(mediaItem) }
+            .then(
+                if (isSelected) {
+                    Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
+                } else Modifier
+            )
+            .combinedClickable(
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -122,6 +136,22 @@ fun MediaListItem(
                         color = LumioTheme.colors.primary,
                         trackColor = Color.Black.copy(alpha = 0.5f),
                     )
+                }
+
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LumioTheme.colors.primary.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -174,6 +204,7 @@ fun MediaListItem(
 /**
  * Detailed expanded row with larger thumbnail, title, artist/album, format badge, file size, date, duration.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaDetailedListItem(
     mediaItem: MediaItem,
@@ -181,13 +212,23 @@ fun MediaDetailedListItem(
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
+    onLongClick: ((MediaItem) -> Unit)? = null,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(mediaItem) }
+            .then(
+                if (isSelected) {
+                    Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
+                } else Modifier
+            )
+            .combinedClickable(
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -225,6 +266,22 @@ fun MediaDetailedListItem(
                         color = LumioTheme.colors.primary,
                         trackColor = Color.Black.copy(alpha = 0.5f),
                     )
+                }
+
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LumioTheme.colors.primary.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
         }

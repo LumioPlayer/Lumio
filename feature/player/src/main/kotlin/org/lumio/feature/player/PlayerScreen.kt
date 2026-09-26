@@ -145,6 +145,8 @@ fun PlayerRoute(
     LaunchedEffect(mediaItemId, initialIsAudio, isVault) {
         if (initialIsAudio == true) {
             viewModel.setAudioMode(true)
+        } else if (initialIsAudio == false) {
+            viewModel.setAudioMode(false)
         }
         viewModel.loadMedia(mediaItemId, isVault = isVault)
     }
@@ -153,18 +155,19 @@ fun PlayerRoute(
         it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId
     } ?: false
 
-    val isAudio = uiState.forceAudioMode || (
-        if (initialIsAudio != null) {
-            initialIsAudio
-        } else if (isMediaMatch && uiState.mediaItem != null) {
-            uiState.mediaItem!!.isAudio
-        } else {
-            val lower = mediaItemId.lowercase()
-            lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
-                lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
-                lower.endsWith(".opus") || lower.contains("/audio/")
-        }
-    )
+    val isAudio = if (initialIsAudio == false) {
+        uiState.forceAudioMode && isMediaMatch
+    } else if (initialIsAudio == true) {
+        true
+    } else if (isMediaMatch && uiState.mediaItem != null) {
+        uiState.mediaItem?.isAudio == true || uiState.forceAudioMode
+    } else {
+        val lower = mediaItemId.lowercase()
+        val isExtAudio = lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
+            lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
+            lower.endsWith(".opus") || lower.contains("/audio/")
+        isExtAudio || (uiState.forceAudioMode && isMediaMatch)
+    }
 
     val handleBack = {
         if (!isAudio) {
@@ -172,8 +175,6 @@ fun PlayerRoute(
         }
         onBackClick()
     }
-
-    BackHandler(onBack = handleBack)
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
@@ -422,6 +423,8 @@ fun PlayerRoute(
                     onPlayNext = viewModel::playNext,
                     onPlayPrevious = viewModel::playPrevious,
                     onSeekTo = viewModel::seekTo,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
                 )
             }
             ActiveSheet.LYRICS -> {
@@ -441,6 +444,8 @@ fun PlayerRoute(
                     onReset = viewModel::resetEqualizer,
                     onDismiss = viewModel::dismissSheet,
                     onLoudnessGainChange = viewModel::setLoudnessGain,
+                    onBassBoostChange = viewModel::setBassBoost,
+                    onVirtualizerChange = viewModel::setVirtualizer,
                     onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
                     onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
                 )
@@ -463,7 +468,16 @@ fun PlayerRoute(
                     onTakeScreenshot = { viewModel.captureScreenshot(context) },
                     onToggleQuickAction = viewModel::toggleQuickAction,
                     onToggleAudioMode = viewModel::toggleAudioMode,
+                    onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
                     onDeleteClick = executeDelete,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.AUDIO_OUTPUT -> {
+                org.lumio.feature.player.component.AudioOutputSheet(
+                    devices = uiState.audioOutputDevices,
+                    onSelectDevice = viewModel::selectAudioOutputDevice,
+                    onOpenSoundSettings = viewModel::openSoundSettings,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -621,6 +635,22 @@ fun PlayerScreen(
         }
     }
 
+    val haptic = LocalHapticFeedback.current
+
+    BackHandler(enabled = true) {
+        if (uiState.isLocked) {
+            isUnlockButtonVisible = true
+            unlockHideJob?.cancel()
+            unlockHideJob = coroutineScope.launch {
+                delay(2500L)
+                isUnlockButtonVisible = false
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } else {
+            onBackClick()
+        }
+    }
+
     // Synchronize actual window screen brightness
     LaunchedEffect(uiState.currentBrightness) {
         activity?.window?.let { window ->
@@ -755,6 +785,7 @@ fun PlayerScreen(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             useController = false
+                            artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,

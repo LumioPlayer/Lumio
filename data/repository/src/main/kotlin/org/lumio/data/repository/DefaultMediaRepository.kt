@@ -32,6 +32,12 @@ import org.lumio.data.database.entity.PlaylistEntity
 import org.lumio.data.database.entity.PlaylistEntryEntity
 import org.lumio.data.database.entity.TrashEntity
 import org.lumio.data.database.entity.VaultEntity
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.lumio.core.platform.storage.FileDeletionHelper
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.UUID
 
 @Singleton
@@ -47,7 +53,22 @@ class DefaultMediaRepository @Inject constructor(
     private val mediaStoreScanner: MediaStoreScanner,
     private val thumbnailCache: org.lumio.data.thumbnail.ThumbnailCache,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
+    @ApplicationContext private val context: Context? = null,
 ) : MediaRepository {
+
+    private fun copyAndRemove(src: File, dest: File): Boolean {
+        return try {
+            FileInputStream(src).use { inStream ->
+                FileOutputStream(dest).use { outStream ->
+                    inStream.copyTo(outStream)
+                }
+            }
+            src.delete()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun List<MediaItem>.filterHidden(trashed: List<String>, vaulted: List<String>): List<MediaItem> {
         val hidden = (trashed + vaulted).toHashSet()
@@ -154,6 +175,14 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(id).first()
+                if (entity != null) {
+                    FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
+                }
+            } catch (_: Exception) {}
+        }
         mediaDao.deleteMediaItem(id)
         playbackPositionDao.deletePosition(id)
         favoriteDao.removeFavorite(id)
@@ -250,10 +279,12 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+        val existing = playlistDao.getEntries(playlistId)
+        val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
         val entry = PlaylistEntryEntity(
             playlistId = playlistId,
             mediaItemId = mediaItemId,
-            position = 0,
+            position = nextPos,
             addedAt = System.currentTimeMillis(),
         )
         playlistDao.insertEntries(listOf(entry))
@@ -261,6 +292,18 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
         playlistDao.removeEntry(playlistId, mediaItemId)
+    }
+
+    override suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int) = withContext(ioDispatcher) {
+        val entries = playlistDao.getEntries(playlistId).toMutableList()
+        if (fromIndex in entries.indices && toIndex in entries.indices && fromIndex != toIndex) {
+            val moved = entries.removeAt(fromIndex)
+            entries.add(toIndex, moved)
+            val updated = entries.mapIndexed { idx, item ->
+                item.copy(position = idx)
+            }
+            playlistDao.insertEntries(updated)
+        }
     }
 
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
@@ -320,6 +363,27 @@ class DefaultMediaRepository @Inject constructor(
         }
 
     override suspend fun moveToVault(mediaItemId: String) = withContext(ioDispatcher) {
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(mediaItemId).first()
+                if (entity != null && entity.path.isNotBlank()) {
+                    val sourceFile = File(entity.path)
+                    if (sourceFile.exists() && sourceFile.isFile) {
+                        val vaultDir = File(context.filesDir, ".vault").apply {
+                            if (!exists()) {
+                                mkdirs()
+                                File(this, ".nomedia").createNewFile()
+                            }
+                        }
+                        val destFile = File(vaultDir, "${entity.id}_${sourceFile.name}")
+                        if (sourceFile.renameTo(destFile) || copyAndRemove(sourceFile, destFile)) {
+                            mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
+                            android.media.MediaScannerConnection.scanFile(context, arrayOf(sourceFile.absolutePath), null, null)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
         vaultDao.insertVault(
             VaultEntity(
                 mediaItemId = mediaItemId,
@@ -329,6 +393,26 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun restoreFromVault(mediaItemId: String) = withContext(ioDispatcher) {
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(mediaItemId).first()
+                if (entity != null && entity.path.isNotBlank() && entity.path.contains(".vault")) {
+                    val vaultFile = File(entity.path)
+                    if (vaultFile.exists()) {
+                        @Suppress("DEPRECATION")
+                        val publicDir = android.os.Environment.getExternalStoragePublicDirectory(
+                            if (entity.asExternalModel().isAudio) android.os.Environment.DIRECTORY_MUSIC else android.os.Environment.DIRECTORY_MOVIES
+                        )
+                        val originalName = vaultFile.name.substringAfter("${entity.id}_")
+                        val destFile = File(publicDir, originalName)
+                        if (vaultFile.renameTo(destFile) || copyAndRemove(vaultFile, destFile)) {
+                            mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
+                            android.media.MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), null, null)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
         vaultDao.removeFromVault(mediaItemId)
     }
 

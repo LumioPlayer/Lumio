@@ -69,6 +69,7 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun deletePlaylist(id: String) {}
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) {}
+    override suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int) {}
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = flowOf(emptyList())
     override suspend fun deleteMediaItem(id: String) {
         items.value = items.value.filter { it.id != id }
@@ -390,6 +391,22 @@ class PlayerViewModelTest {
         viewModel.setAudioMode(false)
         runCurrent()
         assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+    }
+
+    @Test
+    fun loadMedia_videoItem_resetsForceAudioModeToFalse() = runTest(testDispatcher) {
+        viewModel.setAudioMode(true)
+        runCurrent()
+        assertThat(viewModel.uiState.value.forceAudioMode).isTrue()
+
+        val videoItem = MediaItem(id = "vid-reset", title = "Reset Video", mimeType = "video/mp4")
+        fakeMediaRepo.items.value = listOf(videoItem)
+
+        viewModel.loadMedia("vid-reset")
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
     }
 
     @Test

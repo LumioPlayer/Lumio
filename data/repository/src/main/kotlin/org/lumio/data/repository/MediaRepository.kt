@@ -32,6 +32,7 @@ interface MediaRepository {
     suspend fun deletePlaylist(id: String)
     suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
     suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String)
+    suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int)
     fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
 
     // Trash (7-day safety net)
