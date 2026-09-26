@@ -41,29 +41,30 @@ fun LumioBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor: Color = LumioTheme.colors.surfaceContainerHigh,
+    containerColor: Color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.90f),
+    maxHeight: androidx.compose.ui.unit.Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val maxHeight = if (isLandscape) (configuration.screenHeightDp * 0.88f).dp else 620.dp
+    val effectiveMaxHeight = maxHeight ?: if (isLandscape) (configuration.screenHeightDp * 0.82f).dp else 520.dp
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
             .fillMaxWidth()
             .wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(max = 540.dp),
+            .widthIn(max = 520.dp),
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = containerColor.copy(alpha = 1.0f),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = containerColor,
         contentColor = LumioTheme.colors.onSurface,
         tonalElevation = 0.dp,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color.Black.copy(alpha = 0.40f),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
-                color = LumioTheme.colors.outline.copy(alpha = 0.5f),
-                width = 36.dp,
+                color = LumioTheme.colors.outline.copy(alpha = 0.4f),
+                width = 32.dp,
                 height = 4.dp,
             )
         },
@@ -71,9 +72,9 @@ fun LumioBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 540.dp)
-                    .heightIn(max = maxHeight)
-                    .background(containerColor.copy(alpha = 1.0f)),
+                    .widthIn(max = 520.dp)
+                    .heightIn(max = effectiveMaxHeight)
+                    .background(containerColor),
                 content = content,
             )
         },
