@@ -66,6 +66,8 @@ class LumioDataStore @Inject constructor(
         val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
         val WATCH_HISTORY_ENABLED = booleanPreferencesKey("privacy_watch_history")
         val VIEW_MODE = stringPreferencesKey("library_view_mode")
+        val FOLDERS_DISPLAY_MODE = stringPreferencesKey("library_folders_display_mode")
+        val SORT_ORDER = stringPreferencesKey("library_sort_order")
     }
 
     val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -117,6 +119,8 @@ class LumioDataStore @Inject constructor(
             ),
             library = LibraryPreferences(
                 viewMode = prefs[Keys.VIEW_MODE] ?: "GRID",
+                foldersDisplayMode = prefs[Keys.FOLDERS_DISPLAY_MODE] ?: "MEDIA_FOLDERS",
+                sortOrder = prefs[Keys.SORT_ORDER] ?: "NAME_ASC",
             ),
             isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
@@ -124,6 +128,14 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setViewMode(viewMode: String) {
         context.dataStore.edit { it[Keys.VIEW_MODE] = viewMode }
+    }
+
+    suspend fun setFoldersDisplayMode(mode: String) {
+        context.dataStore.edit { it[Keys.FOLDERS_DISPLAY_MODE] = mode }
+    }
+
+    suspend fun setSortOrder(order: String) {
+        context.dataStore.edit { it[Keys.SORT_ORDER] = order }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

@@ -29,4 +29,6 @@ interface UserDataRepository {
     suspend fun setAudioNormalization(enabled: Boolean)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun setViewMode(viewMode: String)
+    suspend fun setFoldersDisplayMode(mode: String)
+    suspend fun setSortOrder(order: String)
 }

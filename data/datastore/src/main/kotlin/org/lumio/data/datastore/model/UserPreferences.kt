@@ -85,6 +85,8 @@ data class AdvancedPreferences(
 @Serializable
 data class LibraryPreferences(
     val viewMode: String = "GRID",
+    val foldersDisplayMode: String = "MEDIA_FOLDERS",
+    val sortOrder: String = "NAME_ASC",
 )
 
 @Serializable

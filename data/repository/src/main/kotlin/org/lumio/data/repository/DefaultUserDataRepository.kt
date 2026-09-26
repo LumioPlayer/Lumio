@@ -102,4 +102,12 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setViewMode(viewMode: String) {
         dataStore.setViewMode(viewMode)
     }
+
+    override suspend fun setFoldersDisplayMode(mode: String) {
+        dataStore.setFoldersDisplayMode(mode)
+    }
+
+    override suspend fun setSortOrder(order: String) {
+        dataStore.setSortOrder(order)
+    }
 }
