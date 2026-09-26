@@ -47,7 +47,7 @@ sealed interface Route {
     data object Settings : Route
 
     @Serializable
-    data class Search(val initialQuery: String = "") : Route
+    data class Search(val initialQuery: String = "", val filter: String? = null) : Route
 
     @Serializable
     data class Diagnostics(val mediaItemId: String? = null) : Route

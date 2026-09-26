@@ -244,7 +244,7 @@ fun LumioApp(
                 MusicRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, true)) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSearchClick = { navController.navigate(Route.Search(filter = "AUDIO")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
                 )
@@ -343,7 +343,10 @@ fun LumioApp(
                     initialIsAudio = route.isAudio,
                     isVault = route.isVault,
                     onBackClick = { navController.popBackStack() },
-                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSearchClick = {
+                        val filter = if (route.isAudio == true) "AUDIO" else null
+                        navController.navigate(Route.Search(filter = filter))
+                    },
                 )
             }
 
