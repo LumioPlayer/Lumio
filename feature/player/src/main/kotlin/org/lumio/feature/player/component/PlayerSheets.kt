@@ -51,10 +51,12 @@ import org.lumio.feature.player.model.SubtitleColor
 import org.lumio.feature.player.model.SubtitleEdgeType
 import org.lumio.feature.player.model.SubtitleHorizontalAlignment
 import org.lumio.feature.player.model.SubtitleVerticalPlacement
+import org.lumio.feature.player.util.rememberArtworkPalette
 import org.lumio.media.playback.api.TracksState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
+import org.lumio.core.common.util.TimeFormatter
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -125,7 +127,11 @@ fun AudioTrackSheet(
     onTrackSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LumioTheme.colors.surfaceContainer.copy(alpha = 0.86f),
+        maxHeight = 380.dp,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -252,7 +258,11 @@ fun SubtitleTrackSheet(
     val tracks = uiState.tracksState.subtitleTracks
     val selectedTrackId = uiState.tracksState.selectedSubtitleTrackId
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LumioTheme.colors.surfaceContainer.copy(alpha = 0.88f),
+        maxHeight = 440.dp,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1076,7 +1086,11 @@ fun SpeedSheet(
     val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
     var sliderSpeed by remember(currentSpeed) { mutableFloatStateOf(currentSpeed) }
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LumioTheme.colors.surfaceContainer.copy(alpha = 0.86f),
+        maxHeight = 300.dp,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1208,7 +1222,11 @@ fun AspectRatioSheet(
         VideoResizeMode.ORIGINAL to "Original",
     )
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LumioTheme.colors.surfaceContainer.copy(alpha = 0.86f),
+        maxHeight = 230.dp,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1694,15 +1712,16 @@ fun QueueSheet(
     onSeekTo: (Duration) -> Unit = {},
 ) {
     val initialScrollIndex = remember(currentIndex, queue.size) {
-        (currentIndex - 2).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        (currentIndex - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
 
-    var searchQuery by remember { mutableStateOf("") }
-    var isSearchVisible by remember { mutableStateOf(false) }
+    val activeItem = currentMediaItem ?: queue.getOrNull(currentIndex)
+    val activeArtUri = activeItem?.let { it.uri.ifBlank { it.path } }
+    val activePalette = rememberArtworkPalette(activeArtUri)
 
-    // Intercept overscroll so swiping up / scrolling to top doesn't accidentally dismiss the sheet!
-    val nestedScrollConnection = remember {
+    // Intercept overscroll so swiping up / scrolling within the list doesn't dismiss the sheet
+    val nestedScrollConnection = remember(listState) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
@@ -1710,20 +1729,6 @@ fun QueueSheet(
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
             ): Offset {
                 return Offset(0f, available.y)
-            }
-        }
-    }
-
-    val filteredQueue = remember(queue, searchQuery) {
-        if (searchQuery.isBlank()) {
-            queue.mapIndexed { index, item -> index to item }
-        } else {
-            val q = searchQuery.trim().lowercase()
-            queue.mapIndexedNotNull { index, item ->
-                val matches = item.title.lowercase().contains(q) ||
-                    (item.artist?.lowercase()?.contains(q) == true) ||
-                    (item.album?.lowercase()?.contains(q) == true)
-                if (matches) index to item else null
             }
         }
     }
@@ -1736,84 +1741,257 @@ fun QueueSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8)
-                .padding(bottom = LumioTheme.spacing.space8),
+                .padding(bottom = LumioTheme.spacing.space12),
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = "Playing Queue",
-                        style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = LumioTheme.colors.onSurface,
+            // Top Pinned Featured "Now Playing" Card with Artwork Gradient
+            if (activeItem != null) {
+                val nowPlayingGradient = Brush.horizontalGradient(
+                    colors = listOf(
+                        activePalette.dominantColor.copy(alpha = 0.40f),
+                        activePalette.secondaryColor.copy(alpha = 0.25f),
+                        LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.80f),
                     )
-                    Text(
-                        text = if (searchQuery.isNotBlank()) "${filteredQueue.size} of ${queue.size} tracks" else "${queue.size} tracks",
-                        style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.primary,
-                    )
-                }
+                )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            isSearchVisible = !isSearchVisible
-                            if (!isSearchVisible) searchQuery = ""
-                        },
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, activePalette.dominantColor.copy(alpha = 0.50f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .background(nowPlayingGradient)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = "Search Queue",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+                        // Header inside Now Playing card: NOW PLAYING indicator + Close button
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "NOW PLAYING",
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                    ),
+                                    color = LumioTheme.colors.primary,
+                                )
+                                if (isPlaying) {
+                                    MiniPlayingEqualizer(modifier = Modifier.padding(start = 6.dp))
+                                }
+                            }
 
-            // Search Bar (if visible)
-            if (isSearchVisible) {
-                Spacer(modifier = Modifier.height(8.dp))
-                TextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Filter queue...", style = LumioTheme.typography.bodyMedium) },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = LumioTheme.colors.surfaceContainerHighest,
-                        unfocusedContainerColor = LumioTheme.colors.surfaceContainerHigh,
-                        focusedIndicatorColor = LumioTheme.colors.primary,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedTextColor = LumioTheme.colors.onSurface,
-                        unfocusedTextColor = LumioTheme.colors.onSurface,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.size(24.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Clear",
+                                    contentDescription = "Close",
                                     tint = LumioTheme.colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
-                    },
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = LumioTheme.colors.surfaceContainerLow,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                val model = activeItem.uri.ifBlank { activeItem.path }.takeIf { it.isNotBlank() }
+                                if (model != null) {
+                                    AsyncImage(
+                                        model = model,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeItem.title,
+                                    style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = LumioTheme.colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = activeItem.artist ?: activeItem.album ?: "Lumio Music",
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                IconButton(
+                                    onClick = onPlayPrevious,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipPrevious,
+                                        contentDescription = "Previous",
+                                        tint = LumioTheme.colors.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = onTogglePlayPause,
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                                tint = LumioTheme.colors.onPrimary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = onPlayNext,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipNext,
+                                        contentDescription = "Next",
+                                        tint = LumioTheme.colors.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Interactive Scrubber Bar
+                        if (duration > Duration.ZERO) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val durationMs = duration.inWholeMilliseconds.toFloat()
+                            val currentPosMs = currentPosition.inWholeMilliseconds.toFloat()
+
+                            var isScrubbing by remember { mutableStateOf(false) }
+                            var scrubPosMs by remember { mutableFloatStateOf(currentPosMs) }
+
+                            val displayPosMs = if (isScrubbing) scrubPosMs else currentPosMs
+
+                            LumioThinSlider(
+                                value = displayPosMs.coerceIn(0f, durationMs),
+                                onValueChange = { pos ->
+                                    isScrubbing = true
+                                    scrubPosMs = pos
+                                },
+                                onValueChangeFinished = {
+                                    onSeekTo(scrubPosMs.toLong().milliseconds)
+                                    isScrubbing = false
+                                },
+                                valueRange = 0f..durationMs.coerceAtLeast(1f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(22.dp),
+                                activeTrackColor = LumioTheme.colors.primary,
+                                inactiveTrackColor = LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.5f),
+                                thumbColor = LumioTheme.colors.primary,
+                                trackHeight = 3.dp,
+                                thumbNormalRadius = 5.dp,
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = TimeFormatter.formatDuration(displayPosMs.toLong()),
+                                    style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                )
+                                val remainingMs = (durationMs - displayPosMs).toLong().coerceAtLeast(0L)
+                                Text(
+                                    text = "-${TimeFormatter.formatDuration(remainingMs)}",
+                                    style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            // Up Next Sub-header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "UP NEXT",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+                Text(
+                    text = "${queue.size} track${if (queue.size != 1) "s" else ""}",
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.primary,
                 )
             }
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+            Spacer(modifier = Modifier.height(4.dp))
 
             if (queue.isEmpty()) {
                 Box(
@@ -1828,19 +2006,6 @@ fun QueueSheet(
                         color = LumioTheme.colors.onSurfaceVariant,
                     )
                 }
-            } else if (filteredQueue.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "No songs matching \"$searchQuery\"",
-                        style = LumioTheme.typography.bodyMedium,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                }
             } else {
                 LazyColumn(
                     state = listState,
@@ -1849,16 +2014,16 @@ fun QueueSheet(
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(filteredQueue, key = { (realIndex, item) -> "${item.id}_$realIndex" }) { (realIndex, item) ->
+                    itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { realIndex, item ->
                         val isCurrentPlaying = realIndex == currentIndex
                         val isPlayed = realIndex < currentIndex
                         val rowAlpha = if (isPlayed && !isCurrentPlaying) 0.60f else 1.0f
 
                         val activeGradient = Brush.horizontalGradient(
                             colors = listOf(
-                                LumioTheme.colors.primaryContainer.copy(alpha = 0.55f),
-                                LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.90f),
-                                LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.50f),
+                                activePalette.dominantColor.copy(alpha = 0.35f),
+                                activePalette.secondaryColor.copy(alpha = 0.20f),
+                                LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.60f),
                             ),
                         )
 
@@ -1870,12 +2035,10 @@ fun QueueSheet(
                                     onTrackSelect(realIndex)
                                 },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isCurrentPlaying) Color.Transparent else LumioTheme.colors.surfaceContainerLow,
+                            color = if (isCurrentPlaying) Color.Transparent else Color.Transparent,
                             border = if (isCurrentPlaying) {
-                                BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.6f))
-                            } else {
-                                BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.2f))
-                            },
+                                BorderStroke(1.dp, activePalette.dominantColor.copy(alpha = 0.7f))
+                            } else null,
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1884,13 +2047,13 @@ fun QueueSheet(
                                         if (isCurrentPlaying) Modifier.background(activeGradient)
                                         else Modifier
                                     )
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = LumioTheme.colors.surfaceContainerHighest,
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(42.dp),
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         val model = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
@@ -1906,7 +2069,7 @@ fun QueueSheet(
                                                 imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
                                                 contentDescription = null,
                                                 tint = LumioTheme.colors.primary.copy(alpha = 0.8f),
-                                                modifier = Modifier.size(22.dp),
+                                                modifier = Modifier.size(20.dp),
                                             )
                                         }
                                     }
@@ -1960,129 +2123,15 @@ fun QueueSheet(
 
                                 if (isCurrentPlaying) {
                                     MiniPlayingEqualizer(modifier = Modifier.padding(start = 8.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Pinned Bottom Mini Playback Controls
-            val activeItem = currentMediaItem ?: queue.getOrNull(currentIndex)
-            if (activeItem != null) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = LumioTheme.colors.surfaceContainerLow,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                val model = activeItem.uri.ifBlank { activeItem.path }.takeIf { it.isNotBlank() }
-                                if (model != null) {
-                                    AsyncImage(
-                                        model = model,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.MusicNote,
-                                        contentDescription = null,
-                                        tint = LumioTheme.colors.primary,
-                                        modifier = Modifier.padding(8.dp),
+                                } else if (item.durationMs > 0L) {
+                                    Text(
+                                        text = TimeFormatter.formatDuration(item.durationMs),
+                                        style = LumioTheme.typography.labelSmall,
+                                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha * 0.7f),
+                                        modifier = Modifier.padding(start = 8.dp),
                                     )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = activeItem.title,
-                                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = LumioTheme.colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = activeItem.artist ?: activeItem.album ?: "Lumio Music",
-                                    style = LumioTheme.typography.labelSmall,
-                                    color = LumioTheme.colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            IconButton(
-                                onClick = onPlayPrevious,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipPrevious,
-                                    contentDescription = "Previous",
-                                    tint = LumioTheme.colors.onSurface,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-
-                            IconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = if (isPlaying) "Pause" else "Play",
-                                            tint = LumioTheme.colors.onPrimary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            IconButton(
-                                onClick = onPlayNext,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipNext,
-                                    contentDescription = "Next",
-                                    tint = LumioTheme.colors.onSurface,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-
-                        if (duration > Duration.ZERO) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val progress = (currentPosition.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat())
-                                .coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = LumioTheme.colors.primary,
-                                trackColor = LumioTheme.colors.surfaceContainerLowest,
-                            )
                         }
                     }
                 }

@@ -308,16 +308,17 @@ fun PlayerRoute(
                 onSeekDrag = { totalDeltaMs ->
                     val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
                     val newPos = (startPos + totalDeltaMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
-                    viewModel.onSeekPreview(newPos.milliseconds)
+                    viewModel.onSeekPreview(newPos.milliseconds, totalDeltaMs, liveFrame = true)
                 },
                 onDragEnd = {
-                    uiState.seekPreviewPosition?.let { viewModel.seekTo(it) }
+                    uiState.seekPreviewPosition?.let { viewModel.seekTo(it, fastSync = false) }
                     viewModel.onBrightnessChanged(null)
                     viewModel.onVolumeChanged(null)
                     viewModel.onSeekPreview(null)
                     dragStartPosMs = null
                 },
                 onDragCancel = {
+                    dragStartPosMs?.let { viewModel.seekTo(it.milliseconds, fastSync = false) }
                     viewModel.onBrightnessChanged(null)
                     viewModel.onVolumeChanged(null)
                     viewModel.onSeekPreview(null)
@@ -843,7 +844,6 @@ fun PlayerScreen(
                         doubleTapJob = coroutineScope.launch {
                             delay(800L)
                             doubleTapFeedback = null
-                            onSeekToFast(uiState.currentPosition, false)
                         }
                         onSeekByFast(delta, true)
                     }
@@ -1295,6 +1295,12 @@ fun PlayerScreen(
                             color = Color.White,
                             style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = TimeFormatter.formatDuration(uiState.currentPosition.inWholeMilliseconds),
+                            color = VideoOverlayAccent,
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        )
                     }
                 }
             }
@@ -1320,7 +1326,7 @@ fun PlayerScreen(
                         color = Color.White,
                         style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
-                    val diffMs = previewPos.inWholeMilliseconds - uiState.currentPosition.inWholeMilliseconds
+                    val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - uiState.currentPosition.inWholeMilliseconds)
                     val diffSec = diffMs / 1000
                     if (diffSec != 0L) {
                         Text(
