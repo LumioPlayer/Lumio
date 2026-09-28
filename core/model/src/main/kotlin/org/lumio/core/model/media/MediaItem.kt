@@ -51,3 +51,11 @@ data class MediaItem(
             null
         }
 }
+
+val String.hasAudioExtension: Boolean
+    get() {
+        val lower = this.lowercase()
+        return lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
+            lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
+            lower.endsWith(".opus") || lower.contains("/audio/")
+    }
