@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ fun HeroMedia(
     mediaItem: MediaItem,
     position: PlaybackPosition?,
     onResumeClick: (MediaItem) -> Unit,
+    onStartOverClick: (MediaItem) -> Unit = {},
     onDetailsClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     thumbnailUrl: Any? = null,
@@ -201,12 +203,12 @@ fun HeroMedia(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Resume Button (Theme primary filled pill with onPrimary text)
+                // Resume Button (White pill with black text/icon for maximum vibrant contrast against dark cinematic backdrop)
                 Button(
                     onClick = { onResumeClick(mediaItem) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primary,
-                        contentColor = LumioTheme.colors.onPrimary,
+                        containerColor = Color.White,
+                        contentColor = Color.Black,
                     ),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 8.dp),
@@ -214,36 +216,38 @@ fun HeroMedia(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = LumioTheme.colors.onPrimary,
+                        tint = Color.Black,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (progress > 0f) "Resume" else "Play",
                         fontWeight = FontWeight.Bold,
-                        color = LumioTheme.colors.onPrimary,
+                        color = Color.Black,
                     )
                 }
 
-                // Details Button (Dark translucent with subtle outline)
-                OutlinedButton(
-                    onClick = { onDetailsClick(mediaItem) },
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.45f),
-                        contentColor = Color.White,
-                    ),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Details", color = Color.White, fontWeight = FontWeight.Medium)
+                if (progress > 0f) {
+                    // Start Over Button (Dark translucent with subtle outline)
+                    OutlinedButton(
+                        onClick = { onStartOverClick(mediaItem) },
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.Black.copy(alpha = 0.45f),
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Replay,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Start Over", color = Color.White, fontWeight = FontWeight.Medium)
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
