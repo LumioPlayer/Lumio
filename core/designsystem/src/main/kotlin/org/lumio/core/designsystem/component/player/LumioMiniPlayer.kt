@@ -40,6 +40,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.Animatable
@@ -56,6 +61,7 @@ import org.lumio.core.model.media.MediaItem
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun LumioMiniPlayer(
@@ -69,8 +75,9 @@ fun LumioMiniPlayer(
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
+    onSeek: ((Duration) -> Unit)? = null,
 ) {
-    if (mediaItem == null) return
+    if (mediaItem == null || !mediaItem.isAudio) return
 
     val progressProvider = {
         val dur = durationProvider()
@@ -79,6 +86,16 @@ fun LumioMiniPlayer(
             (pos.inWholeMilliseconds.toFloat() / dur.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
         } else 0f
     }
+
+    val onSeekProgress: ((Float) -> Unit)? = if (onSeek != null) {
+        { fraction ->
+            val dur = durationProvider()
+            if (dur > Duration.ZERO) {
+                val targetMs = (dur.inWholeMilliseconds * fraction).toLong()
+                onSeek(targetMs.milliseconds)
+            }
+        }
+    } else null
 
     LumioMiniPlayerLayout(
         item = mediaItem,
@@ -90,6 +107,7 @@ fun LumioMiniPlayer(
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
         onQueueClick = onQueueClick,
+        onSeekProgress = onSeekProgress,
     )
 }
 
@@ -105,12 +123,22 @@ fun LumioMiniPlayer(
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
+    onSeek: ((Duration) -> Unit)? = null,
 ) {
     if (mediaItem == null) return
 
     val progress = if (duration > Duration.ZERO) {
         (position.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
     } else 0f
+
+    val onSeekProgress: ((Float) -> Unit)? = if (onSeek != null) {
+        { fraction ->
+            if (duration > Duration.ZERO) {
+                val targetMs = (duration.inWholeMilliseconds * fraction).toLong()
+                onSeek(targetMs.milliseconds)
+            }
+        }
+    } else null
 
     LumioMiniPlayerLayout(
         item = mediaItem,
@@ -122,6 +150,7 @@ fun LumioMiniPlayer(
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
         onQueueClick = onQueueClick,
+        onSeekProgress = onSeekProgress,
     )
 }
 
@@ -136,6 +165,7 @@ fun LumioMiniPlayer(
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
+    onSeekProgress: ((Float) -> Unit)? = null,
 ) {
     if (mediaItem == null) return
 
@@ -149,6 +179,7 @@ fun LumioMiniPlayer(
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
         onQueueClick = onQueueClick,
+        onSeekProgress = onSeekProgress,
     )
 }
 
@@ -163,6 +194,7 @@ private fun LumioMiniPlayerLayout(
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
+    onSeekProgress: ((Float) -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
@@ -386,15 +418,60 @@ private fun LumioMiniPlayerLayout(
                 }
             }
 
-            // Accent Progress Bar (uses lambda to prevent recomposition)
-            LinearProgressIndicator(
-                progress = { progressProvider().coerceIn(0f, 1f) },
+            // Interactive Accent Scrubber Bar
+            var isScrubbing by remember { mutableStateOf(false) }
+            var scrubFraction by remember { mutableFloatStateOf(0f) }
+            val currentProgress = if (isScrubbing) scrubFraction else progressProvider().coerceIn(0f, 1f)
+            val haptic = LocalHapticFeedback.current
+
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
-                color = LumioTheme.colors.primary,
-                trackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.4f),
-            )
+                    .height(14.dp)
+                    .then(
+                        if (onSeekProgress != null) {
+                            Modifier.pointerInput(onSeekProgress) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    isScrubbing = true
+                                    scrubFraction = (down.position.x / size.width).coerceIn(0f, 1f)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                                    val pointerId = down.id
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                        if (!change.pressed) {
+                                            onSeekProgress(scrubFraction)
+                                            isScrubbing = false
+                                            break
+                                        }
+                                        change.consume()
+                                        scrubFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    }
+                                }
+                            }
+                        } else Modifier
+                    ),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                // Background Track
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (isScrubbing) 4.dp else 2.5.dp)
+                        .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.4f))
+                ) {
+                    // Filled Progress Track
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(currentProgress)
+                            .fillMaxHeight()
+                            .background(LumioTheme.colors.primary)
+                    )
+                }
+            }
         }
     }
 }
