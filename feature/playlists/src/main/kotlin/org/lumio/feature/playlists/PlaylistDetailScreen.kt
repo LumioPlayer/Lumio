@@ -122,6 +122,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val targetItem = listToPlay[targetIndex]
         viewModelScope.launch {
             playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
         }
     }
 
