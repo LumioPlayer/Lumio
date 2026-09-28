@@ -24,6 +24,7 @@ import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
+import org.lumio.media.playback.api.PlaybackEngine
 import javax.inject.Inject
 
 enum class SearchFilter(val label: String) {
@@ -63,9 +64,21 @@ data class SearchUiState(
 class SearchViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
+    private val playbackEngine: PlaybackEngine,
     savedStateHandle: SavedStateHandle,
     @Dispatcher(AppDispatchers.Default) private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+
+    fun playMediaWithContext(targetItem: MediaItem, resultList: List<MediaItem>) {
+        viewModelScope.launch {
+            val sameType = resultList.filter { if (targetItem.isAudio) it.isAudio else it.isVideo }
+            val effectiveTargetIndex = sameType.indexOfFirst { it.id == targetItem.id }.coerceAtLeast(0)
+            if (sameType.isNotEmpty()) {
+                playbackEngine.load(sameType[effectiveTargetIndex], sameType, kotlin.time.Duration.ZERO)
+                playbackEngine.play()
+            }
+        }
+    }
 
     private val initialFilterArg = savedStateHandle.get<String>("filter")
     private val _query = MutableStateFlow(savedStateHandle.get<String>("initialQuery") ?: "")
