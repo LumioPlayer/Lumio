@@ -52,6 +52,7 @@ fun GestureOverlay(
     onTransform: ((zoomFactor: Float, panDelta: Offset) -> Unit)? = null,
     onTransformEnd: (() -> Unit)? = null,
     onTwoFingerDoubleTap: (() -> Unit)? = null,
+    onCenterDoubleTap: (() -> Unit)? = null,
     mediaDurationMs: Long = 0L,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -183,6 +184,9 @@ fun GestureOverlay(
                             change.consume()
                             val screenWidth = size.width
                             val screenHeight = size.height
+                            if (screenWidth <= 0f || screenHeight <= 0f) {
+                                return@detectDragGestures
+                            }
 
                             // Lock gesture direction and side based on INITIAL touch position after drag slop
                             if (activeDragType == DragType.NONE) {
@@ -305,6 +309,13 @@ fun GestureOverlay(
                                 } else if (offset.x > screenWidth * 0.6f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onDoubleTapSeek(doubleTapSeekSeconds.seconds)
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (onCenterDoubleTap != null) {
+                                        onCenterDoubleTap()
+                                    } else {
+                                        onSingleTap()
+                                    }
                                 }
                             }
                         },
