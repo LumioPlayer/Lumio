@@ -58,7 +58,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "Media3PlaybackEngine"
-private const val POSITION_TICK_MS = 250L
+private const val POSITION_TICK_MS = 50L
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
@@ -89,6 +89,8 @@ class Media3PlaybackEngine @Inject constructor(
     private var currentVideoOutput: Any? = null
 
     private val audioDelayProcessor = AudioDelayProcessor()
+    @Volatile
+    private var currentSubtitleDelayMs = 0L
 
     private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
@@ -154,6 +156,20 @@ class Media3PlaybackEngine @Inject constructor(
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(audioDelayProcessor))
                     .build()
+            }
+
+            override fun buildTextRenderers(
+                context: Context,
+                output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper,
+                extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val temp = java.util.ArrayList<androidx.media3.exoplayer.Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, temp)
+                for (renderer in temp) {
+                    out.add(DelayedTextRenderer(renderer) { currentSubtitleDelayMs })
+                }
             }
         }
             .setExtensionRendererMode(extensionRendererMode)
@@ -1148,7 +1164,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun setSubtitleDelay(delayMs: Long) {
-        // Subtitle delay offset handling
+        currentSubtitleDelayMs = delayMs
     }
 
     override fun setAudioDelay(delayMs: Long) {
@@ -1479,6 +1495,7 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
     private var targetDelayMs = 0L
     private var delayBuffer: java.nio.ByteBuffer? = null
     private var delayBufferSize = 0
+    private var bytesDiscardedSoFar = 0L
 
     fun setDelayMs(delayMs: Long) {
         val clamped = delayMs.coerceIn(-1000L, 1000L)
@@ -1493,6 +1510,7 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
     }
 
     private fun reconfigureBuffer() {
+        bytesDiscardedSoFar = 0L
         val format = inputAudioFormat
         if (format.sampleRate > 0 && format.bytesPerFrame > 0 && targetDelayMs > 0L) {
             val bytesPerMs = (format.sampleRate * format.bytesPerFrame) / 1000
@@ -1522,6 +1540,7 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
     override fun onReset() {
         delayBuffer = null
         delayBufferSize = 0
+        bytesDiscardedSoFar = 0L
     }
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
@@ -1569,13 +1588,18 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
             }
             out.flip()
         } else if (targetDelayMs < 0L) {
-            // Negative delay: discard initial lead audio aligned to bytesPerFrame
+            // Negative delay: discard initial lead audio aligned to bytesPerFrame up to targetDelayMs
             val format = inputAudioFormat
-            val bytesPerMs = if (format.sampleRate > 0 && format.bytesPerFrame > 0) (format.sampleRate * format.bytesPerFrame) / 1000 else 0
-            val discardTarget = ((-targetDelayMs) * bytesPerMs).toInt()
-            val alignedDiscard = discardTarget - (discardTarget % bpf)
-            val discardNow = kotlin.math.min(alignedDiscard, alignedRemaining)
-            inputBuffer.position(inputBuffer.position() + discardNow)
+            val bytesPerMs = if (format.sampleRate > 0 && format.bytesPerFrame > 0) (format.sampleRate.toLong() * format.bytesPerFrame) / 1000L else 0L
+            val totalDiscardTarget = (-targetDelayMs) * bytesPerMs
+            val totalAlignedDiscard = totalDiscardTarget - (totalDiscardTarget % bpf)
+            val neededDiscard = (totalAlignedDiscard - bytesDiscardedSoFar).coerceAtLeast(0L)
+
+            val discardNow = kotlin.math.min(neededDiscard, alignedRemaining.toLong()).toInt()
+            if (discardNow > 0) {
+                inputBuffer.position(inputBuffer.position() + discardNow)
+                bytesDiscardedSoFar += discardNow
+            }
             val afterDiscard = inputBuffer.remaining()
             val alignedAfter = afterDiscard - (afterDiscard % bpf)
             if (alignedAfter > 0) {
@@ -1596,4 +1620,76 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
         }
     }
 }
+
+private class DelayedTextRenderer(
+    private val delegate: androidx.media3.exoplayer.Renderer,
+    private val getDelayMs: () -> Long,
+) : androidx.media3.exoplayer.Renderer {
+
+    private fun getOffsetUs(): Long = getDelayMs() * 1000L
+
+    override fun getName(): String = delegate.name
+    override fun getTrackType(): Int = delegate.trackType
+    override fun getCapabilities(): androidx.media3.exoplayer.RendererCapabilities = delegate.capabilities
+    override fun init(index: Int, playerId: androidx.media3.exoplayer.analytics.PlayerId, clock: androidx.media3.common.util.Clock) {
+        delegate.init(index, playerId, clock)
+    }
+    override fun getMediaClock(): androidx.media3.exoplayer.MediaClock? = delegate.mediaClock
+    override fun getState(): Int = delegate.state
+    override fun enable(
+        configuration: androidx.media3.exoplayer.RendererConfiguration,
+        formats: Array<androidx.media3.common.Format>,
+        stream: androidx.media3.exoplayer.source.SampleStream,
+        positionUs: Long,
+        joining: Boolean,
+        mayRenderStartOfStream: Boolean,
+        startPositionUs: Long,
+        offsetUs: Long,
+        mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+    ) {
+        val adjustedPos = (positionUs - getOffsetUs()).coerceAtLeast(0L)
+        val adjustedStart = (startPositionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.enable(configuration, formats, stream, adjustedPos, joining, mayRenderStartOfStream, adjustedStart, offsetUs, mediaPeriodId)
+    }
+    override fun start() { delegate.start() }
+    override fun replaceStream(
+        formats: Array<androidx.media3.common.Format>,
+        stream: androidx.media3.exoplayer.source.SampleStream,
+        startPositionUs: Long,
+        offsetUs: Long,
+        mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+    ) {
+        val adjustedStart = (startPositionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.replaceStream(formats, stream, adjustedStart, offsetUs, mediaPeriodId)
+    }
+    override fun getStream(): androidx.media3.exoplayer.source.SampleStream? = delegate.stream
+    override fun hasReadStreamToEnd(): Boolean = delegate.hasReadStreamToEnd()
+    override fun getReadingPositionUs(): Long = delegate.readingPositionUs
+    override fun setCurrentStreamFinal() { delegate.setCurrentStreamFinal() }
+    override fun isCurrentStreamFinal(): Boolean = delegate.isCurrentStreamFinal()
+    override fun maybeThrowStreamError() { delegate.maybeThrowStreamError() }
+    override fun resetPosition(positionUs: Long) {
+        val adjustedPos = (positionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.resetPosition(adjustedPos)
+    }
+    override fun setPlaybackSpeed(currentPlaybackSpeed: Float, targetPlaybackSpeed: Float) {
+        delegate.setPlaybackSpeed(currentPlaybackSpeed, targetPlaybackSpeed)
+    }
+    override fun enableMayRenderStartOfStream() { delegate.enableMayRenderStartOfStream() }
+    override fun setTimeline(timeline: androidx.media3.common.Timeline) { delegate.setTimeline(timeline) }
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        val adjustedPos = (positionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.render(adjustedPos, elapsedRealtimeUs)
+    }
+    override fun isReady(): Boolean = delegate.isReady
+    override fun isEnded(): Boolean = delegate.isEnded
+    override fun stop() { delegate.stop() }
+    override fun disable() { delegate.disable() }
+    override fun reset() { delegate.reset() }
+    override fun release() { delegate.release() }
+    override fun handleMessage(messageType: Int, message: Any?) {
+        delegate.handleMessage(messageType, message)
+    }
+}
+
 
