@@ -137,6 +137,7 @@ fun SearchRoute(
         onClearRecent = viewModel::clearRecentSearches,
         onMediaClick = { item ->
             viewModel.saveSearchQuery(uiState.query)
+            viewModel.playMediaWithContext(item, uiState.results)
             onMediaClick(item)
         },
         onBackClick = onBackClick,
