@@ -115,7 +115,10 @@ class MainActivity : FragmentActivity() {
                 themeMode = themeMode,
                 dynamicColor = preferences.appearance.dynamicColor,
             ) {
-                LumioApp(initialMediaUri = externalMediaUri.value)
+                LumioApp(
+                    initialMediaUri = externalMediaUri.value,
+                    onResetInitialMediaUri = { externalMediaUri.value = null },
+                )
             }
         }
     }
