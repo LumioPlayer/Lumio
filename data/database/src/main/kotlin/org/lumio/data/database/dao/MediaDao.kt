@@ -48,7 +48,12 @@ interface MediaDao {
         SELECT m.* FROM media_items m
         INNER JOIN playback_positions p ON m.id = p.mediaItemId
         WHERE p.updatedAt >= :sinceTimestamp
-        AND (CAST(p.positionMs AS FLOAT) / CAST(p.durationMs AS FLOAT)) BETWEEN :minRatio AND :maxRatio
+        AND (
+            CASE
+                WHEN p.durationMs > 0 THEN (CAST(p.positionMs AS FLOAT) / CAST(p.durationMs AS FLOAT)) BETWEEN :minRatio AND :maxRatio
+                ELSE p.positionMs >= 5000
+            END
+        )
         ORDER BY p.updatedAt DESC
         LIMIT :limit
         """,
