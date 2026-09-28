@@ -69,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
+import org.lumio.core.platform.util.findActivity
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import org.lumio.feature.player.PlayerQuickAction
@@ -748,7 +749,7 @@ fun PlaybackControls(
 
                         // Cluster 3: Display & Windowing (Aspect Ratio & PiP)
                         val context = androidx.compose.ui.platform.LocalContext.current
-                        val activity = context as? android.app.Activity
+                        val activity = context.findActivity()
                         val supportsPip = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
                             activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
 
