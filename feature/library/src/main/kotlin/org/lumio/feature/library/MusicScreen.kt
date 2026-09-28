@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -143,6 +146,7 @@ class MusicViewModel @Inject constructor(
         val targetItem = listToPlay[targetIndex]
         viewModelScope.launch {
             playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
         }
     }
 
@@ -431,10 +435,16 @@ fun MusicScreen(
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var activeAlbumDetail by remember { mutableStateOf<AlbumItem?>(null) }
+    var activeArtistDetail by remember { mutableStateOf<ArtistItem?>(null) }
     val context = LocalContext.current
 
-    BackHandler(enabled = selectedItemIds.isNotEmpty()) {
-        selectedItemIds = emptySet()
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || activeAlbumDetail != null || activeArtistDetail != null) {
+        when {
+            activeAlbumDetail != null -> activeAlbumDetail = null
+            activeArtistDetail != null -> activeArtistDetail = null
+            else -> selectedItemIds = emptySet()
+        }
     }
 
     batchPlaylistTargetItems?.let { targetItems ->
@@ -493,6 +503,246 @@ fun MusicScreen(
                 if (target != null) onMediaDetailsClick(target)
             },
         )
+    }
+
+    activeAlbumDetail?.let { album ->
+        LumioBottomSheet(
+            onDismissRequest = { activeAlbumDetail = null },
+            maxHeight = 600.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = LumioTheme.spacing.space8),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LumioTheme.colors.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (album.coverUri != null) {
+                            AsyncImage(
+                                model = album.coverUri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Album,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space16))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = album.name,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${album.artist ?: "Unknown Artist"} • ${album.tracks.size} tracks",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
+                ) {
+                    Button(
+                        onClick = {
+                            val first = album.tracks.firstOrNull() ?: return@Button
+                            activeAlbumDetail = null
+                            onPlayQueue(album.tracks, 0, false)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
+                    ) {
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Play All")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val first = album.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            activeAlbumDetail = null
+                            onPlayQueue(album.tracks, 0, true)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Shuffle")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                ) {
+                    itemsIndexed(album.tracks, key = { index, track -> "${track.id}_$index" }) { index, track ->
+                        MediaListItem(
+                            mediaItem = track,
+                            onClick = {
+                                activeAlbumDetail = null
+                                onPlayQueue(album.tracks, index, false)
+                                onMediaClick(track)
+                            },
+                        )
+                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
+                    }
+                }
+            }
+        }
+    }
+
+    activeArtistDetail?.let { artist ->
+        LumioBottomSheet(
+            onDismissRequest = { activeArtistDetail = null },
+            maxHeight = 600.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = LumioTheme.spacing.space8),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(LumioTheme.colors.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (artist.coverUri != null) {
+                            AsyncImage(
+                                model = artist.coverUri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space16))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = artist.name,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${artist.tracks.size} tracks",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
+                ) {
+                    Button(
+                        onClick = {
+                            val first = artist.tracks.firstOrNull() ?: return@Button
+                            activeArtistDetail = null
+                            onPlayQueue(artist.tracks, 0, false)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
+                    ) {
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Play All")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val first = artist.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            activeArtistDetail = null
+                            onPlayQueue(artist.tracks, 0, true)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Shuffle")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                ) {
+                    itemsIndexed(artist.tracks, key = { index, track -> "${track.id}_$index" }) { index, track ->
+                        MediaListItem(
+                            mediaItem = track,
+                            onClick = {
+                                activeArtistDetail = null
+                                onPlayQueue(artist.tracks, index, false)
+                                onMediaClick(track)
+                            },
+                        )
+                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
+                    }
+                }
+            }
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -700,8 +950,7 @@ fun MusicScreen(
                                 AlbumCard(
                                     album = album,
                                     onClick = {
-                                        onPlayQueue(album.tracks, 0, false)
-                                        album.tracks.firstOrNull()?.let(onMediaClick)
+                                        activeAlbumDetail = album
                                     },
                                 )
                             }
@@ -723,8 +972,7 @@ fun MusicScreen(
                                 ArtistListItem(
                                     artist = artist,
                                     onClick = {
-                                        onPlayQueue(artist.tracks, 0, false)
-                                        artist.tracks.firstOrNull()?.let(onMediaClick)
+                                        activeArtistDetail = artist
                                     },
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
