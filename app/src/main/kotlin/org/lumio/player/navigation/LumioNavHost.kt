@@ -16,6 +16,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -87,10 +89,12 @@ private fun m3FadeThroughExit(targetRoute: String?): ExitTransition {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LumioApp(
     modifier: Modifier = Modifier,
     initialMediaUri: String? = null,
+    onResetInitialMediaUri: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     viewModel: MainViewModel = hiltViewModel(),
 ) {
@@ -132,6 +136,7 @@ fun LumioApp(
     LaunchedEffect(initialMediaUri) {
         if (!initialMediaUri.isNullOrBlank()) {
             navController.navigate(Route.Player(initialMediaUri))
+            onResetInitialMediaUri()
         }
     }
     // Collect the full backstack so we can walk it to find the nearest tab screen
@@ -198,7 +203,8 @@ fun LumioApp(
                 popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
             ) {
                 HomeRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio, suppressResumePrompt = true)) },
+                    onStartOverClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio, startOver = true)) },
                     onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
                     onVaultClick = { navController.navigate(Route.Vault) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
@@ -342,6 +348,8 @@ fun LumioApp(
                     mediaItemId = route.mediaItemId,
                     initialIsAudio = route.isAudio,
                     isVault = route.isVault,
+                    startOver = route.startOver,
+                    suppressResumePrompt = route.suppressResumePrompt,
                     onBackClick = { navController.popBackStack() },
                     onSearchClick = {
                         val filter = if (route.isAudio == true) "AUDIO" else null
@@ -481,8 +489,21 @@ fun LumioApp(
             }
         }
 
+        val isChildRoute = currentRoute?.let { r ->
+            (r.contains("Route.Folder") && !r.contains("Route.Folders")) ||
+            (r.contains("Route.Playlist") && !r.contains("Route.Playlists")) ||
+            r.contains("Route.Vault") ||
+            r.contains("Route.Diagnostics") ||
+            r.contains("Route.Player") ||
+            r.contains("Route.Onboarding")
+        } ?: false
+
+        val isImeVisible = WindowInsets.isImeVisible
+        val showBottomBar = !isChildRoute && !isImeVisible
+        val showMiniPlayer = !isPlayerScreen && !isOnboardingScreen && !isImeVisible && currentMedia != null && currentMedia?.isAudio == true
+
         AnimatedVisibility(
-            visible = !isPlayerScreen && !isOnboardingScreen,
+            visible = showMiniPlayer || showBottomBar,
             enter = slideInVertically(
                 initialOffsetY = { it },
                 animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -491,45 +512,50 @@ fun LumioApp(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column {
-                LumioMiniPlayer(
-                    mediaItem = currentMedia,
-                    isPlaying = isPlaying,
-                    positionProvider = { viewModel.position.value },
-                    durationProvider = { viewModel.duration.value },
-                    onPlayPauseClick = viewModel::togglePlayPause,
-                    onNextClick = viewModel::playNext,
-                    onDismissClick = viewModel::dismissMedia,
-                    onQueueClick = { showMiniPlayerQueue = true },
-                    onClick = {
-                        currentMedia?.id?.let { id ->
-                            navController.navigate(Route.Player(id, currentMedia?.isAudio))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (showMiniPlayer) {
+                    LumioMiniPlayer(
+                        mediaItem = currentMedia,
+                        isPlaying = isPlaying,
+                        positionProvider = { viewModel.position.value },
+                        durationProvider = { viewModel.duration.value },
+                        onPlayPauseClick = viewModel::togglePlayPause,
+                        onNextClick = viewModel::playNext,
+                        onDismissClick = viewModel::dismissMedia,
+                        onQueueClick = { showMiniPlayerQueue = true },
+                        onSeek = viewModel::seekTo,
+                        onClick = {
+                            currentMedia?.id?.let { id ->
+                                navController.navigate(Route.Player(id, currentMedia?.isAudio))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
-                LumioBottomNavigation(
-                    currentDestination = currentDestination,
-                    onNavigateToDestination = { destination ->
-                        // Always pop everything above Home (without removing Home itself),
-                        // then navigate to the chosen tab root. This guarantees sub-screens
-                        // like Settings/History/Diagnostics are always dismissed on tab tap.
-                        val navOpts = androidx.navigation.navOptions {
-                            popUpTo<Route.Home> { inclusive = false }
-                            launchSingleTop = true
-                        }
-                        when (destination) {
-                            LumioNavDestination.HOME -> navController.navigate(Route.Home, navOpts)
-                            LumioNavDestination.VIDEOS -> navController.navigate(Route.Videos, navOpts)
-                            LumioNavDestination.MUSIC -> navController.navigate(Route.Music, navOpts)
-                            LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders, navOpts)
-                            LumioNavDestination.SEARCH -> navController.navigate(Route.Search(), navOpts)
-                            LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites, navOpts)
-                            LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings, navOpts)
-                            LumioNavDestination.LIBRARY -> navController.navigate(Route.Library(), navOpts)
-                        }
-                    },
-                )
+                if (showBottomBar) {
+                    LumioBottomNavigation(
+                        currentDestination = currentDestination,
+                        onNavigateToDestination = { destination ->
+                            // Always pop everything above Home (without removing Home itself),
+                            // then navigate to the chosen tab root. This guarantees sub-screens
+                            // like Settings/History/Diagnostics are always dismissed on tab tap.
+                            val navOpts = androidx.navigation.navOptions {
+                                popUpTo<Route.Home> { inclusive = false }
+                                launchSingleTop = true
+                            }
+                            when (destination) {
+                                LumioNavDestination.HOME -> navController.navigate(Route.Home, navOpts)
+                                LumioNavDestination.VIDEOS -> navController.navigate(Route.Videos, navOpts)
+                                LumioNavDestination.MUSIC -> navController.navigate(Route.Music, navOpts)
+                                LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders, navOpts)
+                                LumioNavDestination.SEARCH -> navController.navigate(Route.Search(), navOpts)
+                                LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites, navOpts)
+                                LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings, navOpts)
+                                LumioNavDestination.LIBRARY -> navController.navigate(Route.Library(), navOpts)
+                            }
+                        },
+                    )
+                }
             }
         }
 
