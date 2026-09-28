@@ -89,6 +89,8 @@ import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
 import java.io.File
 import javax.inject.Inject
 
@@ -123,7 +125,19 @@ enum class FolderDisplayMode(val label: String) {
 class FoldersViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
+    private val playbackEngine: PlaybackEngine,
 ) : ViewModel() {
+
+    fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (items.isEmpty()) return
+        val listToPlay = if (shuffle) items.shuffled() else items
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
+        }
+    }
 
     private val defaultRootPath = Environment.getExternalStorageDirectory().absolutePath
 
@@ -477,6 +491,7 @@ fun FoldersRoute(
         onDisplayModeChange = viewModel::setDisplayMode,
         onToggleDisplayMode = viewModel::toggleDisplayMode,
         onMediaClick = onMediaClick,
+        onPlayQueue = viewModel::playQueue,
         onSettingsClick = onSettingsClick,
         modifier = modifier,
     )
@@ -495,9 +510,17 @@ fun FoldersScreen(
     onDisplayModeChange: (FolderDisplayMode) -> Unit,
     onToggleDisplayMode: () -> Unit,
     onMediaClick: (MediaItem) -> Unit,
+    onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val handleItemClick: (MediaItem) -> Unit = { clickedItem ->
+        val sameType = if (clickedItem.isAudio) contents.mediaFiles.filter { it.isAudio } else contents.mediaFiles.filter { it.isVideo }
+        val index = sameType.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
+        onPlayQueue(sameType, index, false)
+        onMediaClick(clickedItem)
+    }
+
     var showSortDialog by remember { mutableStateOf(false) }
 
     if (showSortDialog) {
@@ -749,7 +772,7 @@ fun FoldersScreen(
                             items(contents.mediaFiles, key = { "m_${it.path}" }, contentType = { "media_item" }) { item ->
                                 MediaListItem(
                                     mediaItem = item,
-                                    onClick = onMediaClick,
+                                    onClick = handleItemClick,
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -781,7 +804,7 @@ fun FoldersScreen(
                             items(contents.mediaFiles, key = { "m_${it.path}" }, contentType = { "media_detailed_item" }) { item ->
                                 MediaDetailedListItem(
                                     mediaItem = item,
-                                    onClick = onMediaClick,
+                                    onClick = handleItemClick,
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -820,7 +843,7 @@ fun FoldersScreen(
                             items(contents.mediaFiles, key = { "m_${it.path}" }, contentType = { "media_card" }) { item ->
                                 MediaCard(
                                     mediaItem = item,
-                                    onClick = onMediaClick,
+                                    onClick = handleItemClick,
                                     format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
                                 )
                             }
