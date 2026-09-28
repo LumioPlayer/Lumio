@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import org.lumio.core.platform.util.findActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -173,7 +174,7 @@ fun VaultRoute(
     viewModel: VaultViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val fragmentActivity = context as? FragmentActivity
+    val fragmentActivity = context.findActivity() as? FragmentActivity
     var isUnlocked by rememberSaveable { mutableStateOf(false) }
 
     val promptAuth = {
