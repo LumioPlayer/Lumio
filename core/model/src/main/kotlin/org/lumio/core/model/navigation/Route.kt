@@ -26,7 +26,13 @@ sealed interface Route {
     data object Folders : Route
 
     @Serializable
-    data class Player(val mediaItemId: String, val isAudio: Boolean? = null, val isVault: Boolean = false) : Route
+    data class Player(
+        val mediaItemId: String,
+        val isAudio: Boolean? = null,
+        val isVault: Boolean = false,
+        val startOver: Boolean = false,
+        val suppressResumePrompt: Boolean = false,
+    ) : Route
 
     @Serializable
     data object Vault : Route
