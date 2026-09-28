@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.lumio.core.platform.util.findActivity
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -66,6 +67,11 @@ import org.lumio.core.model.storage.StorageAuditResult
 import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
+import org.lumio.core.common.util.FileSizeFormatter
+import org.lumio.feature.settings.dialog.PrivateVaultDialog
+import org.lumio.feature.settings.dialog.SettingsDialog
+import org.lumio.feature.settings.dialog.StorageDetectiveDialog
+import org.lumio.feature.settings.dialog.TrashBinDialog
 import java.util.Locale
 
 @Composable
@@ -82,6 +88,17 @@ fun SettingsRoute(
     val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val deleteConsentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            viewModel.onDuplicateConsentSuccess()
+        } else {
+            viewModel.onDuplicateConsentCancelled()
+        }
+    }
 
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
@@ -128,7 +145,13 @@ fun SettingsRoute(
             onRestoreFromVault = viewModel::restoreFromVault,
             onAuditStorage = viewModel::auditStorage,
             onCleanGhosts = viewModel::cleanGhosts,
-            onDeleteDuplicate = viewModel::deleteDuplicate,
+            onDeleteDuplicate = { item ->
+                viewModel.deleteDuplicate(
+                    context = context,
+                    item = item,
+                    onConsentRequired = { req -> deleteConsentLauncher.launch(req) }
+                )
+            },
             modifier = Modifier.padding(contentPadding),
         )
     }
@@ -170,27 +193,11 @@ fun SettingsScreen(
     onDeleteDuplicate: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Dialog state holders
-    var showThemeDialog by remember { mutableStateOf(false) }
-    var showSpeedDialog by remember { mutableStateOf(false) }
-    var showAspectRatioDialog by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var showDoubleTapDialog by remember { mutableStateOf(false) }
-    var showSubtitleSizeDialog by remember { mutableStateOf(false) }
-    var showSubtitleEncodingDialog by remember { mutableStateOf(false) }
-    var showVolumeBoostDialog by remember { mutableStateOf(false) }
-    var showDecoderPriorityDialog by remember { mutableStateOf(false) }
-    var showViewModeDialog by remember { mutableStateOf(false) }
-    var showClearHistoryConfirm by remember { mutableStateOf(false) }
-    var showTrashDialog by remember { mutableStateOf(false) }
-    var showVaultDialog by remember { mutableStateOf(false) }
-    var showStorageDetectiveDialog by remember { mutableStateOf(false) }
-    var showTelemetryDialog by remember { mutableStateOf(false) }
-    var showLicensesDialog by remember { mutableStateOf(false) }
-    var showAboutDialog by remember { mutableStateOf(false) }
+    // Dialog state holder
+    var activeDialog by remember { mutableStateOf<SettingsDialog?>(null) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    val fragmentActivity = context as? androidx.fragment.app.FragmentActivity
+    val fragmentActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
 
     Column(modifier = modifier.fillMaxSize()) {
         LumioTopBar(title = "Settings")
@@ -213,7 +220,7 @@ fun SettingsScreen(
                         ThemeConfig.LIGHT -> "Light Canvas"
                         ThemeConfig.AMBER -> "Amber Orange (VLC Vibe)"
                     },
-                    onClick = { showThemeDialog = true },
+                    onClick = { activeDialog = SettingsDialog.Theme },
                 )
                 SettingsSwitchItem(
                     title = "Dynamic Wallpaper Color",
@@ -231,17 +238,17 @@ fun SettingsScreen(
                 SettingsClickableItem(
                     title = "Default Playback Speed",
                     subtitle = "${prefs.playback.defaultSpeed}x",
-                    onClick = { showSpeedDialog = true },
+                    onClick = { activeDialog = SettingsDialog.Speed },
                 )
                 SettingsClickableItem(
                     title = "Default Aspect Ratio",
                     subtitle = prefs.video.defaultAspectRatio,
-                    onClick = { showAspectRatioDialog = true },
+                    onClick = { activeDialog = SettingsDialog.AspectRatio },
                 )
                 SettingsClickableItem(
                     title = "Default Sleep Timer",
                     subtitle = "${prefs.playback.defaultSleepTimerMinutes} minutes",
-                    onClick = { showSleepTimerDialog = true },
+                    onClick = { activeDialog = SettingsDialog.SleepTimer },
                 )
             }
 
@@ -253,7 +260,7 @@ fun SettingsScreen(
                 SettingsClickableItem(
                     title = "Double-tap to Seek Duration",
                     subtitle = "${prefs.gestures.doubleTapSeekSeconds} seconds",
-                    onClick = { showDoubleTapDialog = true },
+                    onClick = { activeDialog = SettingsDialog.DoubleTap },
                 )
                 SettingsSwitchItem(
                     title = "Volume Edge Gesture",
@@ -283,7 +290,7 @@ fun SettingsScreen(
                 SettingsClickableItem(
                     title = "Volume Boost Limit",
                     subtitle = "${prefs.audio.volumeBoostLimit}%",
-                    onClick = { showVolumeBoostDialog = true },
+                    onClick = { activeDialog = SettingsDialog.VolumeBoost },
                 )
                 SettingsSwitchItem(
                     title = "Audio Normalization",
@@ -294,12 +301,12 @@ fun SettingsScreen(
                 SettingsClickableItem(
                     title = "Subtitle Font Size",
                     subtitle = "${prefs.subtitles.fontSizeSp}sp (${when (prefs.subtitles.fontSizeSp) { 14 -> "Small"; 18 -> "Normal"; 22 -> "Large"; else -> "Extra Large" }})",
-                    onClick = { showSubtitleSizeDialog = true },
+                    onClick = { activeDialog = SettingsDialog.SubtitleSize },
                 )
                 SettingsClickableItem(
                     title = "Subtitle Character Encoding",
                     subtitle = prefs.subtitles.defaultEncoding,
-                    onClick = { showSubtitleEncodingDialog = true },
+                    onClick = { activeDialog = SettingsDialog.SubtitleEncoding },
                 )
             }
 
@@ -335,7 +342,7 @@ fun SettingsScreen(
                         storageAudit != null -> {
                             val dupeSets = storageAudit.duplicateGroups.size
                             val ghosts = storageAudit.ghostItems.size
-                            val space = formatBytes(storageAudit.reclaimableBytes)
+                            val space = FileSizeFormatter.formatBytes(storageAudit.reclaimableBytes)
                             if (dupeSets == 0 && ghosts == 0) "Storage healthy • 0 issues found"
                             else "$dupeSets duplicate sets, $ghosts ghost files ($space reclaimable)"
                         }
@@ -354,14 +361,14 @@ fun SettingsScreen(
                         if (storageAudit == null && !isAuditing) {
                             onAuditStorage()
                         }
-                        showStorageDetectiveDialog = true
+                        activeDialog = SettingsDialog.StorageDetective
                     },
                 )
                 SettingsClickableItem(
                     title = "Trash Bin (7-Day Safety Net)",
                     subtitle = if (trashItems.isEmpty()) "Empty • Deleted items stay safe for 7 days"
                     else "${trashItems.size} item(s) pending auto-purge",
-                    onClick = { showTrashDialog = true },
+                    onClick = { activeDialog = SettingsDialog.Trash },
                 )
                 SettingsClickableItem(
                     title = "Private Vault",
@@ -382,12 +389,12 @@ fun SettingsScreen(
                         "COMPACT" -> "Compact List View (High Density)"
                         else -> "Grid View (Visual Posters)"
                     },
-                    onClick = { showViewModeDialog = true },
+                    onClick = { activeDialog = SettingsDialog.ViewMode },
                 )
                 SettingsClickableItem(
                     title = "Clear Watch History",
                     subtitle = "Erase all saved positions and timeline history",
-                    onClick = { showClearHistoryConfirm = true },
+                    onClick = { activeDialog = SettingsDialog.ClearHistoryConfirm },
                 )
             }
 
@@ -403,7 +410,7 @@ fun SettingsScreen(
                         DecoderPriority.FORCE_HARDWARE -> "Force Hardware Only"
                         DecoderPriority.FORCE_SOFTWARE -> "Force Software Decoders"
                     },
-                    onClick = { showDecoderPriorityDialog = true },
+                    onClick = { activeDialog = SettingsDialog.DecoderPriority },
                 )
                 SettingsSwitchItem(
                     title = "Technical Debug Overlay",
@@ -421,17 +428,17 @@ fun SettingsScreen(
                 SettingsClickableItem(
                     title = "Zero Telemetry Policy",
                     subtitle = "100% offline player. No tracking, analytics, or profiling.",
-                    onClick = { showTelemetryDialog = true },
+                    onClick = { activeDialog = SettingsDialog.Telemetry },
                 )
                 SettingsClickableItem(
                     title = "Open Source Licenses",
                     subtitle = "Media3, Compose, Coil, Room, Kotlin Coroutines",
-                    onClick = { showLicensesDialog = true },
+                    onClick = { activeDialog = SettingsDialog.Licenses },
                 )
                 SettingsClickableItem(
                     title = "About Lumio",
                     subtitle = "Version 1.0.0 (Production Build)",
-                    onClick = { showAboutDialog = true },
+                    onClick = { activeDialog = SettingsDialog.About },
                 )
                 Spacer(modifier = Modifier.height(168.dp))
             }
@@ -439,316 +446,303 @@ fun SettingsScreen(
     }
 
     // Modal Dialogs
-    if (showThemeDialog) {
-        OptionPickerDialog(
-            title = "Choose Theme",
-            options = listOf(
-                ThemeConfig.SYSTEM to "System Default",
-                ThemeConfig.DARK to "Cinematic Dark",
-                ThemeConfig.BLACK to "OLED True Black",
-                ThemeConfig.AMBER to "Amber Orange (VLC Vibe)",
-                ThemeConfig.LIGHT to "Light Canvas",
-            ),
-            selectedOption = prefs.appearance.theme,
-            onOptionSelected = {
-                onThemeChange(it)
-                showThemeDialog = false
-            },
-            onDismiss = { showThemeDialog = false },
-        )
-    }
-
-    if (showSpeedDialog) {
-        OptionPickerDialog(
-            title = "Default Playback Speed",
-            options = listOf(
-                0.5f to "0.5x (Half speed)",
-                0.75f to "0.75x",
-                1.0f to "1.0x (Normal speed)",
-                1.25f to "1.25x",
-                1.5f to "1.5x",
-                1.75f to "1.75x",
-                2.0f to "2.0x (Double speed)",
-            ),
-            selectedOption = prefs.playback.defaultSpeed,
-            onOptionSelected = {
-                onPlaybackSpeedChange(it)
-                showSpeedDialog = false
-            },
-            onDismiss = { showSpeedDialog = false },
-        )
-    }
-
-    if (showAspectRatioDialog) {
-        OptionPickerDialog(
-            title = "Default Aspect Ratio",
-            options = listOf(
-                "Fit" to "Fit (Letterbox)",
-                "Fill" to "Fill (Stretch to screen)",
-                "Crop" to "Crop (Zoom to fill)",
-                "16:9" to "16:9 Widescreen",
-                "4:3" to "4:3 Classic",
-                "Original" to "Original Source Ratio",
-            ),
-            selectedOption = prefs.video.defaultAspectRatio,
-            onOptionSelected = {
-                onAspectRatioChange(it)
-                showAspectRatioDialog = false
-            },
-            onDismiss = { showAspectRatioDialog = false },
-        )
-    }
-
-    if (showSleepTimerDialog) {
-        OptionPickerDialog(
-            title = "Default Sleep Timer Duration",
-            options = listOf(
-                15 to "15 minutes",
-                30 to "30 minutes",
-                45 to "45 minutes",
-                60 to "60 minutes",
-            ),
-            selectedOption = prefs.playback.defaultSleepTimerMinutes,
-            onOptionSelected = {
-                onSleepTimerMinutesChange(it)
-                showSleepTimerDialog = false
-            },
-            onDismiss = { showSleepTimerDialog = false },
-        )
-    }
-
-    if (showDoubleTapDialog) {
-        OptionPickerDialog(
-            title = "Double-tap Seek Duration",
-            options = listOf(
-                5 to "5 seconds",
-                10 to "10 seconds",
-                15 to "15 seconds",
-                30 to "30 seconds",
-            ),
-            selectedOption = prefs.gestures.doubleTapSeekSeconds,
-            onOptionSelected = {
-                onDoubleTapSecondsChange(it)
-                showDoubleTapDialog = false
-            },
-            onDismiss = { showDoubleTapDialog = false },
-        )
-    }
-
-    if (showSubtitleSizeDialog) {
-        OptionPickerDialog(
-            title = "Subtitle Font Size",
-            options = listOf(
-                14 to "14sp (Small)",
-                18 to "18sp (Normal)",
-                22 to "22sp (Large)",
-                26 to "26sp (Extra Large)",
-            ),
-            selectedOption = prefs.subtitles.fontSizeSp,
-            onOptionSelected = {
-                onSubtitleFontSizeChange(it)
-                showSubtitleSizeDialog = false
-            },
-            onDismiss = { showSubtitleSizeDialog = false },
-        )
-    }
-
-    if (showSubtitleEncodingDialog) {
-        OptionPickerDialog(
-            title = "Subtitle Character Encoding",
-            options = listOf(
-                "UTF-8" to "UTF-8 (Universal)",
-                "ISO-8859-1" to "ISO-8859-1 (Latin 1)",
-                "Windows-1252" to "Windows-1252 (Western European)",
-                "UTF-16" to "UTF-16",
-            ),
-            selectedOption = prefs.subtitles.defaultEncoding,
-            onOptionSelected = {
-                onSubtitleEncodingChange(it)
-                showSubtitleEncodingDialog = false
-            },
-            onDismiss = { showSubtitleEncodingDialog = false },
-        )
-    }
-
-    if (showVolumeBoostDialog) {
-        OptionPickerDialog(
-            title = "Volume Boost Limit",
-            options = listOf(
-                100 to "100% (Standard max volume)",
-                125 to "125% (+25% software boost)",
-                150 to "150% (+50% software boost)",
-                200 to "200% (2x maximum boost)",
-            ),
-            selectedOption = prefs.audio.volumeBoostLimit,
-            onOptionSelected = {
-                onVolumeBoostLimitChange(it)
-                showVolumeBoostDialog = false
-            },
-            onDismiss = { showVolumeBoostDialog = false },
-        )
-    }
-
-    if (showDecoderPriorityDialog) {
-        OptionPickerDialog(
-            title = "Decoder Priority",
-            options = listOf(
-                DecoderPriority.AUTO to "Auto (Hardware with software fallback)",
-                DecoderPriority.FORCE_HARDWARE to "Force Hardware Only",
-                DecoderPriority.FORCE_SOFTWARE to "Force Software Decoders",
-            ),
-            selectedOption = prefs.advanced.decoderPriority,
-            onOptionSelected = {
-                onDecoderPriorityChange(it)
-                showDecoderPriorityDialog = false
-            },
-            onDismiss = { showDecoderPriorityDialog = false },
-        )
-    }
-
-    if (showViewModeDialog) {
-        OptionPickerDialog(
-            title = "Choose Library View Mode",
-            options = listOf(
-                "GRID" to "Grid View (Visual Posters)",
-                "LIST" to "Detailed List View (Media Info)",
-                "COMPACT" to "Compact List View (High Density)",
-            ),
-            selectedOption = prefs.library.viewMode,
-            onOptionSelected = {
-                onViewModeChange(it)
-                showViewModeDialog = false
-            },
-            onDismiss = { showViewModeDialog = false },
-        )
-    }
-
-    if (showClearHistoryConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryConfirm = false },
-            title = { Text("Clear Watch History?") },
-            text = { Text("This will permanently remove all saved playback positions and media watch records from your local database.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onClearWatchHistory()
-                        showClearHistoryConfirm = false
-                    },
-                ) {
-                    Text("Clear", color = LumioTheme.colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) {
-                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
-    }
-
-    if (showTrashDialog) {
-        TrashBinDialog(
-            items = trashItems,
-            onRestore = onRestoreFromTrash,
-            onEmptyTrash = onEmptyTrash,
-            onDismiss = { showTrashDialog = false },
-        )
-    }
-
-    if (showVaultDialog) {
-        PrivateVaultDialog(
-            items = vaultItems,
-            onRestore = onRestoreFromVault,
-            onDismiss = { showVaultDialog = false },
-        )
-    }
-
-    if (showStorageDetectiveDialog) {
-        StorageDetectiveDialog(
-            audit = storageAudit,
-            isAuditing = isAuditing,
-            onAudit = onAuditStorage,
-            onCleanGhosts = onCleanGhosts,
-            onDeleteDuplicate = onDeleteDuplicate,
-            onDismiss = { showStorageDetectiveDialog = false },
-        )
-    }
-
-    if (showTelemetryDialog) {
-        AlertDialog(
-            onDismissRequest = { showTelemetryDialog = false },
-            title = { Text("Zero Telemetry Guarantee") },
-            text = {
-                Text(
-                    "Lumio is built with privacy as a foundational principle:\n\n" +
-                    "• No Telemetry: We do not include Firebase, Google Analytics, Facebook SDK, or any tracking libraries.\n" +
-                    "• 100% Local: All your play counts, playback positions, and media indices remain strictly on your device in local Room storage.\n" +
-                    "• Zero Network Leaks: Media file paths, URIs, and titles are never transmitted over the internet.\n" +
-                    "• Diagnostics: Diagnostic exports are SHA-256 redacted and only generated when you explicitly export them.",
-                    style = LumioTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showTelemetryDialog = false }) {
-                    Text("Got It", color = LumioTheme.colors.primary)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
-    }
-
-    if (showLicensesDialog) {
-        AlertDialog(
-            onDismissRequest = { showLicensesDialog = false },
-            title = { Text("Open Source Licenses") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LicenseItem("AndroidX Media3 (ExoPlayer)", "Apache License 2.0")
-                    LicenseItem("Jetpack Compose & Material 3", "Apache License 2.0")
-                    LicenseItem("Coil Image Loader", "Apache License 2.0")
-                    LicenseItem("AndroidX Room Database", "Apache License 2.0")
-                    LicenseItem("KotlinX Coroutines & Serialization", "Apache License 2.0")
-                    LicenseItem("Google Dagger / Hilt", "Apache License 2.0")
-                    LicenseItem("AndroidX DataStore", "Apache License 2.0")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLicensesDialog = false }) {
-                    Text("Close", color = LumioTheme.colors.primary)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
-    }
-
-    if (showAboutDialog) {
-        AlertDialog(
-            onDismissRequest = { showAboutDialog = false },
-            icon = {
-                LumioLogo(size = 56.dp)
-            },
-            title = { Text("About Lumio") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Lumio Media Player", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text("Version 1.0.0 (Production Build)", style = LumioTheme.typography.bodyMedium, color = LumioTheme.colors.primary)
-                    Text("Architecture: Multi-Module Clean Architecture + UDF", style = LumioTheme.typography.bodySmall)
-                    Text("Engine: AndroidX Media3 1.4.1 (ExoPlayer)", style = LumioTheme.typography.bodySmall)
-                    Text("UI: 100% Jetpack Compose + Material 3", style = LumioTheme.typography.bodySmall)
-                    Text("Engineered for privacy, battery efficiency, and cinematic playback.", style = LumioTheme.typography.bodySmall, color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) {
-                    Text("Close", color = LumioTheme.colors.primary)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
+    when (activeDialog) {
+        SettingsDialog.Theme -> {
+            OptionPickerDialog(
+                title = "Choose Theme",
+                options = listOf(
+                    ThemeConfig.SYSTEM to "System Default",
+                    ThemeConfig.DARK to "Cinematic Dark",
+                    ThemeConfig.BLACK to "OLED True Black",
+                    ThemeConfig.AMBER to "Amber Orange (VLC Vibe)",
+                    ThemeConfig.LIGHT to "Light Canvas",
+                ),
+                selectedOption = prefs.appearance.theme,
+                onOptionSelected = {
+                    onThemeChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.Speed -> {
+            OptionPickerDialog(
+                title = "Default Playback Speed",
+                options = listOf(
+                    0.5f to "0.5x (Half speed)",
+                    0.75f to "0.75x",
+                    1.0f to "1.0x (Normal speed)",
+                    1.25f to "1.25x",
+                    1.5f to "1.5x",
+                    1.75f to "1.75x",
+                    2.0f to "2.0x (Double speed)",
+                ),
+                selectedOption = prefs.playback.defaultSpeed,
+                onOptionSelected = {
+                    onPlaybackSpeedChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.AspectRatio -> {
+            OptionPickerDialog(
+                title = "Default Aspect Ratio",
+                options = listOf(
+                    "Fit" to "Fit (Letterbox)",
+                    "Fill" to "Fill (Stretch to screen)",
+                    "Crop" to "Crop (Zoom to fill)",
+                    "16:9" to "16:9 Widescreen",
+                    "4:3" to "4:3 Classic",
+                    "Original" to "Original Source Ratio",
+                ),
+                selectedOption = prefs.video.defaultAspectRatio,
+                onOptionSelected = {
+                    onAspectRatioChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.SleepTimer -> {
+            OptionPickerDialog(
+                title = "Default Sleep Timer Duration",
+                options = listOf(
+                    15 to "15 minutes",
+                    30 to "30 minutes",
+                    45 to "45 minutes",
+                    60 to "60 minutes",
+                ),
+                selectedOption = prefs.playback.defaultSleepTimerMinutes,
+                onOptionSelected = {
+                    onSleepTimerMinutesChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.DoubleTap -> {
+            OptionPickerDialog(
+                title = "Double-tap Seek Duration",
+                options = listOf(
+                    5 to "5 seconds",
+                    10 to "10 seconds",
+                    15 to "15 seconds",
+                    30 to "30 seconds",
+                ),
+                selectedOption = prefs.gestures.doubleTapSeekSeconds,
+                onOptionSelected = {
+                    onDoubleTapSecondsChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.SubtitleSize -> {
+            OptionPickerDialog(
+                title = "Subtitle Font Size",
+                options = listOf(
+                    14 to "14sp (Small)",
+                    18 to "18sp (Normal)",
+                    22 to "22sp (Large)",
+                    26 to "26sp (Extra Large)",
+                ),
+                selectedOption = prefs.subtitles.fontSizeSp,
+                onOptionSelected = {
+                    onSubtitleFontSizeChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.SubtitleEncoding -> {
+            OptionPickerDialog(
+                title = "Subtitle Character Encoding",
+                options = listOf(
+                    "UTF-8" to "UTF-8 (Universal)",
+                    "ISO-8859-1" to "ISO-8859-1 (Latin 1)",
+                    "Windows-1252" to "Windows-1252 (Western European)",
+                    "UTF-16" to "UTF-16",
+                ),
+                selectedOption = prefs.subtitles.defaultEncoding,
+                onOptionSelected = {
+                    onSubtitleEncodingChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.VolumeBoost -> {
+            OptionPickerDialog(
+                title = "Volume Boost Limit",
+                options = listOf(
+                    100 to "100% (Standard max volume)",
+                    125 to "125% (+25% software boost)",
+                    150 to "150% (+50% software boost)",
+                    200 to "200% (2x maximum boost)",
+                ),
+                selectedOption = prefs.audio.volumeBoostLimit,
+                onOptionSelected = {
+                    onVolumeBoostLimitChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.DecoderPriority -> {
+            OptionPickerDialog(
+                title = "Decoder Priority",
+                options = listOf(
+                    DecoderPriority.AUTO to "Auto (Hardware with software fallback)",
+                    DecoderPriority.FORCE_HARDWARE to "Force Hardware Only",
+                    DecoderPriority.FORCE_SOFTWARE to "Force Software Decoders",
+                ),
+                selectedOption = prefs.advanced.decoderPriority,
+                onOptionSelected = {
+                    onDecoderPriorityChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.ViewMode -> {
+            OptionPickerDialog(
+                title = "Choose Library View Mode",
+                options = listOf(
+                    "GRID" to "Grid View (Visual Posters)",
+                    "LIST" to "Detailed List View (Media Info)",
+                    "COMPACT" to "Compact List View (High Density)",
+                ),
+                selectedOption = prefs.library.viewMode,
+                onOptionSelected = {
+                    onViewModeChange(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.ClearHistoryConfirm -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                title = { Text("Clear Watch History?") },
+                text = { Text("This will permanently remove all saved playback positions and media watch records from your local database.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onClearWatchHistory()
+                            activeDialog = null
+                        },
+                    ) {
+                        Text("Clear", color = LumioTheme.colors.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = null }) {
+                        Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                    }
+                },
+                containerColor = LumioTheme.colors.surfaceContainer,
+            )
+        }
+        SettingsDialog.Trash -> {
+            TrashBinDialog(
+                items = trashItems,
+                onRestore = onRestoreFromTrash,
+                onEmptyTrash = onEmptyTrash,
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.Vault -> {
+            PrivateVaultDialog(
+                items = vaultItems,
+                onRestore = onRestoreFromVault,
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.StorageDetective -> {
+            StorageDetectiveDialog(
+                audit = storageAudit,
+                isAuditing = isAuditing,
+                onAudit = onAuditStorage,
+                onCleanGhosts = onCleanGhosts,
+                onDeleteDuplicate = onDeleteDuplicate,
+                onDismiss = { activeDialog = null },
+            )
+        }
+        SettingsDialog.Telemetry -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                title = { Text("Zero Telemetry Guarantee") },
+                text = {
+                    Text(
+                        "Lumio is built with privacy as a foundational principle:\n\n" +
+                        "• No Telemetry: We do not include Firebase, Google Analytics, Facebook SDK, or any tracking libraries.\n" +
+                        "• 100% Local: All your play counts, playback positions, and media indices remain strictly on your device in local Room storage.\n" +
+                        "• Zero Network Leaks: Media file paths, URIs, and titles are never transmitted over the internet.\n" +
+                        "• Diagnostics: Diagnostic exports are SHA-256 redacted and only generated when you explicitly export them.",
+                        style = LumioTheme.typography.bodyMedium,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { activeDialog = null }) {
+                        Text("Got It", color = LumioTheme.colors.primary)
+                    }
+                },
+                containerColor = LumioTheme.colors.surfaceContainer,
+            )
+        }
+        SettingsDialog.Licenses -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                title = { Text("Open Source Licenses") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LicenseItem("AndroidX Media3 (ExoPlayer)", "Apache License 2.0")
+                        LicenseItem("Jetpack Compose & Material 3", "Apache License 2.0")
+                        LicenseItem("Coil Image Loader", "Apache License 2.0")
+                        LicenseItem("AndroidX Room Database", "Apache License 2.0")
+                        LicenseItem("KotlinX Coroutines & Serialization", "Apache License 2.0")
+                        LicenseItem("Google Dagger / Hilt", "Apache License 2.0")
+                        LicenseItem("AndroidX DataStore", "Apache License 2.0")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { activeDialog = null }) {
+                        Text("Close", color = LumioTheme.colors.primary)
+                    }
+                },
+                containerColor = LumioTheme.colors.surfaceContainer,
+            )
+        }
+        SettingsDialog.About -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                icon = {
+                    LumioLogo(size = 56.dp)
+                },
+                title = { Text("About Lumio") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Lumio Media Player", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text("Version 1.0.0 (Production Build)", style = LumioTheme.typography.bodyMedium, color = LumioTheme.colors.primary)
+                        Text("Architecture: Multi-Module Clean Architecture + UDF", style = LumioTheme.typography.bodySmall)
+                        Text("Engine: AndroidX Media3 1.4.1 (ExoPlayer)", style = LumioTheme.typography.bodySmall)
+                        Text("UI: 100% Jetpack Compose + Material 3", style = LumioTheme.typography.bodySmall)
+                        Text("Engineered for privacy, battery efficiency, and cinematic playback.", style = LumioTheme.typography.bodySmall, color = LumioTheme.colors.onSurfaceVariant)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { activeDialog = null }) {
+                        Text("Close", color = LumioTheme.colors.primary)
+                    }
+                },
+                containerColor = LumioTheme.colors.surfaceContainer,
+            )
+        }
+        null -> {}
     }
 }
 
@@ -890,516 +884,5 @@ private fun SettingsSwitchItem(
                 uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest,
             ),
         )
-    }
-}
-
-@Composable
-private fun TrashBinDialog(
-    items: List<MediaItem>,
-    onRestore: (MediaItem) -> Unit,
-    onEmptyTrash: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var showConfirmEmpty by remember { mutableStateOf(false) }
-
-    if (showConfirmEmpty) {
-        AlertDialog(
-            onDismissRequest = { showConfirmEmpty = false },
-            title = { Text("Empty Trash Permanently?") },
-            text = { Text("This will permanently delete all ${items.size} item(s) from your device storage. This action cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onEmptyTrash()
-                        showConfirmEmpty = false
-                    },
-                ) {
-                    Text("Empty Trash", color = LumioTheme.colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmEmpty = false }) {
-                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Trash Bin", style = LumioTheme.typography.titleLarge)
-                if (items.isNotEmpty()) {
-                    TextButton(onClick = { showConfirmEmpty = true }) {
-                        Text("Empty Trash", color = LumioTheme.colors.error, style = LumioTheme.typography.labelMedium)
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp),
-            ) {
-                Text(
-                    text = "Items in trash are automatically purged after 7 days. You can restore them to your library at any time.",
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-                if (items.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.outline,
-                                modifier = Modifier.size(40.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Trash is empty",
-                                style = LumioTheme.typography.bodyMedium,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(items, key = { it.id }) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = LumioTheme.colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val meta = buildString {
-                                        if (item.sizeBytes > 0) append(formatBytes(item.sizeBytes))
-                                        if (item.isVideo) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Video")
-                                        } else if (item.isAudio) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Audio")
-                                        }
-                                    }
-                                    if (meta.isNotBlank()) {
-                                        Text(
-                                            text = meta,
-                                            style = LumioTheme.typography.labelSmall,
-                                            color = LumioTheme.colors.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                TextButton(onClick = { onRestore(item) }) {
-                                    Text("Restore", color = LumioTheme.colors.primary, style = LumioTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = LumioTheme.colors.primary)
-            }
-        },
-        containerColor = LumioTheme.colors.surfaceContainer,
-    )
-}
-
-@Composable
-private fun PrivateVaultDialog(
-    items: List<MediaItem>,
-    onRestore: (MediaItem) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-                Text("Private Vault", style = LumioTheme.typography.titleLarge)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp),
-            ) {
-                Text(
-                    text = "Vaulted media is hidden from public library and search. You can unhide and restore media anytime.",
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-                if (items.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.outline,
-                                modifier = Modifier.size(40.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Vault is empty",
-                                style = LumioTheme.typography.bodyMedium,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(items, key = { it.id }) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = LumioTheme.colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val meta = buildString {
-                                        if (item.sizeBytes > 0) append(formatBytes(item.sizeBytes))
-                                        if (item.isVideo) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Video")
-                                        } else if (item.isAudio) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("Audio")
-                                        }
-                                    }
-                                    if (meta.isNotBlank()) {
-                                        Text(
-                                            text = meta,
-                                            style = LumioTheme.typography.labelSmall,
-                                            color = LumioTheme.colors.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                TextButton(onClick = { onRestore(item) }) {
-                                    Text("Restore", color = LumioTheme.colors.primary, style = LumioTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = LumioTheme.colors.primary)
-            }
-        },
-        containerColor = LumioTheme.colors.surfaceContainer,
-    )
-}
-
-@Composable
-private fun StorageDetectiveDialog(
-    audit: StorageAuditResult?,
-    isAuditing: Boolean,
-    onAudit: () -> Unit,
-    onCleanGhosts: () -> Unit,
-    onDeleteDuplicate: (MediaItem) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Storage Detective", style = LumioTheme.typography.titleLarge)
-                if (!isAuditing) {
-                    IconButton(onClick = onAudit, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Re-scan",
-                            tint = LumioTheme.colors.primary,
-                        )
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp),
-            ) {
-                if (isAuditing) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                color = LumioTheme.colors.primary,
-                                modifier = Modifier.size(36.dp),
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "Scanning storage for duplicates & ghost files...",
-                                style = LumioTheme.typography.bodyMedium,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else if (audit != null) {
-                    // Summary Card
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Reclaimable Storage: ${formatBytes(audit.reclaimableBytes)}",
-                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = LumioTheme.colors.primary,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${audit.ghostItems.size} zero-byte/missing ghost entries • ${audit.duplicateGroups.size} duplicate sets",
-                                style = LumioTheme.typography.bodySmall,
-                                color = LumioTheme.colors.onSurface,
-                            )
-                        }
-                    }
-
-                    if (audit.ghostItems.isEmpty() && audit.duplicateGroups.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Storage is healthy!\nNo duplicates or ghost entries detected.",
-                                style = LumioTheme.typography.bodyMedium,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            // Ghost items section
-                            if (audit.ghostItems.isNotEmpty()) {
-                                item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = "Ghost Files (${audit.ghostItems.size})",
-                                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LumioTheme.colors.onSurface,
-                                        )
-                                        TextButton(onClick = onCleanGhosts) {
-                                            Text("Clean All", color = LumioTheme.colors.error, style = LumioTheme.typography.labelSmall)
-                                        }
-                                    }
-                                }
-                                items(audit.ghostItems.take(5), key = { "ghost_${it.id}" }) { ghost ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.4f))
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = ghost.title,
-                                                style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                                color = LumioTheme.colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = if (ghost.sizeBytes <= 0) "0-byte file" else "File missing on disk",
-                                                style = LumioTheme.typography.labelSmall,
-                                                color = LumioTheme.colors.outline,
-                                            )
-                                        }
-                                    }
-                                }
-                                if (audit.ghostItems.size > 5) {
-                                    item {
-                                        Text(
-                                            text = "+${audit.ghostItems.size - 5} more ghost files",
-                                            style = LumioTheme.typography.labelSmall,
-                                            color = LumioTheme.colors.outline,
-                                            modifier = Modifier.padding(start = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Duplicate groups section
-                            if (audit.duplicateGroups.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = "Duplicate Sets (${audit.duplicateGroups.size})",
-                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = LumioTheme.colors.onSurface,
-                                        modifier = Modifier.padding(top = 8.dp),
-                                    )
-                                }
-                                items(audit.duplicateGroups) { group ->
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f))
-                                            .padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = "Set of ${group.size} copies (${formatBytes(group.firstOrNull()?.sizeBytes ?: 0L)} each)",
-                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LumioTheme.colors.primary,
-                                        )
-                                        group.forEachIndexed { index, copyItem ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = copyItem.title,
-                                                        style = LumioTheme.typography.bodySmall,
-                                                        color = LumioTheme.colors.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
-                                                        text = copyItem.path,
-                                                        style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                        color = LumioTheme.colors.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                                if (index > 0) {
-                                                    IconButton(
-                                                        onClick = { onDeleteDuplicate(copyItem) },
-                                                        modifier = Modifier.size(28.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Delete,
-                                                            contentDescription = "Delete copy",
-                                                            tint = LumioTheme.colors.error,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TextButton(onClick = onAudit) {
-                            Text("Start Storage Audit", color = LumioTheme.colors.primary)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = LumioTheme.colors.primary)
-            }
-        },
-        containerColor = LumioTheme.colors.surfaceContainer,
-    )
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    val gb = mb / 1024.0
-    return when {
-        gb >= 1.0 -> String.format(Locale.US, "%.1f GB", gb)
-        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
-        kb >= 1.0 -> String.format(Locale.US, "%.1f KB", kb)
-        else -> "$bytes B"
     }
 }
