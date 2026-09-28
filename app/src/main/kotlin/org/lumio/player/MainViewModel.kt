@@ -55,6 +55,10 @@ class MainViewModel @Inject constructor(
         playbackEngine.stop()
     }
 
+    fun seekTo(position: Duration) {
+        playbackEngine.seekTo(position)
+    }
+
     fun completeOnboarding() {
         viewModelScope.launch {
             userDataRepository.setOnboardingCompleted(true)
