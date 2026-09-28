@@ -179,7 +179,10 @@ class DefaultMediaRepository @Inject constructor(
             try {
                 val entity = mediaDao.getMediaItem(id).first()
                 if (entity != null) {
-                    FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
+                    val result = FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
+                    if (result is org.lumio.core.platform.storage.DeletionResult.RequiresConsent) {
+                        return@withContext
+                    }
                 }
             } catch (_: Exception) {}
         }
@@ -252,6 +255,11 @@ class DefaultMediaRepository @Inject constructor(
     override suspend fun clearWatchHistory() = withContext(ioDispatcher) {
         historyDao.clearHistory()
         playbackPositionDao.clearAllPositions()
+    }
+
+    override suspend fun removeWatchHistoryItem(mediaItemId: String) = withContext(ioDispatcher) {
+        historyDao.deleteHistoryForMedia(mediaItemId)
+        playbackPositionDao.deletePosition(mediaItemId)
     }
 
     override fun getPlaylists(): Flow<List<Playlist>> =
