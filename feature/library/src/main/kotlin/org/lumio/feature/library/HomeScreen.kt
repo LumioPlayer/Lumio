@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import org.lumio.core.platform.util.findActivity
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
@@ -101,6 +102,7 @@ import org.lumio.core.platform.permission.PermissionUtils
 @Composable
 fun HomeRoute(
     onMediaClick: (MediaItem) -> Unit,
+    onStartOverClick: (MediaItem) -> Unit = {},
     onFolderClick: (Folder) -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSearchClick: () -> Unit = {},
@@ -200,6 +202,7 @@ fun HomeRoute(
         hasPermission = hasPermission,
         playlists = playlists,
         onMediaClick = onMediaClick,
+        onStartOverClick = onStartOverClick,
         onFolderClick = onFolderClick,
         onMediaDetailsClick = onMediaDetailsClick,
         onSearchClick = onSearchClick,
@@ -237,6 +240,7 @@ fun HomeScreen(
     hasPermission: Boolean,
     playlists: List<org.lumio.core.model.playlist.Playlist> = emptyList(),
     onMediaClick: (MediaItem) -> Unit,
+    onStartOverClick: (MediaItem) -> Unit = {},
     onFolderClick: (Folder) -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSearchClick: () -> Unit = {},
@@ -259,7 +263,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val fragmentActivity = context as? androidx.fragment.app.FragmentActivity
+    val fragmentActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var dragOffset by remember { mutableStateOf(0f) }
 
@@ -552,6 +556,7 @@ fun HomeScreen(
                                                     mediaItem = singleItem,
                                                     position = singlePos,
                                                     onResumeClick = onMediaClick,
+                                                    onStartOverClick = onStartOverClick,
                                                     onDetailsClick = onMediaDetailsClick,
                                                 )
                                             }
