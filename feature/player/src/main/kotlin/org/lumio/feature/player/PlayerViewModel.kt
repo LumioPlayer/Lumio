@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -218,6 +220,7 @@ class PlayerViewModel @Inject constructor(
                         currentMediaItem = item
                         _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
                         if (prevItem?.id != item.id) {
+                            _uiState.update { it.copy(abRepeatStart = null, abRepeatEnd = null) }
                             loadLyricsFor(item)
                             if (!item.isAudio) {
                                 autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
@@ -325,7 +328,12 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun loadMedia(mediaItemId: String, isVault: Boolean = false) {
+    fun loadMedia(
+        mediaItemId: String,
+        isVault: Boolean = false,
+        startOver: Boolean = false,
+        suppressResumePrompt: Boolean = false,
+    ) {
         currentTargetMediaId = mediaItemId
         loadMediaJob?.cancel()
         loadMediaJob = viewModelScope.launch {
@@ -334,18 +342,37 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current, isVault = isVault) }
                 loadLyricsFor(current)
+                if (startOver) {
+                    _uiState.update { it.copy(resumePromptPositionMs = null) }
+                    playbackEngine.seekTo(Duration.ZERO)
+                    playbackEngine.play()
+                } else {
+                    if (suppressResumePrompt) {
+                        _uiState.update { it.copy(resumePromptPositionMs = null) }
+                    }
+                    val isPlaying = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true
+                    if (!isPlaying) {
+                        playbackEngine.play()
+                    }
+                }
                 return@launch
             }
 
-            // If mediaItemId already exists within an active contextual queue (e.g. from Playlist, Album, or Multi-select), jump to it directly
+            // If mediaItemId already exists within an active contextual queue (e.g. from Playlist, Album, Favorites, History, Search), jump to it directly
             val activeQueue = playbackEngine.queue.value
             val activeQueueIdx = activeQueue.indexOfFirst { it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId }
-            if (activeQueueIdx >= 0 && activeQueue.size > 1) {
+            if (activeQueueIdx >= 0 && activeQueue.isNotEmpty()) {
                 val targetItem = activeQueue[activeQueueIdx]
                 currentMediaItem = targetItem
                 _uiState.update { it.copy(mediaItem = targetItem, isVault = isVault) }
                 loadLyricsFor(targetItem)
                 playbackEngine.playQueueIndex(activeQueueIdx)
+                if (startOver) {
+                    _uiState.update { it.copy(resumePromptPositionMs = null) }
+                    playbackEngine.seekTo(Duration.ZERO)
+                } else if (suppressResumePrompt) {
+                    _uiState.update { it.copy(resumePromptPositionMs = null) }
+                }
                 playbackEngine.play()
                 return@launch
             }
@@ -415,7 +442,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 val effectiveDur = if (item.durationMs > 0L) item.durationMs else (savedPos?.durationMs ?: 0L)
                 val qualifiesForResume = shouldRememberPosition(item, effectiveDur)
-                val startPos = if (qualifiesForResume) {
+                val startPos = if (startOver) {
+                    Duration.ZERO
+                } else if (qualifiesForResume) {
                     savedPos?.positionMs?.milliseconds ?: Duration.ZERO
                 } else {
                     Duration.ZERO
@@ -424,7 +453,7 @@ class PlayerViewModel @Inject constructor(
                 val maxPercent = prefs.playback.resumeMaxPercent / 100f
                 val minPosMs = ((effectiveDur * minPercent).toLong()).coerceIn(5_000L, 30_000L)
                 val maxPosMs = if (effectiveDur > 0L) (effectiveDur * maxPercent).toLong() else Long.MAX_VALUE
-                val shouldShowResume = qualifiesForResume && savedPos != null &&
+                val shouldShowResume = !startOver && !suppressResumePrompt && qualifiesForResume && savedPos != null &&
                     savedPos.positionMs >= minPosMs &&
                     savedPos.positionMs <= maxPosMs &&
                     (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
@@ -546,7 +575,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 val effectiveDur = if (directItem.durationMs > 0L) directItem.durationMs else (savedPos?.durationMs ?: 0L)
                 val qualifiesForResume = shouldRememberPosition(directItem, effectiveDur)
-                val startPos = if (qualifiesForResume) {
+                val startPos = if (startOver) {
+                    Duration.ZERO
+                } else if (qualifiesForResume) {
                     savedPos?.positionMs?.milliseconds ?: Duration.ZERO
                 } else {
                     Duration.ZERO
@@ -556,7 +587,7 @@ class PlayerViewModel @Inject constructor(
                 val maxPercent = prefs.playback.resumeMaxPercent / 100f
                 val minPosMs = ((effectiveDur * minPercent).toLong()).coerceIn(5_000L, 30_000L)
                 val maxPosMs = if (effectiveDur > 0L) (effectiveDur * maxPercent).toLong() else Long.MAX_VALUE
-                val shouldShowResume = qualifiesForResume && savedPos != null &&
+                val shouldShowResume = !startOver && !suppressResumePrompt && qualifiesForResume && savedPos != null &&
                     savedPos.positionMs >= minPosMs &&
                     savedPos.positionMs <= maxPosMs &&
                     (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
@@ -1043,267 +1074,27 @@ class PlayerViewModel @Inject constructor(
 
     fun captureScreenshot(context: Context) {
         val mediaItem = _uiState.value.mediaItem
-        if (mediaItem == null) {
-            _uiState.update { it.copy(screenshotFeedback = "No active media") }
-            return
-        }
-        if (mediaItem.isAudio) {
-            _uiState.update { it.copy(screenshotFeedback = "Screenshot is only available for video") }
-            viewModelScope.launch {
-                delay(2500L)
-                _uiState.update { it.copy(screenshotFeedback = null) }
-            }
-            return
-        }
-        val appContext = context.applicationContext
-        val currentPosUs = _uiState.value.currentPosition.inWholeMilliseconds * 1000L
-        viewModelScope.launch(Dispatchers.IO) {
-            val retriever = android.media.MediaMetadataRetriever()
-            var pfd: android.os.ParcelFileDescriptor? = null
-            try {
-                val uriString = mediaItem.uri.ifBlank { mediaItem.path }
-                if (uriString.isBlank()) {
-                    _uiState.update { it.copy(screenshotFeedback = "Invalid media path") }
-                    return@launch
-                }
-                if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
-                    retriever.setDataSource(uriString, emptyMap())
-                } else if (uriString.startsWith("content://")) {
-                    try {
-                        retriever.setDataSource(appContext, android.net.Uri.parse(uriString))
-                    } catch (_: Throwable) {
-                        pfd = appContext.contentResolver.openFileDescriptor(android.net.Uri.parse(uriString), "r")
-                        if (pfd != null) {
-                            retriever.setDataSource(pfd.fileDescriptor)
-                        } else {
-                            throw IllegalStateException("Cannot open content URI: $uriString")
-                        }
-                    }
-                } else {
-                    val cleanPath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
-                    retriever.setDataSource(cleanPath)
-                }
-
-                var bitmap: android.graphics.Bitmap? = try {
-                    retriever.getFrameAtTime(currentPosUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
-                } catch (_: Throwable) { null }
-
-                if (bitmap == null) {
-                    bitmap = try {
-                        retriever.getFrameAtTime(currentPosUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    } catch (_: Throwable) { null }
-                }
-
-                if (bitmap == null) {
-                    bitmap = try {
-                        retriever.frameAtTime
-                    } catch (_: Throwable) { null }
-                }
-
-                if (bitmap != null) {
-                    val filename = "Lumio_${System.currentTimeMillis()}.jpg"
-                    var saved = false
-
-                    // Strategy 1: Modern MediaStore
-                    try {
-                        val contentValues = android.content.ContentValues().apply {
-                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Lumio")
-                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                            }
-                        }
-                        val resolver = appContext.contentResolver
-                        val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                        if (imageUri != null) {
-                            resolver.openOutputStream(imageUri)?.use { outStream ->
-                                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, outStream)
-                            }
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                                contentValues.clear()
-                                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                                resolver.update(imageUri, contentValues, null, null)
-                            }
-                            saved = true
-                            _uiState.update { it.copy(screenshotFeedback = "Screenshot saved to Pictures/Lumio") }
-                        }
-                    } catch (secEx: Throwable) {
-                        android.util.Log.w("PlayerViewModel", "MediaStore insert failed: ${secEx.message}")
-                    }
-
-                    // Strategy 2: Fallback to app external files dir
-                    if (!saved) {
-                        try {
-                            val picturesDir = File(appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Lumio").apply {
-                                if (!exists()) mkdirs()
-                            }
-                            val destFile = File(picturesDir, filename)
-                            java.io.FileOutputStream(destFile).use { fos ->
-                                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, fos)
-                            }
-                            saved = true
-                            _uiState.update { it.copy(screenshotFeedback = "Screenshot saved to Pictures/Lumio") }
-                        } catch (ioEx: Throwable) {
-                            android.util.Log.e("PlayerViewModel", "Fallback file save failed", ioEx)
-                        }
-                    }
-
-                    try { bitmap.recycle() } catch (_: Throwable) {}
-
-                    if (!saved) {
-                        _uiState.update { it.copy(screenshotFeedback = "Failed to save screenshot") }
-                    }
-                } else {
-                    _uiState.update { it.copy(screenshotFeedback = "Unable to extract video frame") }
-                }
-            } catch (t: Throwable) {
-                android.util.Log.e("PlayerViewModel", "Error capturing screenshot", t)
-                _uiState.update { it.copy(screenshotFeedback = "Screenshot error: ${t.localizedMessage ?: "extraction failed"}") }
-            } finally {
-                try { pfd?.close() } catch (_: Throwable) {}
-                try { retriever.release() } catch (_: Throwable) {}
-            }
-
-            delay(2500L)
-            _uiState.update { it.copy(screenshotFeedback = null) }
+        val currentPositionMs = _uiState.value.currentPosition.inWholeMilliseconds
+        viewModelScope.launch {
+            org.lumio.feature.player.util.PlayerMediaExporter.captureScreenshot(
+                context = context,
+                mediaItem = mediaItem,
+                currentPositionMs = currentPositionMs,
+                onFeedback = { feedback -> _uiState.update { it.copy(screenshotFeedback = feedback) } },
+            )
         }
     }
 
     fun recordGif(context: Context) {
-        val mediaItem = _uiState.value.mediaItem ?: return
-        if (mediaItem.isAudio) {
-            _uiState.update { it.copy(screenshotFeedback = "GIF recording is only available for video") }
-            viewModelScope.launch {
-                delay(2500L)
-                _uiState.update { it.copy(screenshotFeedback = null) }
-            }
-            return
-        }
-        val appContext = context.applicationContext
-        val startPosUs = _uiState.value.currentPosition.inWholeMilliseconds * 1000L
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(screenshotFeedback = "Recording 5s GIF...") }
-            val retriever = android.media.MediaMetadataRetriever()
-            var pfd: android.os.ParcelFileDescriptor? = null
-            try {
-                val uriString = mediaItem.uri.ifBlank { mediaItem.path }
-                if (uriString.isBlank()) {
-                    _uiState.update { it.copy(screenshotFeedback = "Invalid media path") }
-                    return@launch
-                }
-                if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
-                    retriever.setDataSource(uriString, emptyMap())
-                } else if (uriString.startsWith("content://")) {
-                    try {
-                        retriever.setDataSource(appContext, android.net.Uri.parse(uriString))
-                    } catch (_: Throwable) {
-                        pfd = appContext.contentResolver.openFileDescriptor(android.net.Uri.parse(uriString), "r")
-                        if (pfd != null) {
-                            retriever.setDataSource(pfd.fileDescriptor)
-                        } else {
-                            throw IllegalStateException("Cannot open content URI: $uriString")
-                        }
-                    }
-                } else {
-                    val cleanPath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
-                    retriever.setDataSource(cleanPath)
-                }
-
-                val encoder = org.lumio.feature.player.util.AnimatedGifEncoder()
-                encoder.start()
-                encoder.setDelay(330)
-
-                val totalFrames = 15
-                val stepUs = 333_000L
-                for (i in 0 until totalFrames) {
-                    val frameTimeUs = startPosUs + (i * stepUs)
-                    val frameBitmap = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                        try {
-                            retriever.getScaledFrameAtTime(frameTimeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST, 480, 270)
-                        } catch (_: Throwable) {
-                            retriever.getFrameAtTime(frameTimeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
-                        }
-                    } else {
-                        retriever.getFrameAtTime(frameTimeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
-                    }
-                    if (frameBitmap != null) {
-                        val scaled = if (frameBitmap.width > 480) {
-                            val scale = 480f / frameBitmap.width
-                            val s = android.graphics.Bitmap.createScaledBitmap(frameBitmap, 480, (frameBitmap.height * scale).toInt().coerceAtLeast(1), true)
-                            frameBitmap.recycle()
-                            s
-                        } else {
-                            frameBitmap
-                        }
-                        encoder.addFrame(scaled)
-                        scaled.recycle()
-                        _uiState.update { it.copy(screenshotFeedback = "Creating GIF (${i + 1}/$totalFrames frames)...") }
-                    }
-                }
-
-                val gifBytes = encoder.finish()
-                if (gifBytes.isNotEmpty()) {
-                    val filename = "Lumio_CLIP_${System.currentTimeMillis()}.gif"
-                    var saved = false
-                    try {
-                        val contentValues = android.content.ContentValues().apply {
-                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/gif")
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Lumio")
-                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                            }
-                        }
-
-                        val resolver = appContext.contentResolver
-                        val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                        if (imageUri != null) {
-                            resolver.openOutputStream(imageUri)?.use { outStream ->
-                                outStream.write(gifBytes)
-                            }
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                                contentValues.clear()
-                                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                                resolver.update(imageUri, contentValues, null, null)
-                            }
-                            saved = true
-                            _uiState.update { it.copy(screenshotFeedback = "GIF saved to Pictures/Lumio") }
-                        }
-                    } catch (secEx: Throwable) {
-                        android.util.Log.w("PlayerViewModel", "MediaStore GIF save failed: ${secEx.message}")
-                    }
-
-                    if (!saved) {
-                        try {
-                            val picturesDir = File(appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Lumio").apply {
-                                if (!exists()) mkdirs()
-                            }
-                            val destFile = File(picturesDir, filename)
-                            destFile.writeBytes(gifBytes)
-                            saved = true
-                            _uiState.update { it.copy(screenshotFeedback = "GIF saved to Pictures/Lumio") }
-                        } catch (ioEx: Throwable) {
-                            android.util.Log.e("PlayerViewModel", "Fallback GIF save failed", ioEx)
-                        }
-                    }
-
-                    if (!saved) {
-                        _uiState.update { it.copy(screenshotFeedback = "Failed to save GIF") }
-                    }
-                } else {
-                    _uiState.update { it.copy(screenshotFeedback = "No frames captured for GIF") }
-                }
-            } catch (t: Throwable) {
-                android.util.Log.e("PlayerViewModel", "Error creating GIF", t)
-                _uiState.update { it.copy(screenshotFeedback = "GIF error: ${t.localizedMessage ?: "extraction failed"}") }
-            } finally {
-                try { pfd?.close() } catch (_: Throwable) {}
-                try { retriever.release() } catch (_: Throwable) {}
-            }
-
-            delay(2500L)
-            _uiState.update { it.copy(screenshotFeedback = null) }
+        val mediaItem = _uiState.value.mediaItem
+        val currentPositionMs = _uiState.value.currentPosition.inWholeMilliseconds
+        viewModelScope.launch {
+            org.lumio.feature.player.util.PlayerMediaExporter.recordGif(
+                context = context,
+                mediaItem = mediaItem,
+                currentPositionMs = currentPositionMs,
+                onFeedback = { feedback -> _uiState.update { it.copy(screenshotFeedback = feedback) } },
+            )
         }
     }
 
@@ -1330,59 +1121,21 @@ class PlayerViewModel @Inject constructor(
         updateActiveSubtitleCue(_uiState.value.currentPosition)
     }
 
-    fun setSubtitleFontSize(sizeSp: Int) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(fontSizeSp = sizeSp)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
+    fun updateSubtitleStyle(transform: (org.lumio.feature.player.model.SubtitleStyleConfig) -> org.lumio.feature.player.model.SubtitleStyleConfig) {
+        val updated = transform(_uiState.value.subtitleStyle)
+        _uiState.update { it.copy(subtitleStyle = updated) }
+        persistSubtitleStyle(updated)
     }
 
-    fun setSubtitleScale(scale: Float) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(scale = scale)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleColor(color: org.lumio.feature.player.model.SubtitleColor) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(color = color)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleOpacity(opacity: Float) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(opacity = opacity)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleBackground(background: org.lumio.feature.player.model.SubtitleBackground) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(background = background)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleEdgeType(edgeType: org.lumio.feature.player.model.SubtitleEdgeType) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(edgeType = edgeType)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleHorizontalAlignment(alignment: org.lumio.feature.player.model.SubtitleHorizontalAlignment) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(horizontalAlignment = alignment)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleVerticalPlacement(placement: org.lumio.feature.player.model.SubtitleVerticalPlacement) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(verticalPlacement = placement)
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
-
-    fun setSubtitleVerticalOffset(percent: Int) {
-        val currentStyle = _uiState.value.subtitleStyle.copy(verticalOffsetPercent = percent.coerceIn(0, 100))
-        _uiState.update { it.copy(subtitleStyle = currentStyle) }
-        persistSubtitleStyle(currentStyle)
-    }
+    fun setSubtitleFontSize(sizeSp: Int) = updateSubtitleStyle { it.copy(fontSizeSp = sizeSp) }
+    fun setSubtitleScale(scale: Float) = updateSubtitleStyle { it.copy(scale = scale) }
+    fun setSubtitleColor(color: org.lumio.feature.player.model.SubtitleColor) = updateSubtitleStyle { it.copy(color = color) }
+    fun setSubtitleOpacity(opacity: Float) = updateSubtitleStyle { it.copy(opacity = opacity) }
+    fun setSubtitleBackground(background: org.lumio.feature.player.model.SubtitleBackground) = updateSubtitleStyle { it.copy(background = background) }
+    fun setSubtitleEdgeType(edgeType: org.lumio.feature.player.model.SubtitleEdgeType) = updateSubtitleStyle { it.copy(edgeType = edgeType) }
+    fun setSubtitleHorizontalAlignment(alignment: org.lumio.feature.player.model.SubtitleHorizontalAlignment) = updateSubtitleStyle { it.copy(horizontalAlignment = alignment) }
+    fun setSubtitleVerticalPlacement(placement: org.lumio.feature.player.model.SubtitleVerticalPlacement) = updateSubtitleStyle { it.copy(verticalPlacement = placement) }
+    fun setSubtitleVerticalOffset(percent: Int) = updateSubtitleStyle { it.copy(verticalOffsetPercent = percent.coerceIn(0, 100)) }
 
     private fun persistSubtitleStyle(style: org.lumio.feature.player.model.SubtitleStyleConfig) {
         viewModelScope.launch {
@@ -1682,57 +1435,59 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun saveCurrentPosition() {
-        try {
-            val prefs = userDataRepository.userPreferences.first()
-            if (!prefs.privacy.watchHistoryEnabled) return
+        withContext(NonCancellable) {
+            try {
+                val prefs = userDataRepository.userPreferences.first()
+                if (!prefs.privacy.watchHistoryEnabled) return@withContext
 
-            val item = currentMediaItem ?: return
-            val dur = if (_uiState.value.duration > Duration.ZERO) {
-                _uiState.value.duration
-            } else {
-                item.durationMs.milliseconds
-            }
-            val durMs = dur.inWholeMilliseconds
-            val isLongAudio = item.isAudio && durMs >= 15 * 60 * 1000L
-            if (item.isAudio && !isLongAudio) return // Position restore/resume for audio is exclusively for long-form (>15 min)
-            val pos = _uiState.value.currentPosition
-            val width = _uiState.value.videoWidth ?: item.width
-            val height = _uiState.value.videoHeight ?: item.height
-
-            if (!shouldRememberPosition(item, durMs, width, height)) return
-
-            val posMs = pos.inWholeMilliseconds
-            val maxPercent = prefs.playback.resumeMaxPercent / 100f
-            val minPercent = prefs.playback.resumeMinPercent / 100f
-            // If user completed past resumeMaxPercent of the video or reached last 15 seconds (credits roll)
-            val isCompleted = durMs > 0L && (posMs >= durMs - 15_000L || (posMs.toFloat() / durMs.toFloat()) >= maxPercent)
-            if (isCompleted) {
-                mediaRepository.clearPlaybackPosition(item.id)
-                if (item.path.isNotBlank() && item.path != item.id) {
-                    mediaRepository.clearPlaybackPosition(item.path)
+                val item = currentMediaItem ?: return@withContext
+                val dur = if (_uiState.value.duration > Duration.ZERO) {
+                    _uiState.value.duration
+                } else {
+                    item.durationMs.milliseconds
                 }
-                return
-            }
+                val durMs = dur.inWholeMilliseconds
+                val isLongAudio = item.isAudio && durMs >= 15 * 60 * 1000L
+                if (item.isAudio && !isLongAudio) return@withContext // Position restore/resume for audio is exclusively for long-form (>15 min)
+                val pos = _uiState.value.currentPosition
+                val width = _uiState.value.videoWidth ?: item.width
+                val height = _uiState.value.videoHeight ?: item.height
 
-            // Intelligently save progress only when watched past resumeMinPercent threshold (min 5s)
-            val minWatchedMs = ((durMs * minPercent).toLong()).coerceIn(5_000L, 30_000L)
-            if (posMs >= minWatchedMs) {
-                val playbackPos = PlaybackPosition(
-                    mediaItemId = item.id,
-                    positionMs = posMs,
-                    durationMs = durMs,
-                    playbackSpeed = _uiState.value.playbackSpeed,
-                    audioDelayMs = _uiState.value.audioDelayMs,
-                    subtitleDelayMs = _uiState.value.subtitleDelayMs,
-                    updatedAt = System.currentTimeMillis(),
-                )
-                mediaRepository.savePlaybackPosition(playbackPos)
-                if (item.path.isNotBlank() && item.path != item.id) {
-                    mediaRepository.savePlaybackPosition(playbackPos.copy(mediaItemId = item.path))
+                if (!shouldRememberPosition(item, durMs, width, height)) return@withContext
+
+                val posMs = pos.inWholeMilliseconds
+                val maxPercent = prefs.playback.resumeMaxPercent / 100f
+                val minPercent = prefs.playback.resumeMinPercent / 100f
+                // If user completed past resumeMaxPercent of the video or reached last 15 seconds (credits roll)
+                val isCompleted = durMs > 0L && (posMs >= durMs - 15_000L || (posMs.toFloat() / durMs.toFloat()) >= maxPercent)
+                if (isCompleted) {
+                    mediaRepository.clearPlaybackPosition(item.id)
+                    if (item.path.isNotBlank() && item.path != item.id) {
+                        mediaRepository.clearPlaybackPosition(item.path)
+                    }
+                    return@withContext
                 }
+
+                // Intelligently save progress only when watched past resumeMinPercent threshold (min 5s)
+                val minWatchedMs = ((durMs * minPercent).toLong()).coerceIn(5_000L, 30_000L)
+                if (posMs >= minWatchedMs) {
+                    val playbackPos = PlaybackPosition(
+                        mediaItemId = item.id,
+                        positionMs = posMs,
+                        durationMs = durMs,
+                        playbackSpeed = _uiState.value.playbackSpeed,
+                        audioDelayMs = _uiState.value.audioDelayMs,
+                        subtitleDelayMs = _uiState.value.subtitleDelayMs,
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                    mediaRepository.savePlaybackPosition(playbackPos)
+                    if (item.path.isNotBlank() && item.path != item.id) {
+                        mediaRepository.savePlaybackPosition(playbackPos.copy(mediaItemId = item.path))
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("PlayerViewModel", "Failed to save playback position: ${t.message}")
             }
-        } catch (t: Throwable) {
-            android.util.Log.w("PlayerViewModel", "Failed to save playback position: ${t.message}")
         }
     }
 
@@ -1925,14 +1680,17 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun stopVideo() {
-        viewModelScope.launch {
+        val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
+        saveScope.launch {
             try {
                 saveCurrentPosition()
             } catch (t: Throwable) {
                 android.util.Log.w("PlayerViewModel", "Failed to save position on stopVideo: ${t.message}")
             }
-            playbackEngine.stop()
-            _uiState.update { it.copy(mediaItem = null) }
+            withContext(Dispatchers.Main.immediate) {
+                playbackEngine.stop()
+                _uiState.update { it.copy(mediaItem = null) }
+            }
         }
     }
 
@@ -1943,12 +1701,13 @@ class PlayerViewModel @Inject constructor(
     ) {
         val item = _uiState.value.mediaItem ?: return
         viewModelScope.launch {
-            // Safety check: Stop playback before deletion
-            playbackEngine.stop()
-            _uiState.update { it.copy(mediaItem = null) }
+            // Pause playback before deletion request, keeping mediaItem intact until deletion is confirmed
+            playbackEngine.pause()
 
             when (val res = org.lumio.core.platform.storage.FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
                 is org.lumio.core.platform.storage.DeletionResult.Success -> {
+                    playbackEngine.stop()
+                    _uiState.update { it.copy(mediaItem = null) }
                     mediaRepository.deleteMediaItem(item.id)
                     onDeleted()
                 }
@@ -1957,7 +1716,6 @@ class PlayerViewModel @Inject constructor(
                 }
                 is org.lumio.core.platform.storage.DeletionResult.Error -> {
                     android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
-                    _uiState.update { it.copy(mediaItem = item) }
                 }
             }
         }
@@ -1965,8 +1723,14 @@ class PlayerViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
+            playbackEngine.stop()
+            _uiState.update { it.copy(mediaItem = null) }
             mediaRepository.deleteMediaItem(itemId)
         }
+    }
+
+    fun onConsentDeleteCancelled() {
+        // Consent was cancelled: mediaItem is preserved and player state remains intact
     }
 
     fun selectAudioOutputDevice(device: org.lumio.core.platform.audio.AudioOutputDevice) {
