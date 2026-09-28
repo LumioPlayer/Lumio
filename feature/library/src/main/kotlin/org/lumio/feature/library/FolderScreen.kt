@@ -98,6 +98,7 @@ class FolderViewModel @Inject constructor(
         val targetItem = listToPlay[targetIndex]
         viewModelScope.launch {
             playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
         }
     }
 
@@ -389,8 +390,9 @@ fun FolderScreen(
             ) {
                 Button(
                     onClick = {
-                        onPlayQueue(items, 0, false)
-                        items.firstOrNull()?.let(onMediaClick)
+                        val playList = if (items.firstOrNull()?.isAudio == true) items.filter { it.isAudio } else items.filter { it.isVideo }
+                        onPlayQueue(playList, 0, false)
+                        playList.firstOrNull()?.let(onMediaClick)
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -408,7 +410,8 @@ fun FolderScreen(
 
                 OutlinedButton(
                     onClick = {
-                        val shuffled = items.shuffled()
+                        val playList = if (items.firstOrNull()?.isAudio == true) items.filter { it.isAudio } else items.filter { it.isVideo }
+                        val shuffled = playList.shuffled()
                         onPlayQueue(shuffled, 0, false)
                         shuffled.firstOrNull()?.let(onMediaClick)
                     },
@@ -464,8 +467,9 @@ fun FolderScreen(
                             if (selectedItemIds.isNotEmpty()) {
                                 selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                             } else {
-                                val index = items.indexOfFirst { it.id == clickedItem.id }
-                                onPlayQueue(items, if (index >= 0) index else 0, false)
+                                val sameTypeItems = if (clickedItem.isAudio) items.filter { it.isAudio } else items.filter { it.isVideo }
+                                val index = sameTypeItems.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
+                                onPlayQueue(sameTypeItems, index, false)
                                 onMediaClick(clickedItem)
                             }
                         },
