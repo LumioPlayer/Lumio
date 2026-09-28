@@ -63,6 +63,7 @@ private class FakeMediaRepository : MediaRepository {
     }
     override suspend fun rescanMedia() {}
     override suspend fun clearWatchHistory() { positions.value = emptyMap() }
+    override suspend fun removeWatchHistoryItem(mediaItemId: String) { positions.value = positions.value - mediaItemId }
     override fun getPlaylists(): Flow<List<Playlist>> = flowOf(emptyList())
     override fun getPlaylist(id: String): Flow<Playlist?> = flowOf(null)
     override suspend fun createPlaylist(title: String, description: String?): String = "p1"
@@ -351,6 +352,38 @@ class PlayerViewModelTest {
         // Video resumes from saved position
         assertThat(mockEngine.position.value).isEqualTo(45.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
+    }
+
+    @Test
+    fun loadMedia_videoTrack_startOver_startsAtZeroAndSuppressesPrompt() = runTest(testDispatcher) {
+        val videoItem = MediaItem(id = "vid-startover", title = "Test Video", mimeType = "video/mp4")
+        val savedPosition = PlaybackPosition(mediaItemId = "vid-startover", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem)
+        fakeMediaRepo.positions.value = mapOf("vid-startover" to savedPosition)
+
+        viewModel.loadMedia("vid-startover", startOver = true)
+        runCurrent()
+
+        // Video starts at 0 instead of resuming from saved position
+        assertThat(mockEngine.position.value).isEqualTo(0.seconds)
+        assertThat(viewModel.uiState.value.resumePromptPositionMs).isNull()
+    }
+
+    @Test
+    fun loadMedia_videoTrack_suppressResumePrompt_resumesWithoutPrompt() = runTest(testDispatcher) {
+        val videoItem = MediaItem(id = "vid-resume", title = "Test Video", mimeType = "video/mp4")
+        val savedPosition = PlaybackPosition(mediaItemId = "vid-resume", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem)
+        fakeMediaRepo.positions.value = mapOf("vid-resume" to savedPosition)
+
+        viewModel.loadMedia("vid-resume", suppressResumePrompt = true)
+        runCurrent()
+
+        // Video resumes from saved position, but prompt is suppressed
+        assertThat(mockEngine.position.value).isEqualTo(45.seconds)
+        assertThat(viewModel.uiState.value.resumePromptPositionMs).isNull()
     }
 
     @Test
