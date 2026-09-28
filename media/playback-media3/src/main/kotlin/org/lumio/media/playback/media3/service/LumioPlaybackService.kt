@@ -35,6 +35,9 @@ class LumioPlaybackService : MediaSessionService() {
     @Inject
     lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
+    @Inject
+    lateinit var equalizerController: org.lumio.core.platform.audio.EqualizerController
+
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     @OptIn(UnstableApi::class)
@@ -56,6 +59,14 @@ class LumioPlaybackService : MediaSessionService() {
         })
 
         registerActiveSession()
+
+        serviceScope.launch {
+            playbackEngine.audioSessionId.collect { sessionId ->
+                if (sessionId > 0) {
+                    equalizerController.attachAudioSession(sessionId)
+                }
+            }
+        }
 
         serviceScope.launch {
             playbackEngine.state.collect { state ->

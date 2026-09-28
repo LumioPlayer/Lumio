@@ -18,6 +18,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import org.lumio.core.designsystem.theme.LumioTheme
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+
 /**
  * Top action bar displayed when multi-selection mode is active across library screens.
  */
@@ -93,4 +108,71 @@ fun MultiSelectTopBar(
         ),
         modifier = modifier,
     )
+}
+
+/**
+ * Ergonomic floating bottom dock for multi-select batch actions, easily reachable with one thumb.
+ */
+@Composable
+fun MultiSelectBottomDock(
+    selectedCount: Int,
+    onShare: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onMoveToVault: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = selectedCount > 0,
+        enter = fadeIn() + slideInVertically { it },
+        exit = fadeOut() + slideOutVertically { it },
+        modifier = modifier,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.95f),
+            tonalElevation = 8.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share",
+                        tint = LumioTheme.colors.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.PlaylistAdd,
+                        contentDescription = "Add to playlist",
+                        tint = LumioTheme.colors.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onMoveToVault, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Move to private vault",
+                        tint = LumioTheme.colors.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete selected",
+                        tint = LumioTheme.colors.error,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
 }

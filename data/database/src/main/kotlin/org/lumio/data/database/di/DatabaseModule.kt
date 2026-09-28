@@ -2,6 +2,8 @@ package org.lumio.data.database.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -22,6 +24,37 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `trash_items` (
+                    `mediaItemId` TEXT NOT NULL,
+                    `trashedAt` INTEGER NOT NULL,
+                    `originalPath` TEXT,
+                    PRIMARY KEY(`mediaItemId`),
+                    FOREIGN KEY(`mediaItemId`) REFERENCES `media_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_trash_items_mediaItemId` ON `trash_items` (`mediaItemId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_trash_items_trashedAt` ON `trash_items` (`trashedAt`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `vault_items` (
+                    `mediaItemId` TEXT NOT NULL,
+                    `addedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`mediaItemId`),
+                    FOREIGN KEY(`mediaItemId`) REFERENCES `media_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_vault_items_mediaItemId` ON `vault_items` (`mediaItemId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_vault_items_addedAt` ON `vault_items` (`addedAt`)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideLumioDatabase(
@@ -30,7 +63,10 @@ object DatabaseModule {
         context,
         LumioDatabase::class.java,
         "lumio.db",
-    ).fallbackToDestructiveMigration().build()
+    )
+        .addMigrations(MIGRATION_2_3)
+        .fallbackToDestructiveMigrationOnDowngrade()
+        .build()
 
     @Provides
     fun provideMediaDao(database: LumioDatabase): MediaDao = database.mediaDao()

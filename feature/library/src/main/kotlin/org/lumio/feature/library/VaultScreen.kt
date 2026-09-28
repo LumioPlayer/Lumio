@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,7 +174,7 @@ fun VaultRoute(
 ) {
     val context = LocalContext.current
     val fragmentActivity = context as? FragmentActivity
-    var isUnlocked by remember { mutableStateOf(false) }
+    var isUnlocked by rememberSaveable { mutableStateOf(false) }
 
     val promptAuth = {
         if (fragmentActivity != null) {

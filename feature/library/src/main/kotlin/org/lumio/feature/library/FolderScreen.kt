@@ -6,10 +6,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -51,6 +53,7 @@ import org.lumio.core.designsystem.component.state.MediaCardSkeleton
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -58,6 +61,20 @@ import org.lumio.core.model.playlist.Playlist
 import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.repository.MediaRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Alignment
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import javax.inject.Inject
@@ -66,12 +83,23 @@ import javax.inject.Inject
 @HiltViewModel
 class FolderViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
+    private val playbackEngine: PlaybackEngine,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val folderIdFlow = MutableStateFlow(savedStateHandle.get<String>("folderId") ?: "")
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (items.isEmpty()) return
+        val listToPlay = if (shuffle) items.shuffled() else items
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+        }
+    }
 
     val items: StateFlow<List<MediaItem>> = folderIdFlow.flatMapLatest { id ->
         _isLoading.value = true
@@ -224,6 +252,7 @@ fun FolderRoute(
         },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
         onMoveToVault = viewModel::moveToVault,
+        onPlayQueue = viewModel::playQueue,
         onDeleteMedia = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -270,6 +299,7 @@ fun FolderScreen(
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
     onMoveToVault: (String) -> Unit = {},
+    onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -313,7 +343,8 @@ fun FolderScreen(
         )
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
         if (selectedItemIds.isNotEmpty()) {
             MultiSelectTopBar(
                 selectedCount = selectedItemIds.size,
@@ -346,6 +377,51 @@ fun FolderScreen(
                 subtitle = if (isLoading) "Loading..." else "${items.size} items",
                 onBackClick = onBackClick,
             )
+        }
+
+        if (!isLoading && items.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        onPlayQueue(items, 0, false)
+                        items.firstOrNull()?.let(onMediaClick)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.primary,
+                        contentColor = LumioTheme.colors.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Play All", style = LumioTheme.typography.labelLarge)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val shuffled = items.shuffled()
+                        onPlayQueue(shuffled, 0, false)
+                        shuffled.firstOrNull()?.let(onMediaClick)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Shuffle", style = LumioTheme.typography.labelLarge)
+                }
+            }
         }
 
         if (isLoading) {
@@ -388,6 +464,8 @@ fun FolderScreen(
                             if (selectedItemIds.isNotEmpty()) {
                                 selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                             } else {
+                                val index = items.indexOfFirst { it.id == clickedItem.id }
+                                onPlayQueue(items, if (index >= 0) index else 0, false)
                                 onMediaClick(clickedItem)
                             }
                         },
@@ -402,6 +480,31 @@ fun FolderScreen(
                 }
             }
         }
+    }
+
+        MultiSelectBottomDock(
+            selectedCount = selectedItemIds.size,
+            onShare = {
+                val selected = items.filter { it.id in selectedItemIds }
+                shareMediaItems(context, selected)
+                selectedItemIds = emptySet()
+            },
+            onAddToPlaylist = {
+                batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
+            },
+            onMoveToVault = {
+                selectedItemIds.forEach { onMoveToVault(it) }
+                selectedItemIds = emptySet()
+            },
+            onDelete = {
+                val selected = items.filter { it.id in selectedItemIds }
+                onDeleteMediaItems(selected)
+                selectedItemIds = emptySet()
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 76.dp),
+        )
     }
 
     actionSheetItem?.let { item ->

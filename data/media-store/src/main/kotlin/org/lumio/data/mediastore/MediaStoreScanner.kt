@@ -339,7 +339,7 @@ class MediaStoreScanner @Inject constructor(
                     videos.add(
                         RawVideoEntry(
                             mediaStoreId = id,
-                            title = rawTitle.substringBeforeLast('.'),
+                            title = rawTitle,
                             path = filePath,
                             sizeBytes = size,
                             durationMs = duration,
@@ -470,7 +470,7 @@ class MediaStoreScanner @Inject constructor(
                     audios.add(
                         RawAudioEntry(
                             mediaStoreId = id,
-                            title = rawTitle.substringBeforeLast('.'),
+                            title = rawTitle,
                             artist = artist,
                             album = album,
                             path = filePath,

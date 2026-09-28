@@ -75,12 +75,15 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.repository.MediaRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
 import javax.inject.Inject
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlaylistDetailViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
+    private val playbackEngine: PlaybackEngine,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -110,6 +113,17 @@ class PlaylistDetailViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
+
+    fun playQueue(startIndex: Int = 0, shuffle: Boolean = false) {
+        val currentItems = items.value
+        if (currentItems.isEmpty()) return
+        val listToPlay = if (shuffle) currentItems.shuffled() else currentItems
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+        }
+    }
 
     fun removeItem(mediaItemId: String) {
         viewModelScope.launch {
@@ -151,7 +165,19 @@ fun PlaylistDetailRoute(
     PlaylistDetailScreen(
         playlist = playlist,
         items = items,
-        onMediaClick = onMediaClick,
+        onMediaClick = { item ->
+            val index = items.indexOfFirst { it.id == item.id }
+            viewModel.playQueue(startIndex = if (index >= 0) index else 0)
+            onMediaClick(item)
+        },
+        onPlayAll = {
+            viewModel.playQueue(startIndex = 0)
+            items.firstOrNull()?.let(onMediaClick)
+        },
+        onShuffleAll = {
+            viewModel.playQueue(shuffle = true)
+            items.firstOrNull()?.let(onMediaClick)
+        },
         onRemoveItem = viewModel::removeItem,
         onMoveItem = viewModel::moveItem,
         onDeletePlaylist = { viewModel.deletePlaylist(onBackClick) },
@@ -169,6 +195,8 @@ fun PlaylistDetailScreen(
     onDeletePlaylist: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayAll: () -> Unit = { items.firstOrNull()?.let(onMediaClick) },
+    onShuffleAll: () -> Unit = { items.shuffled().firstOrNull()?.let(onMediaClick) },
     onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -241,7 +269,7 @@ fun PlaylistDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Button(
-                                        onClick = { items.firstOrNull()?.let(onMediaClick) },
+                                        onClick = onPlayAll,
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = LumioTheme.colors.primary,
@@ -254,7 +282,7 @@ fun PlaylistDetailScreen(
                                     }
 
                                     OutlinedButton(
-                                        onClick = { items.shuffled().firstOrNull()?.let(onMediaClick) },
+                                        onClick = onShuffleAll,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Icon(imageVector = Icons.Default.Shuffle, contentDescription = null)

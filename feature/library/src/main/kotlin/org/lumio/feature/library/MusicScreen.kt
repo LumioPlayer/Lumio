@@ -103,6 +103,8 @@ import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
 import java.io.File
 import javax.inject.Inject
 
@@ -123,6 +125,7 @@ data class ArtistItem(
 class MusicViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
+    private val playbackEngine: PlaybackEngine,
 ) : ViewModel() {
 
     private val _isLoading = MutableStateFlow(true)
@@ -132,6 +135,16 @@ class MusicViewModel @Inject constructor(
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
     val categories = listOf("All Songs", "Albums", "Artists", "Folders")
+
+    fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (items.isEmpty()) return
+        val listToPlay = if (shuffle) items.shuffled() else items
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+        }
+    }
 
     val allSongs: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isAudio } }
@@ -363,6 +376,7 @@ fun MusicRoute(
         },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
         onMoveToVault = viewModel::moveToVault,
+        onPlayQueue = viewModel::playQueue,
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -410,6 +424,7 @@ fun MusicScreen(
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
     onMoveToVault: (String) -> Unit = {},
+    onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -562,7 +577,10 @@ fun MusicScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
-                    onClick = { songs.firstOrNull()?.let(onMediaClick) },
+                    onClick = {
+                        onPlayQueue(songs, 0, false)
+                        songs.firstOrNull()?.let(onMediaClick)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp),
@@ -578,7 +596,11 @@ fun MusicScreen(
                 }
 
                 OutlinedButton(
-                    onClick = { songs.shuffled().firstOrNull()?.let(onMediaClick) },
+                    onClick = {
+                        val shuffled = songs.shuffled()
+                        onPlayQueue(shuffled, 0, false)
+                        shuffled.firstOrNull()?.let(onMediaClick)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp),
@@ -677,7 +699,10 @@ fun MusicScreen(
                             items(albums, key = { it.name }) { album ->
                                 AlbumCard(
                                     album = album,
-                                    onClick = { album.tracks.firstOrNull()?.let(onMediaClick) },
+                                    onClick = {
+                                        onPlayQueue(album.tracks, 0, false)
+                                        album.tracks.firstOrNull()?.let(onMediaClick)
+                                    },
                                 )
                             }
                         }
@@ -697,7 +722,10 @@ fun MusicScreen(
                             items(artists, key = { it.name }) { artist ->
                                 ArtistListItem(
                                     artist = artist,
-                                    onClick = { artist.tracks.firstOrNull()?.let(onMediaClick) },
+                                    onClick = {
+                                        onPlayQueue(artist.tracks, 0, false)
+                                        artist.tracks.firstOrNull()?.let(onMediaClick)
+                                    },
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -793,6 +821,8 @@ fun MusicScreen(
                                                 if (selectedItemIds.isNotEmpty()) {
                                                     selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                                                 } else {
+                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
                                                     onMediaClick(clickedItem)
                                                 }
                                             },
@@ -817,6 +847,8 @@ fun MusicScreen(
                                                 if (selectedItemIds.isNotEmpty()) {
                                                     selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                                                 } else {
+                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
                                                     onMediaClick(clickedItem)
                                                 }
                                             },
@@ -843,6 +875,8 @@ fun MusicScreen(
                                                 if (selectedItemIds.isNotEmpty()) {
                                                     selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                                                 } else {
+                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
                                                     onMediaClick(clickedItem)
                                                 }
                                             },

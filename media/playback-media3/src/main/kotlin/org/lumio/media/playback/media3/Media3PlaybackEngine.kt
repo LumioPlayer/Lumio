@@ -397,6 +397,25 @@ class Media3PlaybackEngine @Inject constructor(
 
     private var isNewMediaLoadedWithPosition = false
     private var clusterIndexJob: Job? = null
+    private var unplayedShuffleIndices = mutableListOf<Int>()
+    private val shuffleHistory = ArrayDeque<Int>()
+
+    private fun initShuffleOrder(queueSize: Int, currentIdx: Int) {
+        val pool = (0 until queueSize).filter { it != currentIdx }.shuffled().toMutableList()
+        unplayedShuffleIndices = pool
+    }
+
+    private fun getNextShuffleIndex(currentIdx: Int, queueSize: Int): Int? {
+        if (queueSize <= 1) return currentIdx
+        if (unplayedShuffleIndices.isEmpty()) {
+            if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+                initShuffleOrder(queueSize, currentIdx)
+            } else {
+                return null
+            }
+        }
+        return if (unplayedShuffleIndices.isNotEmpty()) unplayedShuffleIndices.removeAt(0) else null
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -405,10 +424,34 @@ class Media3PlaybackEngine @Inject constructor(
                 if (player.repeatMode == Player.REPEAT_MODE_ONE) {
                     seekTo(Duration.ZERO)
                     play()
-                } else {
+                } else if (_isShuffleEnabled.value || _repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
                     playNext()
                 }
             }
+        }
+
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            val newIndex = player.currentMediaItemIndex
+            val q = _queue.value
+            if (newIndex in q.indices) {
+                val oldIndex = _currentIndex.value
+                if (oldIndex != newIndex && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                    if (shuffleHistory.isEmpty() || shuffleHistory.last() != oldIndex) {
+                        shuffleHistory.addLast(oldIndex)
+                        if (shuffleHistory.size > 100) shuffleHistory.removeFirst()
+                    }
+                }
+                _currentIndex.value = newIndex
+                val newItem = q[newIndex]
+                _currentMedia.value = newItem
+                if (newItem.durationMs > 0L) {
+                    _duration.value = newItem.durationMs.milliseconds
+                } else if (player.duration > 0L) {
+                    _duration.value = player.duration.milliseconds
+                }
+                _chapterFractions.value = emptyList()
+            }
+            updatePlaybackState()
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -462,11 +505,14 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
-            if ((error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED) &&
-                _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-            ) {
-                LumioLog.w(TAG, "Hardware decoder failed for ${_currentMedia.value?.title}. Falling back to software decoding...")
+            val isDecoderFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+
+            if (isDecoderFailure && _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                LumioLog.w(TAG, "Decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to software decoding...")
                 setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
                 return
             }
@@ -678,32 +724,15 @@ class Media3PlaybackEngine @Inject constructor(
         player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
+        _queue.value = emptyList()
+        _currentIndex.value = 0
+        shuffleHistory.clear()
+        unplayedShuffleIndices.clear()
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
     }
 
-    override suspend fun load(
-        item: org.lumio.core.model.media.MediaItem,
-        queue: List<org.lumio.core.model.media.MediaItem>,
-        startPosition: Duration,
-    ) = kotlinx.coroutines.withContext(mainDispatcher) {
-        _currentMedia.value = item
-        _chapterFractions.value = emptyList()
-        _queue.value = queue
-        val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
-        _currentIndex.value = idx
-        _state.value = PlaybackState.Buffering
-        if (item.durationMs > 0L) {
-            _duration.value = item.durationMs.milliseconds
-        }
-
-        val effectiveUri = item.uri.ifBlank { item.path }
-        if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
-            val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
-            _state.value = PlaybackState.Error(domainError)
-            scope.launch { _errors.emit(domainError) }
-            return@withContext
-        }
+    private fun buildExoMediaItem(item: org.lumio.core.model.media.MediaItem, artBytes: ByteArray? = null): ExoMediaItem {
         val isVaulted = item.path.contains(".vault", ignoreCase = true) || item.uri.contains(".vault", ignoreCase = true)
         val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
             .setTitle(if (isVaulted) "Protected Media" else item.title)
@@ -711,9 +740,6 @@ class Media3PlaybackEngine @Inject constructor(
             .setArtist(if (isVaulted) "Private Vault" else (item.artist?.ifBlank { null } ?: "Lumio"))
         if (!item.album.isNullOrBlank() && !isVaulted) metadataBuilder.setAlbumTitle(item.album)
 
-        val artBytes = if (isVaulted) null else withContext(ioDispatcher) {
-            extractArtworkBytes(effectiveUri)
-        }
         if (artBytes != null && artBytes.isNotEmpty()) {
             metadataBuilder.setArtworkData(
                 artBytes,
@@ -721,20 +747,11 @@ class Media3PlaybackEngine @Inject constructor(
             )
         }
 
+        val effectiveUri = item.uri.ifBlank { item.path }
         val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
             "file://$effectiveUri"
         } else {
             effectiveUri
-        }
-
-        if (uriToUse.contains(".mkv", ignoreCase = true)) {
-            clusterIndexJob?.cancel()
-            clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
-                    context,
-                    android.net.Uri.parse(uriToUse)
-                )
-            }
         }
 
         val cleanUri = uriToUse.substringBefore('?')
@@ -753,6 +770,7 @@ class Media3PlaybackEngine @Inject constructor(
         val isMkv = cleanUri.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
 
         val exoMediaItemBuilder = ExoMediaItem.Builder()
+            .setMediaId(item.id)
             .setUri(uriToUse)
             .setMediaMetadata(metadataBuilder.build())
 
@@ -765,7 +783,59 @@ class Media3PlaybackEngine @Inject constructor(
             isMkv -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MATROSKA)
         }
 
-        val exoMediaItem = exoMediaItemBuilder.build()
+        return exoMediaItemBuilder.build()
+    }
+
+    override suspend fun load(
+        item: org.lumio.core.model.media.MediaItem,
+        queue: List<org.lumio.core.model.media.MediaItem>,
+        startPosition: Duration,
+    ) = kotlinx.coroutines.withContext(mainDispatcher) {
+        _currentMedia.value = item
+        _chapterFractions.value = emptyList()
+        val effectiveQueue = if (queue.none { it.id == item.id }) queue + item else queue
+        _queue.value = effectiveQueue
+        val targetIdx = effectiveQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        _currentIndex.value = targetIdx
+        _state.value = PlaybackState.Buffering
+        if (item.durationMs > 0L) {
+            _duration.value = item.durationMs.milliseconds
+        }
+
+        if (_isShuffleEnabled.value) {
+            initShuffleOrder(effectiveQueue.size, targetIdx)
+        }
+        shuffleHistory.clear()
+
+        val effectiveUri = item.uri.ifBlank { item.path }
+        if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
+            val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
+            _state.value = PlaybackState.Error(domainError)
+            scope.launch { _errors.emit(domainError) }
+            return@withContext
+        }
+        val isVaulted = item.path.contains(".vault", ignoreCase = true) || item.uri.contains(".vault", ignoreCase = true)
+        val artBytes = if (isVaulted) null else withContext(ioDispatcher) {
+            extractArtworkBytes(effectiveUri)
+        }
+
+        val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
+            "file://$effectiveUri"
+        } else {
+            effectiveUri
+        }
+
+        if (uriToUse.contains(".mkv", ignoreCase = true)) {
+            clusterIndexJob?.cancel()
+            clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
+                    context,
+                    android.net.Uri.parse(uriToUse)
+                )
+            }
+        }
+
+        val currentExoMediaItem = buildExoMediaItem(item, artBytes)
 
         if (!isActive) return@withContext
 
@@ -777,14 +847,23 @@ class Media3PlaybackEngine @Inject constructor(
         player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
+        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
+            item.mimeType == "application/x-rtsp"
+
         if (isRtsp) {
             val rtspMediaSource = androidx.media3.exoplayer.rtsp.RtspMediaSource.Factory()
                 .setForceUseRtpTcp(true)
                 .setDebugLoggingEnabled(false)
-                .createMediaSource(exoMediaItem)
+                .createMediaSource(currentExoMediaItem)
             player.setMediaSource(rtspMediaSource, startPosition.inWholeMilliseconds)
+        } else if (effectiveQueue.size <= 1) {
+            player.setMediaItem(currentExoMediaItem, startPosition.inWholeMilliseconds)
         } else {
-            player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+            val exoMediaItems = effectiveQueue.map { qItem ->
+                if (qItem.id == item.id) currentExoMediaItem else buildExoMediaItem(qItem)
+            }
+            player.setMediaItems(exoMediaItems, targetIdx, startPosition.inWholeMilliseconds)
         }
         player.prepare()
     }
@@ -846,18 +925,34 @@ class Media3PlaybackEngine @Inject constructor(
     override fun playNext() {
         val q = _queue.value
         val idx = _currentIndex.value
-        if (q.isNotEmpty()) {
-            val nextIdx = if (_isShuffleEnabled.value) {
-                val available = (0 until q.size).filter { it != idx }
-                if (available.isNotEmpty()) available.random() else idx
-            } else if (idx < q.lastIndex) {
-                idx + 1
-            } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
-                0
-            } else {
-                return
+        if (q.isEmpty()) return
+
+        if (_isShuffleEnabled.value) {
+            val nextIdx = getNextShuffleIndex(idx, q.size)
+            if (nextIdx != null) {
+                shuffleHistory.addLast(idx)
+                if (nextIdx in 0 until player.mediaItemCount) {
+                    player.seekToDefaultPosition(nextIdx)
+                    player.play()
+                } else {
+                    playQueueIndex(nextIdx)
+                }
             }
-            playQueueIndex(nextIdx)
+        } else if (player.hasNextMediaItem()) {
+            shuffleHistory.addLast(idx)
+            player.seekToNextMediaItem()
+            player.play()
+        } else if (idx < q.lastIndex) {
+            shuffleHistory.addLast(idx)
+            playQueueIndex(idx + 1)
+        } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+            shuffleHistory.addLast(idx)
+            if (player.mediaItemCount > 0) {
+                player.seekToDefaultPosition(0)
+                player.play()
+            } else {
+                playQueueIndex(0)
+            }
         }
     }
 
@@ -872,10 +967,37 @@ class Media3PlaybackEngine @Inject constructor(
         }
         val q = _queue.value
         val idx = _currentIndex.value
-        if (q.isNotEmpty() && idx > 0) {
-            playQueueIndex(idx - 1)
-        } else if (q.isNotEmpty() && (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL)) {
-            playQueueIndex(q.lastIndex)
+        if (q.isEmpty()) {
+            seekTo(Duration.ZERO)
+            return
+        }
+
+        if (_isShuffleEnabled.value && shuffleHistory.isNotEmpty()) {
+            val prevIdx = shuffleHistory.removeLast()
+            if (prevIdx in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(prevIdx)
+                player.play()
+            } else {
+                playQueueIndex(prevIdx)
+            }
+        } else if (player.hasPreviousMediaItem()) {
+            player.seekToPreviousMediaItem()
+            player.play()
+        } else if (idx > 0) {
+            if (idx - 1 in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(idx - 1)
+                player.play()
+            } else {
+                playQueueIndex(idx - 1)
+            }
+        } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+            val lastIdx = q.lastIndex
+            if (lastIdx in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(lastIdx)
+                player.play()
+            } else {
+                playQueueIndex(lastIdx)
+            }
         } else {
             seekTo(Duration.ZERO)
         }
@@ -885,6 +1007,11 @@ class Media3PlaybackEngine @Inject constructor(
         val newShuffle = !_isShuffleEnabled.value
         _isShuffleEnabled.value = newShuffle
         player.shuffleModeEnabled = newShuffle
+        if (newShuffle) {
+            initShuffleOrder(_queue.value.size, _currentIndex.value)
+        } else {
+            unplayedShuffleIndices.clear()
+        }
     }
 
     override fun toggleRepeat() {
@@ -905,11 +1032,16 @@ class Media3PlaybackEngine @Inject constructor(
     override fun playQueueIndex(index: Int) {
         val q = _queue.value
         if (index in q.indices) {
-            val item = q[index]
-            loadJob?.cancel()
-            loadJob = scope.launch {
-                load(item, q, Duration.ZERO)
+            if (index in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(index)
                 play()
+            } else {
+                val item = q[index]
+                loadJob?.cancel()
+                loadJob = scope.launch {
+                    load(item, q, Duration.ZERO)
+                    play()
+                }
             }
         }
     }
@@ -920,6 +1052,9 @@ class Media3PlaybackEngine @Inject constructor(
             val item = q.removeAt(fromIndex)
             q.add(toIndex, item)
             _queue.value = q
+            if (fromIndex in 0 until player.mediaItemCount && toIndex in 0 until player.mediaItemCount) {
+                player.moveMediaItem(fromIndex, toIndex)
+            }
             val current = _currentMedia.value
             if (current != null) {
                 val newIdx = q.indexOfFirst { it.id == current.id }
@@ -935,6 +1070,9 @@ class Media3PlaybackEngine @Inject constructor(
         if (index in q.indices && q.size > 1) {
             q.removeAt(index)
             _queue.value = q
+            if (index in 0 until player.mediaItemCount) {
+                player.removeMediaItem(index)
+            }
             val current = _currentMedia.value
             if (current != null) {
                 val newIdx = q.indexOfFirst { it.id == current.id }
@@ -1339,52 +1477,123 @@ class Media3PlaybackEngine @Inject constructor(
 private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProcessor() {
     @Volatile
     private var targetDelayMs = 0L
-    private var pendingDelayBytes = 0
+    private var delayBuffer: java.nio.ByteBuffer? = null
+    private var delayBufferSize = 0
 
     fun setDelayMs(delayMs: Long) {
-        targetDelayMs = delayMs.coerceIn(-1000L, 1000L)
-        updatePendingBytes()
+        val clamped = delayMs.coerceIn(-1000L, 1000L)
+        if (targetDelayMs != clamped) {
+            targetDelayMs = clamped
+            reconfigureBuffer()
+        }
     }
 
-    private fun updatePendingBytes() {
+    override fun isActive(): Boolean {
+        return targetDelayMs != 0L && inputAudioFormat != androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET
+    }
+
+    private fun reconfigureBuffer() {
         val format = inputAudioFormat
-        if (format.sampleRate > 0 && format.bytesPerFrame > 0) {
+        if (format.sampleRate > 0 && format.bytesPerFrame > 0 && targetDelayMs > 0L) {
             val bytesPerMs = (format.sampleRate * format.bytesPerFrame) / 1000
-            pendingDelayBytes = (targetDelayMs * bytesPerMs).toInt()
+            val rawBytes = (targetDelayMs * bytesPerMs).toInt()
+            val alignedBytes = rawBytes - (rawBytes % format.bytesPerFrame)
+            delayBufferSize = alignedBytes
+            val buf = java.nio.ByteBuffer.allocate(alignedBytes)
+            // Pre-fill with silence
+            buf.position(alignedBytes)
+            buf.flip()
+            delayBuffer = buf
+        } else {
+            delayBufferSize = 0
+            delayBuffer = null
         }
     }
 
     override fun onConfigure(inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat): androidx.media3.common.audio.AudioProcessor.AudioFormat {
-        updatePendingBytes()
+        reconfigureBuffer()
         return inputAudioFormat
+    }
+
+    override fun onFlush() {
+        reconfigureBuffer()
+    }
+
+    override fun onReset() {
+        delayBuffer = null
+        delayBufferSize = 0
     }
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        if (pendingDelayBytes > 0) {
-            val inject = pendingDelayBytes.coerceAtMost(38400)
-            val buffer = replaceOutputBuffer(inject + remaining)
-            val silence = ByteArray(inject)
-            buffer.put(silence)
-            buffer.put(inputBuffer)
-            buffer.flip()
-            pendingDelayBytes -= inject
-        } else if (pendingDelayBytes < 0) {
-            val discard = (-pendingDelayBytes).coerceAtMost(remaining)
-            inputBuffer.position(inputBuffer.position() + discard)
-            pendingDelayBytes += discard
+        val bpf = inputAudioFormat.bytesPerFrame.coerceAtLeast(1)
+        val alignedRemaining = remaining - (remaining % bpf)
+        if (alignedRemaining <= 0) return
+
+        if (targetDelayMs > 0L && delayBufferSize > 0) {
+            val ring = delayBuffer
+            if (ring == null) {
+                val out = replaceOutputBuffer(alignedRemaining)
+                val originalLimit = inputBuffer.limit()
+                inputBuffer.limit(inputBuffer.position() + alignedRemaining)
+                out.put(inputBuffer)
+                inputBuffer.limit(originalLimit)
+                out.flip()
+                return
+            }
+
+            // Output what was in the ring buffer, and push incoming into ring buffer
+            val out = replaceOutputBuffer(alignedRemaining)
+            var bytesProcessed = 0
+            while (bytesProcessed < alignedRemaining) {
+                val chunk = kotlin.math.min(alignedRemaining - bytesProcessed, ring.remaining())
+                if (chunk > 0) {
+                    val ringLimit = ring.limit()
+                    ring.limit(ring.position() + chunk)
+                    out.put(ring)
+                    ring.limit(ringLimit)
+
+                    val inLimit = inputBuffer.limit()
+                    inputBuffer.limit(inputBuffer.position() + chunk)
+                    ring.compact()
+                    ring.put(inputBuffer)
+                    ring.flip()
+                    inputBuffer.limit(inLimit)
+
+                    bytesProcessed += chunk
+                } else {
+                    break
+                }
+            }
+            out.flip()
+        } else if (targetDelayMs < 0L) {
+            // Negative delay: discard initial lead audio aligned to bytesPerFrame
+            val format = inputAudioFormat
+            val bytesPerMs = if (format.sampleRate > 0 && format.bytesPerFrame > 0) (format.sampleRate * format.bytesPerFrame) / 1000 else 0
+            val discardTarget = ((-targetDelayMs) * bytesPerMs).toInt()
+            val alignedDiscard = discardTarget - (discardTarget % bpf)
+            val discardNow = kotlin.math.min(alignedDiscard, alignedRemaining)
+            inputBuffer.position(inputBuffer.position() + discardNow)
             val afterDiscard = inputBuffer.remaining()
-            if (afterDiscard > 0) {
-                val buffer = replaceOutputBuffer(afterDiscard)
-                buffer.put(inputBuffer)
-                buffer.flip()
+            val alignedAfter = afterDiscard - (afterDiscard % bpf)
+            if (alignedAfter > 0) {
+                val out = replaceOutputBuffer(alignedAfter)
+                val origLimit = inputBuffer.limit()
+                inputBuffer.limit(inputBuffer.position() + alignedAfter)
+                out.put(inputBuffer)
+                inputBuffer.limit(origLimit)
+                out.flip()
             }
         } else {
-            val buffer = replaceOutputBuffer(remaining)
-            buffer.put(inputBuffer)
-            buffer.flip()
+            val out = replaceOutputBuffer(alignedRemaining)
+            val origLimit = inputBuffer.limit()
+            inputBuffer.limit(inputBuffer.position() + alignedRemaining)
+            out.put(inputBuffer)
+            inputBuffer.limit(origLimit)
+            out.flip()
         }
     }
 }
+

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -271,36 +272,23 @@ fun HomeScreen(
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
 
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(bottom = 8.dp)
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragOffsetX = 0f
-                    },
-                    onDragEnd = {
-                        if (dragOffsetX > 80.dp.toPx()) {
-                            openVault()
-                        }
-                        dragOffsetX = 0f
-                    },
-                    onDragCancel = { dragOffsetX = 0f },
-                    onHorizontalDrag = { _, dragAmount ->
-                        if (dragAmount > 0) {
-                            dragOffsetX += dragAmount
-                        }
-                    },
-                )
-            },
+            .padding(bottom = 8.dp),
     ) {
         LumioTopBar(
             title = "Lumio",
             showLogo = true,
+            onTitleLongClick = openVault,
             actions = {
+                IconButton(onClick = openVault) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Secure Vault",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
                 IconButton(onClick = { showStreamDialog = true }) {
                     Icon(
                         imageVector = Icons.Default.Language,
@@ -560,10 +548,11 @@ fun HomeScreen(
                                                 },
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                CompactContinueCard(
+                                                HeroMedia(
                                                     mediaItem = singleItem,
                                                     position = singlePos,
-                                                    onClick = onMediaClick,
+                                                    onResumeClick = onMediaClick,
+                                                    onDetailsClick = onMediaDetailsClick,
                                                 )
                                             }
                                         }
@@ -702,7 +691,10 @@ fun HomeScreen(
                             ) {
                                 rowItems.forEach { item ->
                                     Box(modifier = Modifier.weight(1f)) {
-                                        val format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE
+                                        val format = when (selectedFilter) {
+                                            "Audio" -> CardFormat.SQUARE
+                                            else -> CardFormat.LANDSCAPE
+                                        }
                                         MediaCard(
                                             mediaItem = item,
                                             onClick = onMediaClick,

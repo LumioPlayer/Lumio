@@ -42,10 +42,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 
 @Composable
@@ -155,30 +164,50 @@ private fun LumioMiniPlayerLayout(
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
 ) {
-    var totalDragX by remember { mutableFloatStateOf(0f) }
+    val coroutineScope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
     var totalDragY by remember { mutableFloatStateOf(0f) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+            .graphicsLayer {
+                alpha = (1f - (kotlin.math.abs(offsetX.value) / 380f)).coerceIn(0.15f, 1f)
+            }
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragEnd = {
                         if (totalDragY < -40f) {
+                            coroutineScope.launch {
+                                offsetX.animateTo(0f, spring())
+                            }
                             onClick()
-                        } else if (kotlin.math.abs(totalDragX) > 120f) {
-                            onDismissClick?.invoke()
+                        } else if (kotlin.math.abs(offsetX.value) > 110f) {
+                            val target = if (offsetX.value > 0) 600f else -600f
+                            coroutineScope.launch {
+                                offsetX.animateTo(target, tween(180))
+                                onDismissClick?.invoke()
+                                offsetX.snapTo(0f)
+                            }
+                        } else {
+                            coroutineScope.launch {
+                                offsetX.animateTo(0f, spring())
+                            }
                         }
-                        totalDragX = 0f
                         totalDragY = 0f
                     },
                     onDragCancel = {
-                        totalDragX = 0f
+                        coroutineScope.launch {
+                            offsetX.animateTo(0f, spring())
+                        }
                         totalDragY = 0f
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        totalDragX += dragAmount.x
+                        coroutineScope.launch {
+                            offsetX.snapTo(offsetX.value + dragAmount.x)
+                        }
                         totalDragY += dragAmount.y
                     },
                 )
@@ -196,7 +225,7 @@ private fun LumioMiniPlayerLayout(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
@@ -299,7 +328,7 @@ private fun LumioMiniPlayerLayout(
                 IconButton(
                     onClick = onPlayPauseClick,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(LumioTheme.colors.primary),
                 ) {
@@ -315,13 +344,28 @@ private fun LumioMiniPlayerLayout(
                 if (item.isAudio && onNextClick != null) {
                     IconButton(
                         onClick = onNextClick,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(38.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "Next Track",
                             tint = LumioTheme.colors.onSurface,
                             modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                // Queue Action (independent, accessible)
+                if (onQueueClick != null) {
+                    IconButton(
+                        onClick = onQueueClick,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = "Open Queue",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -335,20 +379,8 @@ private fun LumioMiniPlayerLayout(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close player",
-                            tint = LumioTheme.colors.onSurfaceVariant,
+                            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
                             modifier = Modifier.size(18.dp),
-                        )
-                    }
-                } else if (onQueueClick != null) {
-                    IconButton(
-                        onClick = onQueueClick,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = "Open Queue",
-                            tint = LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }

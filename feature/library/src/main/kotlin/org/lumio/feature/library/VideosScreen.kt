@@ -93,6 +93,7 @@ import org.lumio.core.model.playlist.Playlist
 import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import java.io.File
@@ -506,7 +507,8 @@ fun VideosScreen(
         )
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
         if (selectedItemIds.isNotEmpty()) {
             MultiSelectTopBar(
                 selectedCount = selectedItemIds.size,
@@ -784,6 +786,31 @@ fun VideosScreen(
                 }
             }
         }
+    }
+
+        MultiSelectBottomDock(
+            selectedCount = selectedItemIds.size,
+            onShare = {
+                val selected = videos.filter { it.id in selectedItemIds }
+                shareMediaItems(context, selected)
+                selectedItemIds = emptySet()
+            },
+            onAddToPlaylist = {
+                batchPlaylistTargetItems = videos.filter { it.id in selectedItemIds }
+            },
+            onMoveToVault = {
+                selectedItemIds.forEach { onMoveToVault(it) }
+                selectedItemIds = emptySet()
+            },
+            onDelete = {
+                val selected = videos.filter { it.id in selectedItemIds }
+                onDeleteMediaItems(selected)
+                selectedItemIds = emptySet()
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 76.dp),
+        )
     }
 }
 

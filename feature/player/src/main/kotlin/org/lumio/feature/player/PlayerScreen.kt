@@ -170,9 +170,6 @@ fun PlayerRoute(
     }
 
     val handleBack = {
-        if (!isAudio) {
-            viewModel.stopVideo()
-        }
         onBackClick()
     }
 
@@ -887,6 +884,7 @@ fun PlayerScreen(
                 volumeGestureEnabled = uiState.volumeGestureEnabled,
                 brightnessGestureEnabled = uiState.brightnessGestureEnabled,
                 seekGestureEnabled = uiState.seekGestureEnabled,
+                mediaDurationMs = uiState.duration.inWholeMilliseconds,
                 onFastForwardStart = {
                     speedBeforeFastForward = uiState.playbackSpeed
                     isFastForwardingActive = true

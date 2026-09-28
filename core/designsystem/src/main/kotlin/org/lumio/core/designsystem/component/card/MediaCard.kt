@@ -213,7 +213,7 @@ fun MediaCard(
                     style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = if (progress in 0.05f..0.92f) LumioTheme.colors.primary else Color.White,
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(if (mediaItem.isAudio) Alignment.BottomStart else Alignment.BottomEnd)
                         .padding(6.dp)
                         .background(
                             color = Color.Black.copy(alpha = 0.8f),

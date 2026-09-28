@@ -337,6 +337,19 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
 
+            // If mediaItemId already exists within an active contextual queue (e.g. from Playlist, Album, or Multi-select), jump to it directly
+            val activeQueue = playbackEngine.queue.value
+            val activeQueueIdx = activeQueue.indexOfFirst { it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId }
+            if (activeQueueIdx >= 0 && activeQueue.size > 1) {
+                val targetItem = activeQueue[activeQueueIdx]
+                currentMediaItem = targetItem
+                _uiState.update { it.copy(mediaItem = targetItem, isVault = isVault) }
+                loadLyricsFor(targetItem)
+                playbackEngine.playQueueIndex(activeQueueIdx)
+                playbackEngine.play()
+                return@launch
+            }
+
             // Immediately clear stale media item from previous playback to eliminate cover art flash
             _uiState.update {
                 it.copy(
@@ -385,7 +398,8 @@ class PlayerViewModel @Inject constructor(
 
             if (item != null) {
                 currentMediaItem = item
-                val savedPos = if (item.isAudio) null else {
+                val isLongAudio = item.isAudio && item.durationMs >= 15 * 60 * 1000L
+                val savedPos = if (item.isAudio && !isLongAudio) null else {
                     mediaRepository.getPlaybackPosition(item.id).first()
                         ?: (if (item.path.isNotBlank()) mediaRepository.getPlaybackPosition(item.path).first() else null)
                         ?: (if (item.uri.isNotBlank()) mediaRepository.getPlaybackPosition(item.uri).first() else null)
@@ -1653,7 +1667,10 @@ class PlayerViewModel @Inject constructor(
         width: Int? = item.width,
         height: Int? = item.height,
     ): Boolean {
-        if (item.isAudio) return false
+        if (item.isAudio) {
+            // Audio files >= 15 minutes (podcasts, audiobooks, DJ sets) remember playback position
+            return durationMs >= 15 * 60 * 1000L
+        }
         // Short clips, status, meme videos (< 60 seconds) should never have saved positions
         if (durationMs in 1L..<60_000L) return false
         // Portrait social clips (TikTok, Reels, Shorts < 3 minutes)
@@ -1670,14 +1687,15 @@ class PlayerViewModel @Inject constructor(
             if (!prefs.privacy.watchHistoryEnabled) return
 
             val item = currentMediaItem ?: return
-            if (item.isAudio) return // Position restore/resume is exclusively for video
-            val pos = _uiState.value.currentPosition
             val dur = if (_uiState.value.duration > Duration.ZERO) {
                 _uiState.value.duration
             } else {
                 item.durationMs.milliseconds
             }
             val durMs = dur.inWholeMilliseconds
+            val isLongAudio = item.isAudio && durMs >= 15 * 60 * 1000L
+            if (item.isAudio && !isLongAudio) return // Position restore/resume for audio is exclusively for long-form (>15 min)
+            val pos = _uiState.value.currentPosition
             val width = _uiState.value.videoWidth ?: item.width
             val height = _uiState.value.videoHeight ?: item.height
 

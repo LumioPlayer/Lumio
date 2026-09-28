@@ -35,6 +35,10 @@ interface PlaybackEngine {
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
+    suspend fun loadQueue(items: List<MediaItem>, startIndex: Int = 0, startPosition: Duration = Duration.ZERO) {
+        val target = items.getOrNull(startIndex) ?: return
+        load(target, items, startPosition)
+    }
     fun play()
     fun pause()
     fun seekTo(position: Duration)

@@ -299,6 +299,57 @@ fun SubtitleTrackSheet(
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
+            // Live Subtitle Preview Box
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile)
+                    .height(72.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = Color.Black.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val previewTextColor = style.color.composeColor.copy(alpha = style.opacity.coerceIn(0.1f, 1.0f))
+                    val previewBgColor = when (style.background) {
+                        SubtitleBackground.NONE -> Color.Transparent
+                        SubtitleBackground.SEMI_TRANSPARENT -> Color.Black.copy(alpha = 0.65f)
+                        SubtitleBackground.OPAQUE -> Color.Black
+                    }
+                    val previewShadow = when (style.edgeType) {
+                        SubtitleEdgeType.NONE -> null
+                        SubtitleEdgeType.OUTLINE -> androidx.compose.ui.graphics.Shadow(color = Color.Black, offset = Offset(0f, 0f), blurRadius = 6f)
+                        SubtitleEdgeType.SHADOW -> androidx.compose.ui.graphics.Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(3f, 3f), blurRadius = 4f)
+                    }
+                    val previewAlign = when (style.horizontalAlignment) {
+                        SubtitleHorizontalAlignment.LEFT -> TextAlign.Left
+                        SubtitleHorizontalAlignment.CENTER -> TextAlign.Center
+                        SubtitleHorizontalAlignment.RIGHT -> TextAlign.Right
+                    }
+
+                    Text(
+                        text = "The quick brown fox jumps over the lazy dog.",
+                        color = previewTextColor,
+                        fontSize = (style.effectiveSizeSp.coerceIn(12f, 22f)).sp,
+                        textAlign = previewAlign,
+                        style = androidx.compose.ui.text.TextStyle(
+                            shadow = previewShadow,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        modifier = Modifier
+                            .background(previewBgColor, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1535,31 +1586,50 @@ fun MediaInfoSheet(
                     if (!isAudio) {
                         // Video Section
                         SectionHeader(title = "VIDEO")
-                        MonoInfoRow(label = "Container", value = container)
-                        MonoInfoRow(label = "Codec", value = videoCodec)
-                        MonoInfoRow(label = "Profile", value = videoProfile)
-                        MonoInfoRow(label = "Resolution", value = resolution)
-                        MonoInfoRow(label = "Frame rate", value = frameRate)
-                        MonoInfoRow(label = "Bitrate", value = videoBitrate)
-                        MonoInfoRow(label = "Color Space", value = colorSpace)
-                        MonoInfoRow(label = "HDR Format", value = hdrFormat)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoCardTile("Container", container, Modifier.weight(1f))
+                            InfoCardTile("Codec", videoCodec, Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoCardTile("Resolution", resolution, Modifier.weight(1f))
+                            InfoCardTile("Frame rate", frameRate, Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoCardTile("Bitrate", videoBitrate, Modifier.weight(1f))
+                            InfoCardTile("Profile", videoProfile, Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoCardTile("Color Space", colorSpace, Modifier.weight(1f))
+                            InfoCardTile("HDR Format", hdrFormat, Modifier.weight(1f))
+                        }
 
                         Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
                     }
 
                     // Audio Section
                     SectionHeader(title = "AUDIO & DECODING")
-                    MonoInfoRow(label = "Quality Tier", value = qualityInfo.badgeText)
-                    MonoInfoRow(label = "Format", value = qualityInfo.formatFormatted)
-                    qualityInfo.bitDepthFormatted?.let { bitDepth ->
-                        MonoInfoRow(label = "Bit Depth", value = bitDepth)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoCardTile("Quality Tier", qualityInfo.badgeText, Modifier.weight(1f))
+                        InfoCardTile("Format", qualityInfo.formatFormatted, Modifier.weight(1f))
                     }
-                    MonoInfoRow(label = "Sample rate", value = sampleRate)
-                    MonoInfoRow(label = "Channels", value = qualityInfo.channelLayoutFormatted ?: audioChannels)
-                    MonoInfoRow(label = "Bitrate", value = audioBitrate)
-                    MonoInfoRow(
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoCardTile("Sample rate", sampleRate, Modifier.weight(1f))
+                        InfoCardTile("Bit Depth", qualityInfo.bitDepthFormatted ?: "16-bit", Modifier.weight(1f))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoCardTile("Channels", qualityInfo.channelLayoutFormatted ?: audioChannels, Modifier.weight(1f))
+                        InfoCardTile("Bitrate", audioBitrate, Modifier.weight(1f))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InfoCardTile(
                         label = "Decoder Engine",
                         value = if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform",
+                        modifier = Modifier.fillMaxWidth(),
                     )
 
                     Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
@@ -1567,13 +1637,26 @@ fun MediaInfoSheet(
                     // Subtitles Section
                     SectionHeader(title = "SUBTITLES")
                     if (subtitles.isEmpty()) {
-                        MonoInfoRow(label = "Embedded", value = "None")
+                        InfoCardTile("Embedded", "None", Modifier.fillMaxWidth())
                     } else {
-                        subtitles.forEach { sub ->
-                            MonoInfoRow(
-                                label = sub.label ?: sub.language ?: "Track ${sub.id}",
-                                value = sub.codec ?: "SRT",
-                            )
+                        subtitles.chunked(2).forEach { pair ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                InfoCardTile(
+                                    label = pair[0].label ?: pair[0].language ?: "Track ${pair[0].id}",
+                                    value = pair[0].codec ?: "SRT",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (pair.size > 1) {
+                                    InfoCardTile(
+                                        label = pair[1].label ?: pair[1].language ?: "Track ${pair[1].id}",
+                                        value = pair[1].codec ?: "SRT",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                         }
                     }
 
@@ -1666,6 +1749,44 @@ private fun MonoInfoRow(label: String, value: String) {
             ),
             color = LumioTheme.colors.onSurface,
         )
+    }
+}
+
+@Composable
+private fun InfoCardTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.7f),
+        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = label.uppercase(),
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    fontSize = 10.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = value,
+                style = LumioTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                ),
+                color = LumioTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

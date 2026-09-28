@@ -151,23 +151,7 @@ fun PlaybackControls(
                         end = LumioTheme.spacing.space16,
                         top = 12.dp,
                         bottom = LumioTheme.spacing.space4,
-                    )
-                    .pointerInput(Unit) {
-                        var dragY = 0f
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (dragY > 60f) {
-                                    onBackClick()
-                                }
-                                dragY = 0f
-                            },
-                            onDragCancel = { dragY = 0f },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragY += dragAmount
-                            },
-                        )
-                    },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBackClick) {
@@ -444,31 +428,61 @@ fun PlaybackControls(
                         exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.9f),
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
+                        val media = uiState.mediaItem
+                        val mediaUri = media?.uri?.ifBlank { media.path } ?: media?.path
+                        val targetMs = seekSliderValue.toLong()
+                        val diffMs = targetMs - uiState.currentPosition.inWholeMilliseconds
+                        val diffSec = diffMs / 1000L
+
                         androidx.compose.material3.Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color.Black.copy(alpha = 0.85f),
+                            color = Color.Black.copy(alpha = 0.9f),
                             border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
                             modifier = Modifier.padding(bottom = 6.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(4.dp),
                             ) {
-                                val targetMs = seekSliderValue.toLong()
-                                val diffMs = targetMs - uiState.currentPosition.inWholeMilliseconds
-                                val diffSec = diffMs / 1000L
-                                Text(
-                                    text = TimeFormatter.formatDuration(targetMs),
-                                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                )
-                                if (diffSec != 0L) {
-                                    Text(
-                                        text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
-                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = VideoOverlayAccent,
+                                if (media != null && !media.isAudio && !mediaUri.isNullOrBlank()) {
+                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                    val imageRequest = remember(mediaUri, (targetMs / 1000L)) {
+                                        coil.request.ImageRequest.Builder(context)
+                                            .data(mediaUri)
+                                            .setParameter("coil#video_frame_millis", targetMs, targetMs.toString())
+                                            .crossfade(true)
+                                            .build()
+                                    }
+                                    coil.compose.AsyncImage(
+                                        model = imageRequest,
+                                        contentDescription = "Seek Frame Preview",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier
+                                            .width(128.dp)
+                                            .height(72.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black),
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = TimeFormatter.formatDuration(targetMs),
+                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                    )
+                                    if (diffSec != 0L) {
+                                        Text(
+                                            text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = VideoOverlayAccent,
+                                        )
+                                    }
                                 }
                             }
                         }
