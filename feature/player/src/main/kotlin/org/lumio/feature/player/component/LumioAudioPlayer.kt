@@ -433,6 +433,10 @@ fun LumioAudioPlayer(
                     // Left balancing spacer so artwork remains horizontally centered on screen
                     Spacer(modifier = Modifier.width(32.dp))
 
+                    var totalArtworkDragX by remember { mutableFloatStateOf(0f) }
+                    var totalArtworkDragY by remember { mutableFloatStateOf(0f) }
+                    var dragDirection by remember { mutableStateOf<Int?>(null) }
+
                     // Artwork Container with Ambient Glow & Gesture Zone
                     Box(
                         modifier = Modifier
@@ -442,22 +446,58 @@ fun LumioAudioPlayer(
                             .pointerInput(Unit) {
                                 detectDragGestures(
                                     onDragStart = {
-                                        isDraggingVolume = true
-                                        isVolumeVisible = true
-                                        localVolume = uiState.systemVolume
-                                        volumeTouchKey = System.currentTimeMillis()
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        totalArtworkDragX = 0f
+                                        totalArtworkDragY = 0f
+                                        dragDirection = null
                                     },
                                     onDragEnd = {
-                                        isDraggingVolume = false
-                                        volumeTouchKey = System.currentTimeMillis()
+                                        if (dragDirection == 1) {
+                                            if (totalArtworkDragX < -80f) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onPlayNext()
+                                            } else if (totalArtworkDragX > 80f) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onPlayPrevious()
+                                            }
+                                        } else if (dragDirection == 2) {
+                                            isDraggingVolume = false
+                                            volumeTouchKey = System.currentTimeMillis()
+                                        }
+                                        totalArtworkDragX = 0f
+                                        totalArtworkDragY = 0f
+                                        dragDirection = null
                                     },
                                     onDragCancel = {
-                                        isDraggingVolume = false
-                                        volumeTouchKey = System.currentTimeMillis()
+                                        if (dragDirection == 2) {
+                                            isDraggingVolume = false
+                                            volumeTouchKey = System.currentTimeMillis()
+                                        }
+                                        totalArtworkDragX = 0f
+                                        totalArtworkDragY = 0f
+                                        dragDirection = null
                                     },
                                     onDrag = { change, dragAmount ->
-                                        if (Math.abs(dragAmount.y) > Math.abs(dragAmount.x)) {
+                                        totalArtworkDragX += dragAmount.x
+                                        totalArtworkDragY += dragAmount.y
+
+                                        if (dragDirection == null) {
+                                            val absX = kotlin.math.abs(totalArtworkDragX)
+                                            val absY = kotlin.math.abs(totalArtworkDragY)
+                                            if (absX > 15f || absY > 15f) {
+                                                dragDirection = if (absX > absY) 1 else 2
+                                                if (dragDirection == 2) {
+                                                    isDraggingVolume = true
+                                                    isVolumeVisible = true
+                                                    localVolume = uiState.systemVolume
+                                                    volumeTouchKey = System.currentTimeMillis()
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            }
+                                        }
+
+                                        if (dragDirection == 1) {
+                                            change.consume()
+                                        } else if (dragDirection == 2) {
                                             change.consume()
                                             isVolumeVisible = true
                                             volumeTouchKey = System.currentTimeMillis()
@@ -485,8 +525,6 @@ fun LumioAudioPlayer(
                                 ),
                         )
 
-                        var totalArtworkDragX by remember { mutableFloatStateOf(0f) }
-
                         Card(
                             shape = RoundedCornerShape(24.dp),
                             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
@@ -498,28 +536,7 @@ fun LumioAudioPlayer(
                                     shape = RoundedCornerShape(24.dp),
                                     spotColor = animatedDominant.copy(alpha = 0.35f),
                                 )
-                                .clip(RoundedCornerShape(24.dp))
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragEnd = {
-                                            if (totalArtworkDragX < -80f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onPlayNext()
-                                            } else if (totalArtworkDragX > 80f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onPlayPrevious()
-                                            }
-                                            totalArtworkDragX = 0f
-                                        },
-                                        onDragCancel = {
-                                            totalArtworkDragX = 0f
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            totalArtworkDragX += dragAmount.x
-                                        },
-                                    )
-                                },
+                                .clip(RoundedCornerShape(24.dp)),
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 AnimatedContent(
