@@ -15,8 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Close
+
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -267,8 +266,8 @@ private fun LumioMiniPlayerLayout(
                     var audioImageLoaded by remember(uri) { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(44.dp)
+                            .clip(LumioTheme.customShapes.control)
                             .background(LumioTheme.colors.surfaceContainerHighest),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -295,9 +294,9 @@ private fun LumioMiniPlayerLayout(
                     var videoImageLoaded by remember(uri) { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .width(58.dp)
+                            .width(56.dp)
                             .height(34.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(LumioTheme.customShapes.control)
                             .background(LumioTheme.colors.surfaceContainerHighest),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -354,7 +353,7 @@ private fun LumioMiniPlayerLayout(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 // Play/Pause Action
                 IconButton(
@@ -383,36 +382,6 @@ private fun LumioMiniPlayerLayout(
                             contentDescription = "Next Track",
                             tint = LumioTheme.colors.onSurface,
                             modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-
-                // Queue Action (independent, accessible)
-                if (onQueueClick != null) {
-                    IconButton(
-                        onClick = onQueueClick,
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = "Open Queue",
-                            tint = LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                // Dedicated Dismiss / Close Action
-                if (onDismissClick != null) {
-                    IconButton(
-                        onClick = onDismissClick,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close player",
-                            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
-                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
