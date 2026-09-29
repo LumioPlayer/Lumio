@@ -1,10 +1,10 @@
 package org.lumio.core.designsystem.component.topbar
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
@@ -43,11 +42,11 @@ fun MultiSelectTopBar(
     totalCount: Int,
     onClearSelection: () -> Unit,
     onToggleSelectAll: () -> Unit,
-    onShare: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onMoveToVault: () -> Unit,
-    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onShare: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {},
+    onMoveToVault: () -> Unit = {},
+    onDelete: () -> Unit = {},
 ) {
     TopAppBar(
         title = {
@@ -72,34 +71,6 @@ fun MultiSelectTopBar(
                     imageVector = Icons.Default.SelectAll,
                     contentDescription = if (selectedCount == totalCount) "Deselect all" else "Select all",
                     tint = LumioTheme.colors.onSurface,
-                )
-            }
-            IconButton(onClick = onShare) {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = "Share",
-                    tint = LumioTheme.colors.onSurface,
-                )
-            }
-            IconButton(onClick = onAddToPlaylist) {
-                Icon(
-                    imageVector = Icons.Default.PlaylistAdd,
-                    contentDescription = "Add to playlist",
-                    tint = LumioTheme.colors.onSurface,
-                )
-            }
-            IconButton(onClick = onMoveToVault) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "Move to private vault",
-                    tint = LumioTheme.colors.onSurface,
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete selected",
-                    tint = LumioTheme.colors.error,
                 )
             }
         },
@@ -129,7 +100,7 @@ fun MultiSelectBottomDock(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = LumioTheme.customShapes.dock,
             color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.95f),
             tonalElevation = 8.dp,
             shadowElevation = 8.dp,
@@ -150,7 +121,7 @@ fun MultiSelectBottomDock(
                 }
                 IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(40.dp)) {
                     Icon(
-                        imageVector = Icons.Default.PlaylistAdd,
+                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                         contentDescription = "Add to playlist",
                         tint = LumioTheme.colors.onSurface,
                         modifier = Modifier.size(20.dp),
