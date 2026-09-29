@@ -311,14 +311,13 @@ fun MediaDetailedListItem(
                 }
                 if (formatBadge != null) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = LumioTheme.customShapes.indicator,
                         color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
                         modifier = Modifier.padding(start = 2.dp),
                     ) {
                         Text(
                             text = formatBadge,
                             style = LumioTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = LumioTheme.colors.primary,
@@ -364,7 +363,7 @@ fun MediaDetailedListItem(
             if (metaFormatted.isNotEmpty()) {
                 Text(
                     text = metaFormatted,
-                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.outline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -517,7 +516,7 @@ fun FolderDetailedListItem(
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
-                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.outline,
                 )
             }
