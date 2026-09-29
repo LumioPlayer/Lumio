@@ -58,13 +58,12 @@ fun HeroMedia(
     thumbnailUrl: Any? = null,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
-    val percentWatched = (progress * 100).toInt().coerceIn(0, 100)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9.5f)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(LumioTheme.customShapes.cardLarge)
             .clickable { onResumeClick(mediaItem) },
     ) {
         // Background Artwork
@@ -99,29 +98,12 @@ fun HeroMedia(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.35f to Color(0x33000000),
-                        0.7f to Color(0xCC000000),
-                        1.0f to Color(0xEE000000),
+                        0.40f to Color(0x22000000),
+                        0.75f to Color(0xBB000000),
+                        1.0f to Color(0xF0000000),
                     ),
                 ),
         )
-
-        // Top Right: "XX% watched" badge
-        if (percentWatched > 0) {
-            Text(
-                text = "$percentWatched% watched",
-                style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                color = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(14.dp)
-                    .background(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(12.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
 
         // Content Layer
         Column(
@@ -130,23 +112,17 @@ fun HeroMedia(
                 .padding(16.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
-            // "Continue Watching" pill badge
-            Box(
-                modifier = Modifier
-                    .background(
-                        color = Color.White.copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(12.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = if (mediaItem.isAudio) "Continue Listening" else "Continue Watching",
-                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                    color = Color.Black,
-                )
-            }
+            // Context Tag
+            Text(
+                text = if (mediaItem.isAudio) "CONTINUE LISTENING" else "CONTINUE WATCHING",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                ),
+                color = LumioTheme.colors.primary,
+            )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Title
             Text(
@@ -157,9 +133,9 @@ fun HeroMedia(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            // Subtitle: e.g. "12:45 / 24:17 • 720p"
+            // Subtitle: e.g. "12:45 / 24:17 • 720p • 12m left"
             val currentPosMs = position?.positionMs ?: 0L
             val totalDurMs = if (mediaItem.durationMs > 0) mediaItem.durationMs else position?.durationMs ?: 0L
             val subtitleInfo = buildString {
@@ -172,12 +148,17 @@ fun HeroMedia(
                     if (isNotEmpty()) append(" • ")
                     append(it)
                 }
+                val remainingMs = (totalDurMs - currentPosMs).coerceAtLeast(0L)
+                if (remainingMs > 60_000L) {
+                    if (isNotEmpty()) append(" • ")
+                    append("${remainingMs / 60_000L}m left")
+                }
             }
 
             if (subtitleInfo.isNotBlank()) {
                 Text(
                     text = subtitleInfo,
-                    style = LumioTheme.typography.labelSmall,
+                    style = LumioTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.75f),
                     maxLines = 1,
                 )
@@ -185,13 +166,13 @@ fun HeroMedia(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Orange Progress Bar
+            // Progress Bar
             LinearProgressIndicator(
                 progress = { progress.coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.5.dp)
-                    .clip(RoundedCornerShape(2.dp)),
+                    .height(3.dp)
+                    .clip(LumioTheme.customShapes.indicator),
                 color = LumioTheme.colors.primary,
                 trackColor = Color.White.copy(alpha = 0.25f),
             )
@@ -203,41 +184,39 @@ fun HeroMedia(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Resume Button (White pill with black text/icon for maximum vibrant contrast against dark cinematic backdrop)
+                // Resume Button
                 Button(
                     onClick = { onResumeClick(mediaItem) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black,
+                        containerColor = LumioTheme.colors.primary,
+                        contentColor = LumioTheme.colors.onPrimary,
                     ),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = LumioTheme.customShapes.pill,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = Color.Black,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (progress > 0f) "Resume" else "Play",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black,
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     )
                 }
 
                 if (progress > 0f) {
-                    // Start Over Button (Dark translucent with subtle outline)
+                    // Start Over Button
                     OutlinedButton(
                         onClick = { onStartOverClick(mediaItem) },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = LumioTheme.customShapes.pill,
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = Color.Black.copy(alpha = 0.45f),
                             contentColor = Color.White,
                         ),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Replay,
@@ -246,23 +225,27 @@ fun HeroMedia(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Start Over", color = Color.White, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Start Over",
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White,
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // More Button
+                // Details Button
                 IconButton(
                     onClick = { onDetailsClick(mediaItem) },
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.45f)),
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = "More options",
+                        contentDescription = "Details",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp),
                     )
