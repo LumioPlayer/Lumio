@@ -63,6 +63,9 @@ import org.lumio.feature.library.MusicRoute
 import org.lumio.feature.library.OnboardingScreen
 import org.lumio.feature.library.SearchRoute
 import org.lumio.feature.library.VideosRoute
+import org.lumio.core.model.media.MediaItem
+import org.lumio.feature.player.PlayerUiState
+import org.lumio.feature.player.component.MediaInfoSheet
 import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.playlists.PlaylistsRoute
@@ -95,6 +98,7 @@ fun LumioApp(
     modifier: Modifier = Modifier,
     initialMediaUri: String? = null,
     onResetInitialMediaUri: () -> Unit = {},
+    onPlayerActiveChanged: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
     viewModel: MainViewModel = hiltViewModel(),
 ) {
@@ -145,6 +149,12 @@ fun LumioApp(
 
     val isOnboardingScreen = currentRoute?.contains("Onboarding") == true
     val isPlayerScreen = currentRoute?.contains("Player") == true
+
+    LaunchedEffect(isPlayerScreen) {
+        onPlayerActiveChanged(isPlayerScreen)
+    }
+
+    var selectedDetailsMediaItem by remember { mutableStateOf<MediaItem?>(null) }
 
     val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -208,7 +218,7 @@ fun LumioApp(
                     onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
                     onVaultClick = { navController.navigate(Route.Vault) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
+                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     onSearchClick = { navController.navigate(Route.Search()) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onHistoryClick = { navController.navigate(Route.History) },
@@ -237,7 +247,7 @@ fun LumioApp(
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { navController.navigate(Route.Search()) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
-                    onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
+                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                 )
             }
 
@@ -252,7 +262,7 @@ fun LumioApp(
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { navController.navigate(Route.Search(filter = "AUDIO")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
-                    onMediaDetailsClick = { item -> navController.navigate(Route.Diagnostics(item.id)) },
+                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                 )
             }
 
@@ -389,6 +399,7 @@ fun LumioApp(
             ) {
                 FavoritesRoute(
                     onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onBackClick = { navController.popBackStack() },
                 )
             }
 
@@ -411,6 +422,7 @@ fun LumioApp(
                 popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
             ) {
                 SettingsRoute(
+                    onBackClick = { navController.popBackStack() },
                     onVaultClick = { navController.navigate(Route.Vault) },
                 )
             }
@@ -495,7 +507,11 @@ fun LumioApp(
             r.contains("Route.Vault") ||
             r.contains("Route.Diagnostics") ||
             r.contains("Route.Player") ||
-            r.contains("Route.Onboarding")
+            r.contains("Route.Onboarding") ||
+            r.contains("Route.Settings") ||
+            r.contains("Route.History") ||
+            r.contains("Route.Favorites") ||
+            r.contains("Route.Playlists")
         } ?: false
 
         val isImeVisible = WindowInsets.isImeVisible
@@ -569,6 +585,13 @@ fun LumioApp(
                     viewModel.playQueueIndex(index)
                 },
                 onDismiss = { showMiniPlayerQueue = false },
+            )
+        }
+
+        selectedDetailsMediaItem?.let { item ->
+            MediaInfoSheet(
+                uiState = PlayerUiState(mediaItem = item),
+                onDismiss = { selectedDetailsMediaItem = null },
             )
         }
     }
