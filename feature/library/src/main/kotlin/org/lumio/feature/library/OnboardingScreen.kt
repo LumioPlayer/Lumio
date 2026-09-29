@@ -113,6 +113,14 @@ fun OnboardingScreen(
         hasPermission = PermissionUtils.hasMediaPermission(context)
     }
 
+    val completePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        hasPermission = PermissionUtils.hasMediaPermission(context)
+        viewModel.completeOnboarding(currentTheme)
+        onCompleteOnboarding()
+    }
+
     val pagerState = rememberPagerState(pageCount = { 3 })
 
     Surface(
@@ -235,10 +243,11 @@ fun OnboardingScreen(
                             }
                         } else {
                             if (!hasPermission) {
-                                permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
+                                completePermissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
+                            } else {
+                                viewModel.completeOnboarding(currentTheme)
+                                onCompleteOnboarding()
                             }
-                            viewModel.completeOnboarding(currentTheme)
-                            onCompleteOnboarding()
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
