@@ -422,17 +422,13 @@ fun LumioAudioPlayer(
             ) {
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 2A. Coordinated Album Art Card with Ambient Glow & Outside Right-side Vertical Volume Bar
-                Row(
+                // 2A. Coordinated Album Art Card with Ambient Glow & Floating Side Volume Bar
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    // Left balancing spacer so artwork remains horizontally centered on screen
-                    Spacer(modifier = Modifier.width(32.dp))
-
                     var totalArtworkDragX by remember { mutableFloatStateOf(0f) }
                     var totalArtworkDragY by remember { mutableFloatStateOf(0f) }
                     var dragDirection by remember { mutableStateOf<Int?>(null) }
@@ -440,8 +436,7 @@ fun LumioAudioPlayer(
                     // Artwork Container with Ambient Glow & Gesture Zone
                     Box(
                         modifier = Modifier
-                            .weight(1f, fill = false)
-                            .sizeIn(maxWidth = 260.dp, maxHeight = 260.dp)
+                            .sizeIn(maxWidth = 280.dp, maxHeight = 280.dp)
                             .aspectRatio(1f)
                             .pointerInput(Unit) {
                                 detectDragGestures(
@@ -526,17 +521,17 @@ fun LumioAudioPlayer(
                         )
 
                         Card(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = LumioTheme.customShapes.cardLarge,
                             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                             colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .shadow(
                                     elevation = 12.dp,
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = LumioTheme.customShapes.cardLarge,
                                     spotColor = animatedDominant.copy(alpha = 0.35f),
                                 )
-                                .clip(RoundedCornerShape(24.dp)),
+                                .clip(LumioTheme.customShapes.cardLarge),
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 AnimatedContent(
@@ -571,10 +566,10 @@ fun LumioAudioPlayer(
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .padding(bottom = 12.dp)
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(LumioTheme.customShapes.pill)
                                             .clickable { onToggleAudioMode() },
                                         color = Color.Black.copy(alpha = 0.70f),
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = LumioTheme.customShapes.pill,
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -590,8 +585,7 @@ fun LumioAudioPlayer(
                                             Text(
                                                 text = "Watch Video",
                                                 color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
+                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                             )
                                         }
                                     }
@@ -600,18 +594,17 @@ fun LumioAudioPlayer(
                         }
                     }
 
-                    // Outside Right-side Vertical Volume Bar
+                    // Floating Vertical Volume Bar overlay on the right edge
                     Box(
                         modifier = Modifier
-                            .width(40.dp)
-                            .height(260.dp),
-                        contentAlignment = Alignment.CenterStart,
+                            .align(Alignment.CenterEnd)
+                            .height(240.dp),
+                        contentAlignment = Alignment.CenterEnd,
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isVolumeVisible,
                             enter = fadeIn(tween(150)) + slideInHorizontally(tween(150)) { it / 2 },
                             exit = fadeOut(tween(250)) + slideOutHorizontally(tween(250)) { it / 2 },
-                            modifier = Modifier.padding(start = 2.dp),
                         ) {
                             VerticalVolumeProgressBar(
                                 volume = if (isDraggingVolume) localVolume else uiState.systemVolume,
