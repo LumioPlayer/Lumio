@@ -77,6 +77,7 @@ import java.util.Locale
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
+    onBackClick: (() -> Unit)? = null,
     onVaultClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -152,6 +153,7 @@ fun SettingsRoute(
                     onConsentRequired = { req -> deleteConsentLauncher.launch(req) }
                 )
             },
+            onBackClick = onBackClick,
             modifier = Modifier.padding(contentPadding),
         )
     }
@@ -191,6 +193,7 @@ fun SettingsScreen(
     onAuditStorage: () -> Unit = {},
     onCleanGhosts: () -> Unit = {},
     onDeleteDuplicate: (MediaItem) -> Unit = {},
+    onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Dialog state holder
@@ -200,7 +203,10 @@ fun SettingsScreen(
     val fragmentActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
 
     Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(title = "Settings")
+        LumioTopBar(
+            title = "Settings",
+            onBackClick = onBackClick,
+        )
 
         LazyColumn(
             modifier = Modifier
