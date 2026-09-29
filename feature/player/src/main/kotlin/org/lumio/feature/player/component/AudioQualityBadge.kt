@@ -91,11 +91,11 @@ fun AudioQualityBadge(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = LumioTheme.customShapes.pill,
         border = borderStroke,
         color = Color.Transparent,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(LumioTheme.customShapes.pill)
             .then(
                 if (onClick != null) {
                     Modifier.clickable {
