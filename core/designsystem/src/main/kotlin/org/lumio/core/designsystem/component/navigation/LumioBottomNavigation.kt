@@ -1,10 +1,7 @@
 package org.lumio.core.designsystem.component.navigation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
@@ -44,7 +41,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
 
 enum class LumioNavDestination(
@@ -109,18 +105,8 @@ fun LumioBottomNavigation(
                     )
                     val indicatorColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary.copy(alpha = 0.16f) else Color.Transparent,
-                        animationSpec = tween(180),
+                        animationSpec = tween(150),
                         label = "bottomNavIndicatorColor",
-                    )
-                    val indicatorWidth by animateDpAsState(
-                        targetValue = if (selected) 52.dp else 36.dp,
-                        animationSpec = tween(180),
-                        label = "bottomNavIndicatorWidth",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.06f else 1.0f,
-                        animationSpec = tween(180),
-                        label = "bottomNavIconScale",
                     )
 
                     Box(
@@ -139,9 +125,9 @@ fun LumioBottomNavigation(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(indicatorWidth)
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(15.dp))
+                                    .width(52.dp)
+                                    .height(28.dp)
+                                    .clip(CircleShape)
                                     .background(indicatorColor),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -149,23 +135,16 @@ fun LumioBottomNavigation(
                                     imageVector = destination.icon,
                                     contentDescription = destination.contentDescription,
                                     tint = iconColor,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        },
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
                             Text(
                                 text = destination.title,
                                 style = LumioTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 ),
                                 color = textColor,
                                 maxLines = 1,
