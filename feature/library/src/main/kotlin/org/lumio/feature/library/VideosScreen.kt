@@ -144,7 +144,7 @@ class VideosViewModel @Inject constructor(
     private val _selectedCategory = MutableStateFlow("All")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    val categories = listOf("All", "Movies", "Shows", "Shorts", "Folders")
+    val categories = listOf("All", "Movies", "Shows", "Shorts")
 
     val allVideos: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isVideo } }
@@ -825,7 +825,7 @@ private fun ResumeWatchingBanner(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
+        shape = LumioTheme.customShapes.mediaCard,
         color = LumioTheme.colors.surfaceContainer,
         tonalElevation = 2.dp,
     ) {
@@ -836,7 +836,7 @@ private fun ResumeWatchingBanner(
             Box(
                 modifier = Modifier
                     .size(width = 80.dp, height = 48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(LumioTheme.customShapes.control),
             ) {
                 AsyncImage(
                     model = mediaItem.uri,
@@ -845,7 +845,7 @@ private fun ResumeWatchingBanner(
                     modifier = Modifier.fillMaxSize(),
                 )
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
+                    shape = LumioTheme.customShapes.indicator,
                     color = LumioTheme.colors.scrim.copy(alpha = 0.6f),
                     modifier = Modifier.align(Alignment.Center).size(24.dp),
                 ) {
@@ -865,7 +865,7 @@ private fun ResumeWatchingBanner(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Resume Watching",
-                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = LumioTheme.colors.primary,
                 )
                 Text(
