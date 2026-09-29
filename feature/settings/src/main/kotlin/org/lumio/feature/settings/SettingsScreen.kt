@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -733,11 +734,19 @@ fun SettingsScreen(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Lumio Media Player", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                        Text("Version 1.0.0 (Production Build)", style = LumioTheme.typography.bodyMedium, color = LumioTheme.colors.primary)
-                        Text("Architecture: Multi-Module Clean Architecture + UDF", style = LumioTheme.typography.bodySmall)
-                        Text("Engine: AndroidX Media3 1.4.1 (ExoPlayer)", style = LumioTheme.typography.bodySmall)
-                        Text("UI: 100% Jetpack Compose + Material 3", style = LumioTheme.typography.bodySmall)
-                        Text("Engineered for privacy, battery efficiency, and cinematic playback.", style = LumioTheme.typography.bodySmall, color = LumioTheme.colors.onSurfaceVariant)
+                        Text("Version 1.0.0", style = LumioTheme.typography.bodyMedium, color = LumioTheme.colors.primary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "A modern, open, and offline media player designed for high-fidelity audio and cinematic video playback.",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            "No ads. No tracking. Pure local playback.",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
                     }
                 },
                 confirmButton = {
@@ -813,10 +822,13 @@ private fun LicenseItem(name: String, license: String) {
 @Composable
 private fun SettingsSectionHeader(title: String) {
     Text(
-        text = title,
-        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        text = title.uppercase(),
+        style = LumioTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.1.sp,
+        ),
         color = LumioTheme.colors.primary,
-        modifier = Modifier.padding(vertical = LumioTheme.spacing.space8),
+        modifier = Modifier.padding(top = LumioTheme.spacing.space12, bottom = LumioTheme.spacing.space4),
     )
 }
 
@@ -850,6 +862,14 @@ private fun SettingsClickableItem(
         if (trailing != null) {
             Spacer(modifier = Modifier.width(8.dp))
             trailing()
+        } else {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                contentDescription = null,
+                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.4f),
+                modifier = Modifier.size(14.dp),
+            )
         }
     }
 }
