@@ -141,7 +141,7 @@ fun PlaybackControls(
                     ),
                 ),
         ) {
-            // Top Bar with increased top & right margin
+            // Top Bar with clean breathing room
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -149,8 +149,8 @@ fun PlaybackControls(
                     .statusBarsPadding()
                     .padding(
                         start = LumioTheme.spacing.space8,
-                        end = LumioTheme.spacing.space16,
-                        top = 12.dp,
+                        end = LumioTheme.spacing.space8,
+                        top = 8.dp,
                         bottom = LumioTheme.spacing.space4,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
@@ -167,49 +167,12 @@ fun PlaybackControls(
 
                 Text(
                     text = uiState.mediaItem?.title ?: "",
-                    style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-
-                IconButton(onClick = onToggleAudioMode) {
-                    Icon(
-                        imageVector = Icons.Default.Headphones,
-                        contentDescription = "Play as Audio",
-                        tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                    )
-                }
-
-                // Equalizer Tab / Action
-                IconButton(onClick = { onShowSheet(ActiveSheet.EQUALIZER) }) {
-                    Icon(
-                        imageVector = Icons.Default.GraphicEq,
-                        contentDescription = "Equalizer",
-                        tint = if (uiState.equalizerState.isEnabled) VideoOverlayAccent else Color.White,
-                    )
-                }
-
-                // Screenshot / GIF Action (Tap for Screenshot, Hold for 5s GIF)
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = { onTakeScreenshot() },
-                                onLongPress = { onRecordGif() },
-                            )
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CameraAlt,
-                        contentDescription = "Take Screenshot (Tap) / Record GIF (Hold)",
-                        tint = Color.White,
-                    )
-                }
 
                 // Lock Screen Action
                 IconButton(onClick = onToggleLock) {
@@ -326,7 +289,7 @@ fun PlaybackControls(
                         ) {
                             Surface(
                                 onClick = { onStepFrame(-1) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = LumioTheme.customShapes.mediaCard,
                                 color = Color.Black.copy(alpha = 0.75f),
                                 border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.45f)),
                                 shadowElevation = 4.dp,
@@ -352,7 +315,7 @@ fun PlaybackControls(
 
                             Surface(
                                 onClick = { onStepFrame(1) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = LumioTheme.customShapes.mediaCard,
                                 color = Color.Black.copy(alpha = 0.75f),
                                 border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.45f)),
                                 shadowElevation = 4.dp,
@@ -386,7 +349,7 @@ fun PlaybackControls(
                         modifier = Modifier.offset(y = (-72).dp),
                     ) {
                         androidx.compose.material3.Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = LumioTheme.customShapes.mediaCard,
                             color = Color.Black.copy(alpha = 0.85f),
                             border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
                         ) {
@@ -436,7 +399,7 @@ fun PlaybackControls(
                         val diffSec = diffMs / 1000L
 
                         androidx.compose.material3.Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = LumioTheme.customShapes.mediaCard,
                             color = Color.Black.copy(alpha = 0.9f),
                             border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
                             modifier = Modifier.padding(bottom = 6.dp),
@@ -461,7 +424,7 @@ fun PlaybackControls(
                                         modifier = Modifier
                                             .width(128.dp)
                                             .height(72.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(LumioTheme.customShapes.control)
                                             .background(Color.Black),
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -553,7 +516,7 @@ fun PlaybackControls(
                             style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = if (showRemainingTime) VideoOverlayAccent else Color.White,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(LumioTheme.customShapes.indicator)
                                 .clickable { showRemainingTime = !showRemainingTime }
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         )
@@ -571,7 +534,7 @@ fun PlaybackControls(
                     ) {
                         // Cluster 1: Dynamic Customizable Quick-Action Bar
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = LumioTheme.customShapes.dock,
                             color = Color.Black.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                         ) {
@@ -754,7 +717,7 @@ fun PlaybackControls(
                             activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
 
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = LumioTheme.customShapes.dock,
                             color = Color.Black.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                         ) {
