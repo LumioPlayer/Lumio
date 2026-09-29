@@ -33,6 +33,7 @@ import org.lumio.data.database.entity.PlaylistEntryEntity
 import org.lumio.data.database.entity.TrashEntity
 import org.lumio.data.database.entity.VaultEntity
 import android.content.Context
+import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.lumio.core.platform.storage.FileDeletionHelper
 import java.io.File
@@ -67,6 +68,22 @@ class DefaultMediaRepository @Inject constructor(
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun computeFileHeaderChecksum(path: String): Long? {
+        if (path.isBlank()) return null
+        return try {
+            val file = File(path)
+            if (!file.exists() || !file.isFile || file.length() == 0L) return null
+            val buffer = ByteArray(8192)
+            val bytesRead = FileInputStream(file).use { it.read(buffer) }
+            if (bytesRead <= 0) return null
+            val crc = java.util.zip.CRC32()
+            crc.update(buffer, 0, bytesRead)
+            crc.value
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -179,9 +196,16 @@ class DefaultMediaRepository @Inject constructor(
             try {
                 val entity = mediaDao.getMediaItem(id).first()
                 if (entity != null) {
-                    val result = FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
-                    if (result is org.lumio.core.platform.storage.DeletionResult.RequiresConsent) {
-                        return@withContext
+                    if (entity.path.isNotBlank()) {
+                        val file = File(entity.path)
+                        if (file.exists() && file.isFile) {
+                            file.delete()
+                        }
+                    }
+                    if (entity.uri.isNotBlank() && entity.uri.startsWith("content://")) {
+                        try {
+                            context.contentResolver.delete(Uri.parse(entity.uri), null, null)
+                        } catch (_: Exception) {}
                     }
                 }
             } catch (_: Exception) {}
@@ -401,27 +425,65 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun restoreFromVault(mediaItemId: String) = withContext(ioDispatcher) {
+        var restoredSuccessfully = false
         if (context != null) {
             try {
                 val entity = mediaDao.getMediaItem(mediaItemId).first()
                 if (entity != null && entity.path.isNotBlank() && entity.path.contains(".vault")) {
                     val vaultFile = File(entity.path)
                     if (vaultFile.exists()) {
-                        @Suppress("DEPRECATION")
-                        val publicDir = android.os.Environment.getExternalStoragePublicDirectory(
-                            if (entity.asExternalModel().isAudio) android.os.Environment.DIRECTORY_MUSIC else android.os.Environment.DIRECTORY_MOVIES
-                        )
                         val originalName = vaultFile.name.substringAfter("${entity.id}_")
-                        val destFile = File(publicDir, originalName)
-                        if (vaultFile.renameTo(destFile) || copyAndRemove(vaultFile, destFile)) {
-                            mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
-                            android.media.MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), null, null)
+                        val isAudio = entity.asExternalModel().isAudio
+                        val mimeType = entity.mimeType.ifBlank { if (isAudio) "audio/*" else "video/*" }
+
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            val contentValues = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, originalName)
+                                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, if (isAudio) android.os.Environment.DIRECTORY_MUSIC else android.os.Environment.DIRECTORY_MOVIES)
+                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                            val collection = if (isAudio) {
+                                android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            } else {
+                                android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            }
+                            val insertedUri = context.contentResolver.insert(collection, contentValues)
+                            if (insertedUri != null) {
+                                context.contentResolver.openOutputStream(insertedUri)?.use { outStream ->
+                                    FileInputStream(vaultFile).use { inStream ->
+                                        inStream.copyTo(outStream)
+                                    }
+                                }
+                                contentValues.clear()
+                                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                                context.contentResolver.update(insertedUri, contentValues, null, null)
+                                vaultFile.delete()
+                                mediaDao.upsertMediaItems(listOf(entity.copy(path = "", uri = insertedUri.toString())))
+                                restoredSuccessfully = true
+                            }
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val publicDir = android.os.Environment.getExternalStoragePublicDirectory(
+                                if (isAudio) android.os.Environment.DIRECTORY_MUSIC else android.os.Environment.DIRECTORY_MOVIES
+                            )
+                            if (!publicDir.exists()) publicDir.mkdirs()
+                            val destFile = File(publicDir, originalName)
+                            if (vaultFile.renameTo(destFile) || copyAndRemove(vaultFile, destFile)) {
+                                mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
+                                android.media.MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), null, null)
+                                restoredSuccessfully = true
+                            }
                         }
+                    } else {
+                        restoredSuccessfully = true
                     }
                 }
             } catch (_: Exception) {}
         }
-        vaultDao.removeFromVault(mediaItemId)
+        if (restoredSuccessfully) {
+            vaultDao.removeFromVault(mediaItemId)
+        }
     }
 
     // --- Storage Detective (Duplicates & Ghost cleaner) ---
@@ -451,7 +513,19 @@ class DefaultMediaRepository @Inject constructor(
             .values
             .filter { it.size > 1 }
 
-        val duplicateGroups = sizeAndDurationGroups.toList()
+        val duplicateGroups = sizeAndDurationGroups.mapNotNull { group ->
+            val byChecksum = group.groupBy { item ->
+                val checksum = computeFileHeaderChecksum(item.path)
+                if (checksum != null) {
+                    "${item.sizeBytes}_$checksum"
+                } else {
+                    item.id
+                }
+            }
+            val trueDuplicates = byChecksum.values.filter { it.size > 1 }
+            trueDuplicates.ifEmpty { null }
+        }.flatten()
+
         val reclaimableBytes = duplicateGroups.sumOf { group ->
             group.drop(1).sumOf { it.sizeBytes }
         } + ghostList.sumOf { it.sizeBytes }
