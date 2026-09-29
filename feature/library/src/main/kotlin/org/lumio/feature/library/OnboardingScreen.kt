@@ -13,6 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -250,7 +252,7 @@ fun OnboardingScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = LumioTheme.customShapes.pill,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = LumioTheme.colors.primary,
                         contentColor = LumioTheme.colors.onPrimary,
@@ -339,7 +341,7 @@ private fun OnboardingFeatureCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = LumioTheme.customShapes.mediaCard,
         color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.6f),
         border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)),
         modifier = modifier.fillMaxWidth(),
@@ -371,7 +373,7 @@ private fun OnboardingFeatureCard(
                 )
                 Text(
                     text = description,
-                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = LumioTheme.typography.bodySmall,
                     color = LumioTheme.colors.onSurfaceVariant,
                 )
             }
@@ -387,6 +389,7 @@ private fun OnboardingThemePage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -423,7 +426,6 @@ private fun OnboardingThemePage(
         ) {
             ThemeOptionCard(
                 title = "OLED Black (Default)",
-                subtitle = "Pure #000000 black • Maximum contrast",
                 theme = ThemeConfig.BLACK,
                 icon = Icons.Default.DarkMode,
                 isSelected = selectedTheme == ThemeConfig.BLACK,
@@ -432,7 +434,6 @@ private fun OnboardingThemePage(
             )
             ThemeOptionCard(
                 title = "Deep Dark",
-                subtitle = "Charcoal surfaces • Low-glare dark mode",
                 theme = ThemeConfig.DARK,
                 icon = Icons.Default.DarkMode,
                 isSelected = selectedTheme == ThemeConfig.DARK,
@@ -441,7 +442,6 @@ private fun OnboardingThemePage(
             )
             ThemeOptionCard(
                 title = "Warm Light",
-                subtitle = "Clean off-white & cream tones",
                 theme = ThemeConfig.LIGHT,
                 icon = Icons.Default.LightMode,
                 isSelected = selectedTheme == ThemeConfig.LIGHT,
@@ -450,7 +450,6 @@ private fun OnboardingThemePage(
             )
             ThemeOptionCard(
                 title = "Amber Glow",
-                subtitle = "Warm amber & burnt orange accents",
                 theme = ThemeConfig.AMBER,
                 icon = Icons.Default.Palette,
                 isSelected = selectedTheme == ThemeConfig.AMBER,
@@ -459,7 +458,6 @@ private fun OnboardingThemePage(
             )
             ThemeOptionCard(
                 title = "System Default",
-                subtitle = "Matches device display settings",
                 theme = ThemeConfig.SYSTEM,
                 icon = Icons.Default.BrightnessAuto,
                 isSelected = selectedTheme == ThemeConfig.SYSTEM,
@@ -511,20 +509,13 @@ private fun LiveThemeMockupCard(
         ThemeConfig.AMBER -> Color(0xFFFF9800)
         ThemeConfig.SYSTEM -> LumioTheme.colors.primary
     }
-    val onAccentColor = when (theme) {
-        ThemeConfig.BLACK -> Color(0xFF000000)
-        ThemeConfig.DARK -> Color(0xFF0F1A24)
-        ThemeConfig.LIGHT -> Color(0xFFFFFFFF)
-        ThemeConfig.AMBER -> Color(0xFF381E00)
-        ThemeConfig.SYSTEM -> LumioTheme.colors.onPrimary
-    }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = LumioTheme.customShapes.cardLarge,
         color = bgColor,
         border = BorderStroke(1.dp, if (isLight) Color(0xFFE2E8F0) else Color(0xFF282D38)),
         modifier = modifier.fillMaxWidth(),
-        shadowElevation = 6.dp,
+        shadowElevation = 4.dp,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -541,7 +532,7 @@ private fun LiveThemeMockupCard(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(LumioTheme.customShapes.control)
                             .background(accentColor.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -560,18 +551,18 @@ private fun LiveThemeMockupCard(
                         )
                         Text(
                             text = "Lumio Audio Engine • FLAC Lossless",
-                            style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = LumioTheme.typography.labelSmall,
                             color = textVariantColor,
                         )
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = LumioTheme.customShapes.indicator,
                     color = accentColor.copy(alpha = 0.15f),
                 ) {
                     Text(
                         text = "LIVE PREVIEW",
-                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = accentColor,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
@@ -603,7 +594,6 @@ private fun LiveThemeMockupCard(
 @Composable
 private fun ThemeOptionCard(
     title: String,
-    subtitle: String,
     theme: ThemeConfig,
     icon: ImageVector,
     isSelected: Boolean,
@@ -612,7 +602,7 @@ private fun ThemeOptionCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = LumioTheme.customShapes.mediaCard,
         color = if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.10f) else LumioTheme.colors.surfaceContainer,
         border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
@@ -620,13 +610,13 @@ private fun ThemeOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Color Swatch
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(previewColor)
                     .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
@@ -642,18 +632,14 @@ private fun ThemeOptionCard(
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                )
-                Text(
-                    text = subtitle,
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = title,
+                style = LumioTheme.typography.bodyMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
 
             if (isSelected) {
                 Box(
@@ -690,7 +676,7 @@ private fun OnboardingPermissionPage(
         Image(
             painter = painterResource(id = org.lumio.core.designsystem.R.drawable.img_onboarding_permission),
             contentDescription = "Library Access",
-            modifier = Modifier.size(200.dp),
+            modifier = Modifier.size(160.dp),
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -716,7 +702,7 @@ private fun OnboardingPermissionPage(
 
         // Security Guarantee Badge
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = LumioTheme.customShapes.pill,
             color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
             border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
             modifier = Modifier.padding(bottom = 16.dp),
@@ -743,7 +729,7 @@ private fun OnboardingPermissionPage(
         if (!hasPermission) {
             Button(
                 onClick = onRequestPermission,
-                shape = RoundedCornerShape(12.dp),
+                shape = LumioTheme.customShapes.pill,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LumioTheme.colors.primary,
                     contentColor = LumioTheme.colors.onPrimary,
@@ -763,7 +749,7 @@ private fun OnboardingPermissionPage(
             }
         } else {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = LumioTheme.customShapes.control,
                 color = LumioTheme.colors.primary.copy(alpha = 0.12f),
                 border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
             ) {
