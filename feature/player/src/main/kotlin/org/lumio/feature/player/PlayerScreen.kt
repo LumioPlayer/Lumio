@@ -276,6 +276,23 @@ fun PlayerRoute(
                 onDeleteClick = executeDelete,
                 onSearchClick = onSearchClick,
             )
+            uiState.error?.let { err ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LumioTheme.colors.background.copy(alpha = 0.90f))
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ErrorRecoveryCard(
+                        error = err,
+                        onRetry = { viewModel.seekTo(uiState.currentPosition) },
+                        onTrySoftwareDecoder = { viewModel.showSheet(ActiveSheet.DECODER) },
+                        onViewDiagnostics = { viewModel.showSheet(ActiveSheet.MEDIA_INFO) },
+                        onRemoveFromLibrary = executeDelete,
+                    )
+                }
+            }
         } else {
             PlayerScreen(
                 uiState = uiState,
