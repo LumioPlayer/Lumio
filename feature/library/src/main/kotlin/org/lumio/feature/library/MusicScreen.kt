@@ -137,7 +137,7 @@ class MusicViewModel @Inject constructor(
     private val _selectedCategory = MutableStateFlow("All Songs")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    val categories = listOf("All Songs", "Albums", "Artists", "Folders")
+    val categories = listOf("All Songs", "Albums", "Artists")
 
     fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (items.isEmpty()) return
@@ -877,12 +877,12 @@ fun MusicScreen(
                 )
                 if (hiResCount > 0) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = LumioTheme.customShapes.indicator,
                         color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
                     ) {
                         Text(
                             text = "HI-RES AUDIO ($hiResCount)",
-                            style = LumioTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = LumioTheme.colors.primary,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
@@ -918,7 +918,7 @@ fun MusicScreen(
                         labelColor = LumioTheme.colors.onSurfaceVariant,
                     ),
                     border = null,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = LumioTheme.customShapes.control,
                 )
             }
         }
