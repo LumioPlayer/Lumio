@@ -75,22 +75,6 @@ fun MediaCard(
     isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
-    val coroutineScope = rememberCoroutineScope()
-    var isPeeking by remember { mutableStateOf(false) }
-    var peekTimeMs by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(isPeeking) {
-        if (isPeeking && !mediaItem.isAudio && mediaItem.durationMs > 2000L) {
-            val step = (mediaItem.durationMs / 6).coerceAtLeast(1000L)
-            var current = step
-            while (isActive) {
-                peekTimeMs = current
-                delay(700L)
-                current = (current + step) % mediaItem.durationMs
-            }
-        }
-    }
-
     val baseModifier = if (modifier == Modifier) Modifier.width(format.defaultWidth) else modifier
 
     Column(
@@ -107,7 +91,7 @@ fun MediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(format.ratio)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(LumioTheme.customShapes.mediaCard)
                 .background(LumioTheme.colors.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
@@ -130,14 +114,9 @@ fun MediaCard(
 
             if (effectiveModel != null) {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                val imageRequest = remember(effectiveModel, isPeeking, peekTimeMs) {
+                val imageRequest = remember(effectiveModel) {
                     coil.request.ImageRequest.Builder(context)
                         .data(effectiveModel)
-                        .apply {
-                            if (isPeeking && peekTimeMs > 0L) {
-                                videoFrameMillis(peekTimeMs)
-                            }
-                        }
                         .crossfade(150)
                         .build()
                 }
@@ -147,30 +126,6 @@ fun MediaCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-            }
-
-            // Silent Video Peek Indicator
-            if (isPeeking) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(2.dp, LumioTheme.colors.primary, RoundedCornerShape(12.dp)),
-                )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.8f),
-                    border = BorderStroke(1.dp, LumioTheme.colors.primary),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                ) {
-                    Text(
-                        text = "PEEK ▶",
-                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
             }
 
             // Audio Play Button Overlay (Bottom-Right)
