@@ -56,7 +56,7 @@ fun LumioBottomSheet(
             .wrapContentWidth(Alignment.CenterHorizontally)
             .widthIn(max = 520.dp),
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = LumioTheme.customShapes.sheet,
         containerColor = containerColor,
         contentColor = LumioTheme.colors.onSurface,
         tonalElevation = 0.dp,
@@ -147,7 +147,7 @@ fun LumioSheetTile(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = LumioTheme.customShapes.control,
         color = if (isSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
         border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else null,
         modifier = modifier
