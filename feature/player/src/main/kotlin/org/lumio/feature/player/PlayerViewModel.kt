@@ -1680,6 +1680,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun stopVideo() {
+        try {
+            playbackEngine.pause()
+        } catch (_: Throwable) {}
+
         val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
         saveScope.launch {
             try {
