@@ -51,6 +51,9 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -275,6 +278,7 @@ fun HomeScreen(
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
+    var showTopBarMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -286,20 +290,6 @@ fun HomeScreen(
             showLogo = true,
             onTitleLongClick = openVault,
             actions = {
-                IconButton(onClick = openVault) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Secure Vault",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-                IconButton(onClick = { showStreamDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Default.Language,
-                        contentDescription = "Open Network Stream",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
                 IconButton(onClick = onSearchClick) {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -314,12 +304,61 @@ fun HomeScreen(
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
-                IconButton(onClick = onSettingsClick) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = LumioTheme.colors.onSurface,
-                    )
+                Box {
+                    IconButton(onClick = { showTopBarMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "More Options",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showTopBarMenu,
+                        onDismissRequest = { showTopBarMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Network Stream") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.onSurface,
+                                )
+                            },
+                            onClick = {
+                                showTopBarMenu = false
+                                showStreamDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Private Vault") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.onSurface,
+                                )
+                            },
+                            onClick = {
+                                showTopBarMenu = false
+                                openVault()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.onSurface,
+                                )
+                            },
+                            onClick = {
+                                showTopBarMenu = false
+                                onSettingsClick()
+                            },
+                        )
+                    }
                 }
             },
         )
