@@ -73,6 +73,7 @@ class FavoritesViewModel @Inject constructor(
 fun FavoritesRoute(
     onMediaClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    onBackClick: (() -> Unit)? = null,
     viewModel: FavoritesViewModel = hiltViewModel(),
 ) {
     val items by viewModel.favorites.collectAsStateWithLifecycle()
@@ -85,6 +86,7 @@ fun FavoritesRoute(
             onMediaClick(clickedItem)
         },
         onPlayQueue = viewModel::playQueue,
+        onBackClick = onBackClick,
         modifier = modifier,
     )
 }
@@ -94,10 +96,14 @@ fun FavoritesScreen(
     items: List<MediaItem>,
     onMediaClick: (MediaItem) -> Unit,
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
+    onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(title = "Favorites")
+        LumioTopBar(
+            title = "Favorites",
+            onBackClick = onBackClick,
+        )
 
         if (items.isEmpty()) {
             EmptyState(
