@@ -68,6 +68,8 @@ class MainActivity : FragmentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { _ -> }
 
+    private var isPlayerScreenActive: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
@@ -118,6 +120,12 @@ class MainActivity : FragmentActivity() {
                 LumioApp(
                     initialMediaUri = externalMediaUri.value,
                     onResetInitialMediaUri = { externalMediaUri.value = null },
+                    onPlayerActiveChanged = { active ->
+                        isPlayerScreenActive = active
+                        val currentMedia = playbackEngine.currentMedia.value
+                        val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+                        updatePictureInPictureParams(currentMedia, isPlaying)
+                    },
                 )
             }
         }
@@ -218,7 +226,7 @@ class MainActivity : FragmentActivity() {
             try {
                 val pipBuilder = android.app.PictureInPictureParams.Builder()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val shouldAutoEnter = currentMedia != null && !currentMedia.isAudio && isPlaying
+                    val shouldAutoEnter = isPlayerScreenActive && currentMedia != null && !currentMedia.isAudio && isPlaying
                     pipBuilder.setAutoEnterEnabled(shouldAutoEnter)
                 }
                 if (currentMedia != null) {
