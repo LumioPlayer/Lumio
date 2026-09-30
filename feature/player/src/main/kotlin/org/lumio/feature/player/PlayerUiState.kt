@@ -28,6 +28,7 @@ enum class ActiveSheet {
     EQUALIZER,
     DECODER,
     MORE_OPTIONS,
+    AUDIO_OUTPUT,
 }
 
 data class PlayerUiState(
@@ -48,6 +49,7 @@ data class PlayerUiState(
     val currentBrightness: Float = 0.5f,
     val volumePercent: Float? = null,
     val seekPreviewPosition: Duration? = null,
+    val seekPreviewDeltaMs: Long? = null,
     val sleepTimerRemainingMinutes: Int? = null,
     val doubleTapSeekSeconds: Int = 10,
     val volumeGestureEnabled: Boolean = true,
@@ -98,9 +100,13 @@ data class PlayerUiState(
         PlayerQuickAction.SPEED,
         PlayerQuickAction.AB_LOOP,
     ),
+    val playWhenReady: Boolean = false,
+    val isVault: Boolean = false,
+    val audioOutputDevices: List<org.lumio.core.platform.audio.AudioOutputDevice> = emptyList(),
 ) {
     val isPlaying: Boolean
-        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
+        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
+            (playbackState is PlaybackState.Buffering && playWhenReady)
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering
@@ -117,4 +123,5 @@ enum class PlayerQuickAction(val label: String) {
     ORIENTATION("Rotate"),
     ASPECT_RATIO("Aspect Ratio"),
     SCREENSHOT("Screenshot"),
+    AUDIO_MODE("Audio Mode"),
 }
