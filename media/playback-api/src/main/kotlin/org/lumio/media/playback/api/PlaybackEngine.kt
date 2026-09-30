@@ -35,14 +35,23 @@ interface PlaybackEngine {
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
+    suspend fun loadQueue(items: List<MediaItem>, startIndex: Int = 0, startPosition: Duration = Duration.ZERO) {
+        val target = items.getOrNull(startIndex) ?: return
+        load(target, items, startPosition)
+    }
     fun play()
     fun pause()
     fun seekTo(position: Duration)
+    fun seekTo(position: Duration, fastSync: Boolean) {
+        seekTo(position)
+    }
     fun playNext()
     fun playPrevious()
     fun toggleShuffle()
     fun toggleRepeat()
     fun playQueueIndex(index: Int)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {}
+    fun removeQueueItem(index: Int) {}
     fun stop()
 
     fun setSpeed(speed: Float)
