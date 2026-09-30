@@ -32,6 +32,13 @@ import org.lumio.data.database.entity.PlaylistEntity
 import org.lumio.data.database.entity.PlaylistEntryEntity
 import org.lumio.data.database.entity.TrashEntity
 import org.lumio.data.database.entity.VaultEntity
+import android.content.Context
+import android.net.Uri
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.lumio.core.platform.storage.FileDeletionHelper
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.UUID
 
 @Singleton
@@ -47,7 +54,38 @@ class DefaultMediaRepository @Inject constructor(
     private val mediaStoreScanner: MediaStoreScanner,
     private val thumbnailCache: org.lumio.data.thumbnail.ThumbnailCache,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
+    @ApplicationContext private val context: Context? = null,
 ) : MediaRepository {
+
+    private fun copyAndRemove(src: File, dest: File): Boolean {
+        return try {
+            FileInputStream(src).use { inStream ->
+                FileOutputStream(dest).use { outStream ->
+                    inStream.copyTo(outStream)
+                }
+            }
+            src.delete()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun computeFileHeaderChecksum(path: String): Long? {
+        if (path.isBlank()) return null
+        return try {
+            val file = File(path)
+            if (!file.exists() || !file.isFile || file.length() == 0L) return null
+            val buffer = ByteArray(8192)
+            val bytesRead = FileInputStream(file).use { it.read(buffer) }
+            if (bytesRead <= 0) return null
+            val crc = java.util.zip.CRC32()
+            crc.update(buffer, 0, bytesRead)
+            crc.value
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun List<MediaItem>.filterHidden(trashed: List<String>, vaulted: List<String>): List<MediaItem> {
         val hidden = (trashed + vaulted).toHashSet()
@@ -154,6 +192,24 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(id).first()
+                if (entity != null) {
+                    if (entity.path.isNotBlank()) {
+                        val file = File(entity.path)
+                        if (file.exists() && file.isFile) {
+                            file.delete()
+                        }
+                    }
+                    if (entity.uri.isNotBlank() && entity.uri.startsWith("content://")) {
+                        try {
+                            context.contentResolver.delete(Uri.parse(entity.uri), null, null)
+                        } catch (_: Exception) {}
+                    }
+                }
+            } catch (_: Exception) {}
+        }
         mediaDao.deleteMediaItem(id)
         playbackPositionDao.deletePosition(id)
         favoriteDao.removeFavorite(id)
@@ -185,23 +241,37 @@ class DefaultMediaRepository @Inject constructor(
         mediaDao.upsertMediaFiles(result.files)
         folderDao.upsertFolders(result.folders)
 
-        // Prune deleted items safely avoiding SQLite 999 parameter limit
+        // Prune deleted items safely avoiding SQLite 999 parameter limit & guarding against accidental cascade deletion
         val scannedItemIds = result.items.map { it.id }.toSet()
         val existingItemIds = mediaDao.getAllItemIds()
-        val staleItemIds = existingItemIds.filter { it !in scannedItemIds }
-        if (staleItemIds.isNotEmpty()) {
-            staleItemIds.chunked(500).forEach { chunk ->
-                mediaDao.deleteMediaItems(chunk)
+        if (scannedItemIds.isNotEmpty() || existingItemIds.size < 5) {
+            val pathMap = existingItems.associate { it.id to it.path }
+            val staleItemIds = existingItemIds.filter { id ->
+                if (id in scannedItemIds) return@filter false
+                val path = pathMap[id]
+                // Only prune if the physical file does not exist on disk
+                if (!path.isNullOrBlank() && path.startsWith("/")) {
+                    !java.io.File(path).exists()
+                } else {
+                    true
+                }
+            }
+            if (staleItemIds.isNotEmpty()) {
+                staleItemIds.chunked(500).forEach { chunk ->
+                    mediaDao.deleteMediaItems(chunk)
+                }
             }
         }
 
-        // Prune deleted folders
+        // Prune deleted folders safely
         val scannedFolderIds = result.folders.map { it.id }.toSet()
         val existingFolderIds = folderDao.getAllFolderIds()
-        val staleFolderIds = existingFolderIds.filter { it !in scannedFolderIds }
-        if (staleFolderIds.isNotEmpty()) {
-            staleFolderIds.chunked(500).forEach { chunk ->
-                folderDao.deleteFolders(chunk)
+        if (scannedFolderIds.isNotEmpty() || existingFolderIds.size < 5) {
+            val staleFolderIds = existingFolderIds.filter { it !in scannedFolderIds }
+            if (staleFolderIds.isNotEmpty()) {
+                staleFolderIds.chunked(500).forEach { chunk ->
+                    folderDao.deleteFolders(chunk)
+                }
             }
         }
     }
@@ -209,6 +279,11 @@ class DefaultMediaRepository @Inject constructor(
     override suspend fun clearWatchHistory() = withContext(ioDispatcher) {
         historyDao.clearHistory()
         playbackPositionDao.clearAllPositions()
+    }
+
+    override suspend fun removeWatchHistoryItem(mediaItemId: String) = withContext(ioDispatcher) {
+        historyDao.deleteHistoryForMedia(mediaItemId)
+        playbackPositionDao.deletePosition(mediaItemId)
     }
 
     override fun getPlaylists(): Flow<List<Playlist>> =
@@ -236,10 +311,12 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+        val existing = playlistDao.getEntries(playlistId)
+        val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
         val entry = PlaylistEntryEntity(
             playlistId = playlistId,
             mediaItemId = mediaItemId,
-            position = 0,
+            position = nextPos,
             addedAt = System.currentTimeMillis(),
         )
         playlistDao.insertEntries(listOf(entry))
@@ -247,6 +324,18 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
         playlistDao.removeEntry(playlistId, mediaItemId)
+    }
+
+    override suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int) = withContext(ioDispatcher) {
+        val entries = playlistDao.getEntries(playlistId).toMutableList()
+        if (fromIndex in entries.indices && toIndex in entries.indices && fromIndex != toIndex) {
+            val moved = entries.removeAt(fromIndex)
+            entries.add(toIndex, moved)
+            val updated = entries.mapIndexed { idx, item ->
+                item.copy(position = idx)
+            }
+            playlistDao.insertEntries(updated)
+        }
     }
 
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
@@ -306,6 +395,27 @@ class DefaultMediaRepository @Inject constructor(
         }
 
     override suspend fun moveToVault(mediaItemId: String) = withContext(ioDispatcher) {
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(mediaItemId).first()
+                if (entity != null && entity.path.isNotBlank()) {
+                    val sourceFile = File(entity.path)
+                    if (sourceFile.exists() && sourceFile.isFile) {
+                        val vaultDir = File(context.filesDir, ".vault").apply {
+                            if (!exists()) {
+                                mkdirs()
+                                File(this, ".nomedia").createNewFile()
+                            }
+                        }
+                        val destFile = File(vaultDir, "${entity.id}_${sourceFile.name}")
+                        if (sourceFile.renameTo(destFile) || copyAndRemove(sourceFile, destFile)) {
+                            mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
+                            android.media.MediaScannerConnection.scanFile(context, arrayOf(sourceFile.absolutePath), null, null)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
         vaultDao.insertVault(
             VaultEntity(
                 mediaItemId = mediaItemId,
@@ -315,7 +425,65 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun restoreFromVault(mediaItemId: String) = withContext(ioDispatcher) {
-        vaultDao.removeFromVault(mediaItemId)
+        var restoredSuccessfully = false
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(mediaItemId).first()
+                if (entity != null && entity.path.isNotBlank() && entity.path.contains(".vault")) {
+                    val vaultFile = File(entity.path)
+                    if (vaultFile.exists()) {
+                        val originalName = vaultFile.name.substringAfter("${entity.id}_")
+                        val isAudio = entity.asExternalModel().isAudio
+                        val mimeType = entity.mimeType.ifBlank { if (isAudio) "audio/*" else "video/*" }
+
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            val contentValues = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, originalName)
+                                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, if (isAudio) android.os.Environment.DIRECTORY_MUSIC else android.os.Environment.DIRECTORY_MOVIES)
+                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                            val collection = if (isAudio) {
+                                android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            } else {
+                                android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            }
+                            val insertedUri = context.contentResolver.insert(collection, contentValues)
+                            if (insertedUri != null) {
+                                context.contentResolver.openOutputStream(insertedUri)?.use { outStream ->
+                                    FileInputStream(vaultFile).use { inStream ->
+                                        inStream.copyTo(outStream)
+                                    }
+                                }
+                                contentValues.clear()
+                                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                                context.contentResolver.update(insertedUri, contentValues, null, null)
+                                vaultFile.delete()
+                                mediaDao.upsertMediaItems(listOf(entity.copy(path = "", uri = insertedUri.toString())))
+                                restoredSuccessfully = true
+                            }
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val publicDir = android.os.Environment.getExternalStoragePublicDirectory(
+                                if (isAudio) android.os.Environment.DIRECTORY_MUSIC else android.os.Environment.DIRECTORY_MOVIES
+                            )
+                            if (!publicDir.exists()) publicDir.mkdirs()
+                            val destFile = File(publicDir, originalName)
+                            if (vaultFile.renameTo(destFile) || copyAndRemove(vaultFile, destFile)) {
+                                mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
+                                android.media.MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), null, null)
+                                restoredSuccessfully = true
+                            }
+                        }
+                    } else {
+                        restoredSuccessfully = true
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        if (restoredSuccessfully) {
+            vaultDao.removeFromVault(mediaItemId)
+        }
     }
 
     // --- Storage Detective (Duplicates & Ghost cleaner) ---
@@ -345,7 +513,19 @@ class DefaultMediaRepository @Inject constructor(
             .values
             .filter { it.size > 1 }
 
-        val duplicateGroups = sizeAndDurationGroups.toList()
+        val duplicateGroups = sizeAndDurationGroups.mapNotNull { group ->
+            val byChecksum = group.groupBy { item ->
+                val checksum = computeFileHeaderChecksum(item.path)
+                if (checksum != null) {
+                    "${item.sizeBytes}_$checksum"
+                } else {
+                    item.id
+                }
+            }
+            val trueDuplicates = byChecksum.values.filter { it.size > 1 }
+            trueDuplicates.ifEmpty { null }
+        }.flatten()
+
         val reclaimableBytes = duplicateGroups.sumOf { group ->
             group.drop(1).sumOf { it.sizeBytes }
         } + ghostList.sumOf { it.sizeBytes }
