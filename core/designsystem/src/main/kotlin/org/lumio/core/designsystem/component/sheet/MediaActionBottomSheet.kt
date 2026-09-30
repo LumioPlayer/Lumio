@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -23,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +53,7 @@ fun MediaActionBottomSheet(
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
+    onPlayAsAudio: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onMoveToTrash: (() -> Unit)? = null,
@@ -100,176 +104,120 @@ fun MediaActionBottomSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Play Action
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        onDismiss()
-                        onPlay()
-                    }
-                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                )
-                Text(
-                    text = "Play",
-                    style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = LumioTheme.colors.onSurface,
-                )
-            }
+            MediaActionRow(
+                icon = Icons.Default.PlayArrow,
+                label = "Play",
+                iconTint = LumioTheme.colors.primary,
+                onClick = {
+                    onDismiss()
+                    onPlay()
+                },
+            )
 
-            // Details Action (Optional)
-            if (onDetails != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            onDismiss()
-                            onDetails()
-                        }
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "File Details",
-                        style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                }
+            // Play as Audio (Music Mode) Action for Videos
+            if (!mediaItem.isAudio && onPlayAsAudio != null) {
+                MediaActionRow(
+                    icon = Icons.Default.Headphones,
+                    label = "Play as audio",
+                    iconTint = LumioTheme.colors.primary,
+                    onClick = {
+                        onDismiss()
+                        onPlayAsAudio()
+                    },
+                )
             }
 
             // Add to Playlist
             if (onAddToPlaylist != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            onDismiss()
-                            onAddToPlaylist()
-                        }
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary,
-                    )
-                    Text(
-                        text = "Add to Playlist",
-                        style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                }
+                MediaActionRow(
+                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    label = "Add to playlist",
+                    onClick = {
+                        onDismiss()
+                        onAddToPlaylist()
+                    },
+                )
             }
 
-            // Move to Trash (7-Day Safety Net)
-            if (onMoveToTrash != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            onDismiss()
-                            onMoveToTrash()
-                        }
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.onSurfaceVariant,
-                    )
-                    Column {
-                        Text(
-                            text = "Move to Trash",
-                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = LumioTheme.colors.onSurface,
-                        )
-                        Text(
-                            text = "Safe for 7 days before auto-purge",
-                            style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
+            // Details Action
+            if (onDetails != null) {
+                MediaActionRow(
+                    icon = Icons.Default.Info,
+                    label = "File details",
+                    onClick = {
+                        onDismiss()
+                        onDetails()
+                    },
+                )
             }
 
             // Move to Private Vault
             if (onMoveToVault != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            onDismiss()
-                            onMoveToVault()
-                        }
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary,
-                    )
-                    Column {
-                        Text(
-                            text = "Move to Private Vault",
-                            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = LumioTheme.colors.onSurface,
-                        )
-                        Text(
-                            text = "Hidden behind biometric security",
-                            style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
+                MediaActionRow(
+                    icon = Icons.Default.Lock,
+                    label = "Move to vault",
+                    onClick = {
+                        onDismiss()
+                        onMoveToVault()
+                    },
+                )
+            }
+
+            // Move to Trash
+            if (onMoveToTrash != null) {
+                MediaActionRow(
+                    icon = Icons.Default.DeleteOutline,
+                    label = "Move to trash",
+                    onClick = {
+                        onDismiss()
+                        onMoveToTrash()
+                    },
+                )
             }
 
             // Delete Action
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        onDismiss()
-                        onDelete()
-                    }
-                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.error,
-                )
-                Text(
-                    text = "Delete File",
-                    style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = LumioTheme.colors.error,
-                )
-            }
+            MediaActionRow(
+                icon = Icons.Default.Delete,
+                label = "Delete permanently",
+                iconTint = LumioTheme.colors.error,
+                textColor = LumioTheme.colors.error,
+                onClick = {
+                    onDismiss()
+                    onDelete()
+                },
+            )
         }
+    }
+}
+
+@Composable
+private fun MediaActionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconTint: Color = LumioTheme.colors.onSurfaceVariant,
+    textColor: Color = LumioTheme.colors.onSurface,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(LumioTheme.customShapes.control)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = textColor,
+        )
     }
 }
