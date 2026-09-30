@@ -4,11 +4,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class ThemeConfig {
-    SYSTEM,
-    LIGHT,
     DARK,
-    BLACK,
-    AMBER,
+    LIGHT,
 }
 
 typealias DecoderPriority = org.lumio.core.model.playback.DecoderPriority
@@ -65,7 +62,7 @@ data class GesturePreferences(
 
 @Serializable
 data class AppearancePreferences(
-    val theme: ThemeConfig = ThemeConfig.BLACK,
+    val theme: ThemeConfig = ThemeConfig.DARK,
     val dynamicColor: Boolean = false,
 )
 
@@ -85,6 +82,11 @@ data class AdvancedPreferences(
 @Serializable
 data class LibraryPreferences(
     val viewMode: String = "GRID",
+    val videoViewMode: String = "GRID",
+    val musicViewMode: String = "DETAILED",
+    val folderViewMode: String = "GRID",
+    val foldersDisplayMode: String = "MEDIA_FOLDERS",
+    val sortOrder: String = "NAME_ASC",
 )
 
 @Serializable
