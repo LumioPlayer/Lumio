@@ -65,9 +65,15 @@ fun NetworkStreamDialog(
         }
     }
 
+    val trimmed = urlText.trim()
+    val isValidUrl = trimmed.isEmpty() ||
+        trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("rtsp://", ignoreCase = true) ||
+        trimmed.startsWith("rtmp://", ignoreCase = true)
+
     val handlePlay = {
-        val trimmed = urlText.trim()
-        if (trimmed.isNotBlank()) {
+        if (trimmed.isNotBlank() && isValidUrl) {
             val title = try {
                 android.net.Uri.parse(trimmed).lastPathSegment?.substringBeforeLast('.')
             } catch (_: Exception) { null } ?: "Network Stream"
@@ -151,6 +157,10 @@ fun NetworkStreamDialog(
                         focusedLabelColor = LumioTheme.colors.primary,
                         cursorColor = LumioTheme.colors.primary,
                     ),
+                    isError = !isValidUrl,
+                    supportingText = if (!isValidUrl) {
+                        { Text("URL must begin with http://, https://, rtsp://, or rtmp://") }
+                    } else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -178,7 +188,7 @@ fun NetworkStreamDialog(
         confirmButton = {
             Button(
                 onClick = handlePlay,
-                enabled = urlText.trim().isNotBlank(),
+                enabled = trimmed.isNotBlank() && isValidUrl,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LumioTheme.colors.primary,
                     contentColor = LumioTheme.colors.onPrimary,
