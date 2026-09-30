@@ -1,6 +1,9 @@
 package org.lumio.core.designsystem.component.topbar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -16,6 +19,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.theme.LumioTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LumioTopBar(
     title: String,
@@ -33,6 +37,8 @@ fun LumioTopBar(
     subtitle: String? = null,
     showLogo: Boolean = false,
     onBackClick: (() -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
+    onTitleLongClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
@@ -46,6 +52,14 @@ fun LumioTopBar(
         title = {
             androidx.compose.foundation.layout.Row(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = if (onTitleLongClick != null || onTitleClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onTitleClick?.invoke() },
+                        onLongClick = { onTitleLongClick?.invoke() },
+                    )
+                } else Modifier,
             ) {
                 if (showLogo || (title == "Lumio" && onBackClick == null)) {
                     org.lumio.core.designsystem.component.logo.LumioLogo(
