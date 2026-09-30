@@ -14,6 +14,7 @@ class DefaultUserDataRepository @Inject constructor(
 ) : UserDataRepository {
 
     override val userPreferences: Flow<UserPreferences> = dataStore.userPreferences
+    override fun getCachedPreferences(): UserPreferences = dataStore.getCachedPreferences()
 
     override suspend fun setTheme(theme: ThemeConfig) {
         dataStore.setTheme(theme)
@@ -101,5 +102,25 @@ class DefaultUserDataRepository @Inject constructor(
 
     override suspend fun setViewMode(viewMode: String) {
         dataStore.setViewMode(viewMode)
+    }
+
+    override suspend fun setVideoViewMode(viewMode: String) {
+        dataStore.setVideoViewMode(viewMode)
+    }
+
+    override suspend fun setMusicViewMode(viewMode: String) {
+        dataStore.setMusicViewMode(viewMode)
+    }
+
+    override suspend fun setFolderViewMode(viewMode: String) {
+        dataStore.setFolderViewMode(viewMode)
+    }
+
+    override suspend fun setFoldersDisplayMode(mode: String) {
+        dataStore.setFoldersDisplayMode(mode)
+    }
+
+    override suspend fun setSortOrder(order: String) {
+        dataStore.setSortOrder(order)
     }
 }
