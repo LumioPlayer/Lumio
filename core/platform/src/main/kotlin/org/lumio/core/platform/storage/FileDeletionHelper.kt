@@ -84,7 +84,9 @@ object FileDeletionHelper {
         if (!effectivePath.isNullOrBlank()) {
             val file = File(effectivePath)
             return try {
-                if (file.exists() && file.delete()) {
+                if (!file.exists()) {
+                    DeletionResult.Success
+                } else if (file.delete()) {
                     DeletionResult.Success
                 } else {
                     DeletionResult.Error("Could not delete file from filesystem")
