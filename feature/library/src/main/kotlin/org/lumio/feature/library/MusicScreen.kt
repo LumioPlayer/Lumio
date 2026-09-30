@@ -1,12 +1,16 @@
 package org.lumio.feature.library
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +30,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,6 +108,8 @@ import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
 import java.io.File
 import javax.inject.Inject
 
@@ -120,6 +130,7 @@ data class ArtistItem(
 class MusicViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
+    private val playbackEngine: PlaybackEngine,
 ) : ViewModel() {
 
     private val _isLoading = MutableStateFlow(true)
@@ -128,7 +139,18 @@ class MusicViewModel @Inject constructor(
     private val _selectedCategory = MutableStateFlow("All Songs")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    val categories = listOf("All Songs", "Albums", "Artists", "Folders")
+    val categories = listOf("All Songs", "Albums", "Artists")
+
+    fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (items.isEmpty()) return
+        val listToPlay = if (shuffle) items.shuffled() else items
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
+        }
+    }
 
     val allSongs: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isAudio } }
@@ -190,11 +212,11 @@ class MusicViewModel @Inject constructor(
     )
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
-        .map { it.library.viewMode }
+        .map { it.library.musicViewMode }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = "LIST",
+            initialValue = userDataRepository.getCachedPreferences().library.musicViewMode,
         )
 
     val hiResCount: StateFlow<Int> = allSongs.map { songs ->
@@ -216,7 +238,7 @@ class MusicViewModel @Inject constructor(
 
     fun setViewMode(mode: String) {
         viewModelScope.launch {
-            userDataRepository.setViewMode(mode)
+            userDataRepository.setMusicViewMode(mode)
         }
     }
 
@@ -236,8 +258,7 @@ class MusicViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    onComplete()
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -263,9 +284,44 @@ class MusicViewModel @Inject constructor(
         }
     }
 
+    fun moveToVault(id: String) {
+        viewModelScope.launch {
+            mediaRepository.moveToVault(id)
+        }
+    }
+
+    fun deleteMediaItems(
+        items: List<MediaItem>,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val uris = items.mapNotNull { if (it.uri.isNotBlank()) android.net.Uri.parse(it.uri) else null }
+            when (val res = FileDeletionHelper.deleteMultipleFiles(context, uris)) {
+                is DeletionResult.Success -> {
+                    items.forEach { mediaRepository.deleteMediaItem(it.id) }
+                    onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
             mediaRepository.deleteMediaItem(itemId)
+        }
+    }
+
+    fun onConsentDeleteSuccess(itemIds: List<String>) {
+        viewModelScope.launch {
+            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
         }
     }
 }
@@ -277,6 +333,7 @@ fun MusicRoute(
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
+    onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: MusicViewModel = hiltViewModel(),
 ) {
@@ -291,15 +348,15 @@ fun MusicRoute(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    var pendingDeleteItem by remember { mutableStateOf<MediaItem?>(null) }
+    var pendingDeleteItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            pendingDeleteItem?.let { viewModel.onConsentDeleteSuccess(it.id) }
+            viewModel.onConsentDeleteSuccess(pendingDeleteItems.map { it.id })
         }
-        pendingDeleteItem = null
+        pendingDeleteItems = emptyList()
     }
 
     MusicScreen(
@@ -320,15 +377,30 @@ fun MusicRoute(
         onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
         onMediaDetailsClick = onMediaDetailsClick,
+        onSelectionModeActiveChanged = onSelectionModeActiveChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onAddMultipleToPlaylist = { playlist, items ->
+            items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+        },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onMoveToVault = viewModel::moveToVault,
+        onPlayQueue = viewModel::playQueue,
         onDeleteMediaItem = { item ->
-            pendingDeleteItem = item
+            pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
                 item = item,
                 context = context,
                 onConsentRequired = { consentLauncher.launch(it) },
-                onComplete = { pendingDeleteItem = null },
+                onComplete = { pendingDeleteItems = emptyList() },
+            )
+        },
+        onDeleteMediaItems = { items ->
+            pendingDeleteItems = items
+            viewModel.deleteMediaItems(
+                items = items,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = { pendingDeleteItems = emptyList() },
             )
         },
         modifier = modifier,
@@ -354,16 +426,136 @@ fun MusicScreen(
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
+    onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     onDeleteMediaItem: (MediaItem) -> Unit,
+    onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onMoveToVault: (String) -> Unit = {},
+    onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var activeAlbumDetail by remember { mutableStateOf<AlbumItem?>(null) }
+    var activeArtistDetail by remember { mutableStateOf<ArtistItem?>(null) }
+    val context = LocalContext.current
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
-    if (playlistTargetItem != null) {
-        val target = playlistTargetItem!!
+    // Dialog state for Rename
+    var renameDialogItem by remember { mutableStateOf<MediaItem?>(null) }
+    var renameInputText by remember { mutableStateOf("") }
+    var pendingRenameItem by remember { mutableStateOf<Pair<MediaItem, String>?>(null) }
+
+    val renameConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val pending = pendingRenameItem
+            if (pending != null) {
+                coroutineScope.launch {
+                    val res = org.lumio.core.platform.storage.FileOperationsHelper.renameMediaFile(context, pending.first, pending.second)
+                    if (res is org.lumio.core.platform.storage.FileOperationResult.Success) {
+                        android.widget.Toast.makeText(context, "Renamed successfully", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        pendingRenameItem = null
+    }
+
+    val isSelectionActive = selectedItemIds.isNotEmpty()
+    androidx.compose.runtime.LaunchedEffect(isSelectionActive) {
+        onSelectionModeActiveChanged(isSelectionActive)
+    }
+
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || activeAlbumDetail != null || activeArtistDetail != null) {
+        when {
+            activeAlbumDetail != null -> activeAlbumDetail = null
+            activeArtistDetail != null -> activeArtistDetail = null
+            else -> selectedItemIds = emptySet()
+        }
+    }
+
+    // Rename Dialog
+    renameDialogItem?.let { itemToRename ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { renameDialogItem = null },
+            title = { Text(text = "Rename File", style = LumioTheme.typography.titleMedium) },
+            text = {
+                Column {
+                    Text(
+                        text = "Enter new name without extension:",
+                        style = LumioTheme.typography.bodySmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = renameInputText,
+                        onValueChange = { renameInputText = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val trimmed = renameInputText.trim()
+                        if (trimmed.isNotBlank()) {
+                            coroutineScope.launch {
+                                val res = org.lumio.core.platform.storage.FileOperationsHelper.renameMediaFile(context, itemToRename, trimmed)
+                                when (res) {
+                                    is org.lumio.core.platform.storage.FileOperationResult.Success -> {
+                                        android.widget.Toast.makeText(context, "Renamed successfully", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                    is org.lumio.core.platform.storage.FileOperationResult.RequiresConsent -> {
+                                        pendingRenameItem = itemToRename to trimmed
+                                        renameConsentLauncher.launch(res.intentSenderRequest)
+                                    }
+                                    is org.lumio.core.platform.storage.FileOperationResult.Error -> {
+                                        android.widget.Toast.makeText(context, "Rename failed: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                            renameDialogItem = null
+                            selectedItemIds = emptySet()
+                        }
+                    },
+                ) {
+                    Text("Rename", color = LumioTheme.colors.primary)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { renameDialogItem = null }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            containerColor = LumioTheme.colors.surfaceContainer,
+        )
+    }
+
+    batchPlaylistTargetItems?.let { targetItems ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddMultipleToPlaylist(playlist, targetItems)
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onCreatePlaylist = { name ->
+                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onDismiss = { batchPlaylistTargetItems = null },
+        )
+    }
+
+    playlistTargetItem?.let { target ->
         AddToPlaylistBottomSheet(
             playlists = playlists,
             onSelectPlaylist = { playlist ->
@@ -378,8 +570,7 @@ fun MusicScreen(
         )
     }
 
-    if (activeBottomSheetItem != null) {
-        val item = activeBottomSheetItem!!
+    activeBottomSheetItem?.let { item ->
         MediaActionBottomSheet(
             mediaItem = item,
             onDismiss = { activeBottomSheetItem = null },
@@ -405,18 +596,283 @@ fun MusicScreen(
         )
     }
 
+    activeAlbumDetail?.let { album ->
+        LumioBottomSheet(
+            onDismissRequest = { activeAlbumDetail = null },
+            maxHeight = 600.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = LumioTheme.spacing.space8),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LumioTheme.colors.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Album,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(32.dp),
+                        )
+                        if (album.coverUri != null) {
+                            AsyncImage(
+                                model = album.coverUri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(
-            title = "Music",
-            actions = {
-                IconButton(onClick = onSearchClick) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search Music",
-                        tint = LumioTheme.colors.onSurface,
-                    )
+                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space16))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = album.name,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${album.artist ?: "Unknown Artist"} • ${album.tracks.size} tracks",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
+                ) {
+                    Button(
+                        onClick = {
+                            val first = album.tracks.firstOrNull() ?: return@Button
+                            activeAlbumDetail = null
+                            onPlayQueue(album.tracks, 0, false)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
+                    ) {
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Play All")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val first = album.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            activeAlbumDetail = null
+                            onPlayQueue(album.tracks, 0, true)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Shuffle")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                ) {
+                    itemsIndexed(album.tracks, key = { index, track -> "${track.id}_$index" }) { index, track ->
+                        MediaListItem(
+                            mediaItem = track,
+                            onClick = {
+                                activeAlbumDetail = null
+                                onPlayQueue(album.tracks, index, false)
+                                onMediaClick(track)
+                            },
+                        )
+                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
+                    }
+                }
+            }
+        }
+    }
+
+    activeArtistDetail?.let { artist ->
+        LumioBottomSheet(
+            onDismissRequest = { activeArtistDetail = null },
+            maxHeight = 600.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = LumioTheme.spacing.space8),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(LumioTheme.colors.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(32.dp),
+                        )
+                        if (artist.coverUri != null) {
+                            AsyncImage(
+                                model = artist.coverUri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space16))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = artist.name,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${artist.tracks.size} tracks",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
+                ) {
+                    Button(
+                        onClick = {
+                            val first = artist.tracks.firstOrNull() ?: return@Button
+                            activeArtistDetail = null
+                            onPlayQueue(artist.tracks, 0, false)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
+                    ) {
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Play All")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val first = artist.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            activeArtistDetail = null
+                            onPlayQueue(artist.tracks, 0, true)
+                            onMediaClick(first)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Shuffle")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                ) {
+                    itemsIndexed(artist.tracks, key = { index, track -> "${track.id}_$index" }) { index, track ->
+                        MediaListItem(
+                            mediaItem = track,
+                            onClick = {
+                                activeArtistDetail = null
+                                onPlayQueue(artist.tracks, index, false)
+                                onMediaClick(track)
+                            },
+                        )
+                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
+                    }
+                }
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+        if (selectedItemIds.isNotEmpty()) {
+            MultiSelectTopBar(
+                selectedCount = selectedItemIds.size,
+                totalCount = songs.size,
+                onClearSelection = { selectedItemIds = emptySet() },
+                onToggleSelectAll = {
+                    selectedItemIds = if (selectedItemIds.size == songs.size) emptySet() else songs.map { it.id }.toSet()
+                },
+                onShare = {
+                    val selected = songs.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
+                },
+                onMoveToVault = {
+                    selectedItemIds.forEach { onMoveToVault(it) }
+                    selectedItemIds = emptySet()
+                },
+                onDelete = {
+                    val selected = songs.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        } else {
+            LumioTopBar(
+                title = "Music",
+                actions = {
+                    IconButton(onClick = onSearchClick) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Music",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
 
                 IconButton(
                     onClick = {
@@ -449,6 +905,7 @@ fun MusicScreen(
                 }
             },
         )
+    }
 
         // Hero Controls Bar: "Play All" and "Shuffle"
         if (songs.isNotEmpty()) {
@@ -460,7 +917,10 @@ fun MusicScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
-                    onClick = { songs.firstOrNull()?.let(onMediaClick) },
+                    onClick = {
+                        onPlayQueue(songs, 0, false)
+                        songs.firstOrNull()?.let(onMediaClick)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp),
@@ -476,7 +936,11 @@ fun MusicScreen(
                 }
 
                 OutlinedButton(
-                    onClick = { songs.shuffled().firstOrNull()?.let(onMediaClick) },
+                    onClick = {
+                        val shuffled = songs.shuffled()
+                        onPlayQueue(shuffled, 0, false)
+                        shuffled.firstOrNull()?.let(onMediaClick)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp),
@@ -503,12 +967,12 @@ fun MusicScreen(
                 )
                 if (hiResCount > 0) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = LumioTheme.customShapes.indicator,
                         color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
                     ) {
                         Text(
                             text = "HI-RES AUDIO ($hiResCount)",
-                            style = LumioTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = LumioTheme.colors.primary,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
@@ -544,7 +1008,7 @@ fun MusicScreen(
                         labelColor = LumioTheme.colors.onSurfaceVariant,
                     ),
                     border = null,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = LumioTheme.customShapes.control,
                 )
             }
         }
@@ -575,7 +1039,9 @@ fun MusicScreen(
                             items(albums, key = { it.name }) { album ->
                                 AlbumCard(
                                     album = album,
-                                    onClick = { album.tracks.firstOrNull()?.let(onMediaClick) },
+                                    onClick = {
+                                        activeAlbumDetail = album
+                                    },
                                 )
                             }
                         }
@@ -595,7 +1061,9 @@ fun MusicScreen(
                             items(artists, key = { it.name }) { artist ->
                                 ArtistListItem(
                                     artist = artist,
-                                    onClick = { artist.tracks.firstOrNull()?.let(onMediaClick) },
+                                    onClick = {
+                                        activeArtistDetail = artist
+                                    },
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                             }
@@ -687,8 +1155,20 @@ fun MusicScreen(
                                     items(songs, key = { it.id }) { item ->
                                         MediaCard(
                                             mediaItem = item,
-                                            onClick = onMediaClick,
-                                            format = CardFormat.POSTER,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            format = CardFormat.SQUARE,
                                         )
                                     }
                                 }
@@ -701,7 +1181,19 @@ fun MusicScreen(
                                     items(songs, key = { it.id }) { item ->
                                         MediaDetailedListItem(
                                             mediaItem = item,
-                                            onClick = onMediaClick,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
@@ -717,7 +1209,19 @@ fun MusicScreen(
                                     items(songs, key = { it.id }) { item ->
                                         MediaListItem(
                                             mediaItem = item,
-                                            onClick = onMediaClick,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
@@ -729,6 +1233,40 @@ fun MusicScreen(
                 }
             }
         }
+    }
+
+        MultiSelectBottomDock(
+            selectedCount = selectedItemIds.size,
+            onRename = {
+                val singleItem = songs.firstOrNull { it.id in selectedItemIds }
+                if (singleItem != null) {
+                    val srcFile = java.io.File(singleItem.path.ifBlank { singleItem.uri })
+                    renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
+                    renameDialogItem = singleItem
+                }
+            },
+            onShare = {
+                val selected = songs.filter { it.id in selectedItemIds }
+                shareMediaItems(context, selected)
+                selectedItemIds = emptySet()
+            },
+            onAddToPlaylist = {
+                batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
+            },
+            onMoveToVault = {
+                selectedItemIds.forEach { onMoveToVault(it) }
+                selectedItemIds = emptySet()
+            },
+            onDelete = {
+                val selected = songs.filter { it.id in selectedItemIds }
+                onDeleteMediaItems(selected)
+                selectedItemIds = emptySet()
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp),
+        )
     }
 }
 
