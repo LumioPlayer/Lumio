@@ -243,6 +243,29 @@ class SubtitleParser @Inject constructor() {
      */
     fun findActiveCue(cues: List<SubtitleCue>, timeMs: Long): SubtitleCue? {
         if (cues.isEmpty()) return null
-        return cues.firstOrNull { timeMs in it.startTimeMs..it.endTimeMs }
+        var low = 0
+        var high = cues.size - 1
+        var candidateIndex = -1
+
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val cue = cues[mid]
+            if (cue.startTimeMs <= timeMs) {
+                candidateIndex = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+
+        if (candidateIndex != -1) {
+            for (idx in candidateIndex downTo (candidateIndex - 2).coerceAtLeast(0)) {
+                val c = cues[idx]
+                if (timeMs in c.startTimeMs..c.endTimeMs) {
+                    return c
+                }
+            }
+        }
+        return null
     }
 }
