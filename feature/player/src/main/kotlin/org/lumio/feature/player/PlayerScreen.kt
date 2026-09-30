@@ -1,4 +1,3 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package org.lumio.feature.player
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.lumio.core.platform.util.findActivity
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -103,6 +104,7 @@ import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.state.ErrorRecoveryCard
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.media.hasAudioExtension
 import org.lumio.media.playback.api.PlaybackState
 import org.lumio.feature.player.component.AspectRatioSheet
 import org.lumio.feature.player.component.AudioQualityBadge
@@ -119,8 +121,13 @@ import org.lumio.feature.player.component.SpeedSheet
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.ui.CaptionStyleCompat
+import org.lumio.feature.player.component.AudioOutputSheet
+import org.lumio.feature.player.component.DecoderSheet
+import org.lumio.feature.player.component.EqualizerSheet
+import org.lumio.feature.player.component.MoreOptionsSheet
 import org.lumio.feature.player.component.SubtitleOverlay
 import org.lumio.feature.player.component.SubtitleTrackSheet
+import org.lumio.feature.player.model.PlayerAction
 import kotlin.time.Duration.Companion.milliseconds
 
 private val VideoOverlayAccent: Color
@@ -136,20 +143,41 @@ fun PlayerRoute(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     initialIsAudio: Boolean? = null,
+    isVault: Boolean = false,
+    startOver: Boolean = false,
+    suppressResumePrompt: Boolean = false,
+    onSearchClick: () -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(mediaItemId) {
-        viewModel.loadMedia(mediaItemId)
+    LaunchedEffect(mediaItemId, initialIsAudio, isVault, startOver, suppressResumePrompt) {
+        if (initialIsAudio == true) {
+            viewModel.setAudioMode(true)
+        } else if (initialIsAudio == false) {
+            viewModel.setAudioMode(false)
+        }
+        viewModel.loadMedia(
+            mediaItemId = mediaItemId,
+            isVault = isVault,
+            startOver = startOver,
+            suppressResumePrompt = suppressResumePrompt,
+        )
     }
 
-    val isAudio = uiState.forceAudioMode || (uiState.mediaItem?.isAudio ?: initialIsAudio ?: run {
-        val lower = mediaItemId.lowercase()
-        lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
-            lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
-            lower.endsWith(".opus") || lower.contains("/audio/")
-    })
+    val isMediaMatch = uiState.mediaItem?.let {
+        it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId
+    } ?: false
+
+    val isAudio = if (initialIsAudio == false) {
+        uiState.forceAudioMode && isMediaMatch
+    } else if (initialIsAudio == true) {
+        true
+    } else if (isMediaMatch && uiState.mediaItem != null) {
+        uiState.mediaItem?.isAudio == true || uiState.forceAudioMode
+    } else {
+        mediaItemId.hasAudioExtension || (uiState.forceAudioMode && isMediaMatch)
+    }
 
     val handleBack = {
         if (!isAudio) {
@@ -157,8 +185,6 @@ fun PlayerRoute(
         }
         onBackClick()
     }
-
-    BackHandler(onBack = handleBack)
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
@@ -175,6 +201,8 @@ fun PlayerRoute(
                 android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
                 handleBack()
             }
+        } else {
+            viewModel.onConsentDeleteCancelled()
         }
         itemPendingConsentDelete = null
     }
@@ -246,79 +274,98 @@ fun PlayerRoute(
                 onToggleMute = viewModel::toggleMute,
                 onToggleAudioMode = viewModel::toggleAudioMode,
                 onDeleteClick = executeDelete,
+                onSearchClick = onSearchClick,
             )
+            uiState.error?.let { err ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LumioTheme.colors.background.copy(alpha = 0.90f))
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ErrorRecoveryCard(
+                        error = err,
+                        onRetry = { viewModel.seekTo(uiState.currentPosition) },
+                        onTrySoftwareDecoder = { viewModel.showSheet(ActiveSheet.DECODER) },
+                        onViewDiagnostics = { viewModel.showSheet(ActiveSheet.MEDIA_INFO) },
+                        onRemoveFromLibrary = executeDelete,
+                    )
+                }
+            }
         } else {
             PlayerScreen(
                 uiState = uiState,
-                onBackClick = handleBack,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onSeekTo = viewModel::seekTo,
-                onSeekBy = viewModel::seekBy,
-                onPlayNext = viewModel::playNext,
-                onPlayPrevious = viewModel::playPrevious,
-                onToggleLock = viewModel::toggleLock,
-                onShowSheet = viewModel::showSheet,
-                onDismissSheet = viewModel::dismissSheet,
-                onSelectAudioTrack = viewModel::selectAudioTrack,
-                onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
-                onSetSpeed = viewModel::setSpeed,
-                onSetResizeMode = viewModel::setResizeMode,
-                onSetSleepTimer = viewModel::setSleepTimer,
-                onAttachVideoOutput = viewModel::attachVideoOutput,
-                onDetachVideoOutput = viewModel::detachVideoOutput,
-                onSingleTap = viewModel::toggleControlsVisibility,
-                onBrightnessDrag = { delta ->
-                    val current = uiState.brightnessPercent ?: uiState.currentBrightness
-                    val next = (current + delta).coerceIn(0.01f, 1f)
-                    if ((next <= 0.02f && current > 0.02f) || (next >= 0.98f && current < 0.98f)) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onAction = { action ->
+                    when (action) {
+                        PlayerAction.Back -> handleBack()
+                        PlayerAction.TogglePlayPause -> viewModel.togglePlayPause()
+                        is PlayerAction.SeekTo -> viewModel.seekTo(action.position)
+                        is PlayerAction.SeekBy -> viewModel.seekBy(action.delta)
+                        is PlayerAction.SeekByFast -> viewModel.seekBy(action.delta, fastSync = action.fast)
+                        PlayerAction.PlayNext -> viewModel.playNext()
+                        PlayerAction.PlayPrevious -> viewModel.playPrevious()
+                        PlayerAction.ToggleLock -> viewModel.toggleLock()
+                        is PlayerAction.ShowSheet -> viewModel.showSheet(action.sheet)
+                        is PlayerAction.SetSpeed -> viewModel.setSpeed(action.speed)
+                        is PlayerAction.AttachVideoOutput -> viewModel.attachVideoOutput(action.surface)
+                        PlayerAction.DetachVideoOutput -> viewModel.detachVideoOutput()
+                        PlayerAction.SingleTap -> viewModel.toggleControlsVisibility()
+                        is PlayerAction.BrightnessDrag -> {
+                            val current = uiState.brightnessPercent ?: uiState.currentBrightness
+                            val next = (current + action.delta).coerceIn(0.01f, 1f)
+                            if ((next <= 0.02f && current > 0.02f) || (next >= 0.98f && current < 0.98f)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            viewModel.onBrightnessChanged(next)
+                        }
+                        is PlayerAction.VolumeDrag -> {
+                            val current = uiState.volumePercent ?: uiState.systemVolume
+                            val maxVolume = (uiState.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
+                            val next = (current + action.delta).coerceIn(0f, maxVolume)
+                            if ((next <= 0.01f && current > 0.01f) ||
+                                (current <= 1.0f && next > 1.0f) ||
+                                (current > 1.0f && next <= 1.0f) ||
+                                (next >= maxVolume - 0.01f && current < maxVolume - 0.01f)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            viewModel.onVolumeChanged(next)
+                        }
+                        is PlayerAction.SeekDrag -> {
+                            val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
+                            val newPos = (startPos + action.positionMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
+                            viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = true)
+                        }
+                        PlayerAction.DragEnd -> {
+                            uiState.seekPreviewPosition?.let { viewModel.seekTo(it, fastSync = false) }
+                            viewModel.onBrightnessChanged(null)
+                            viewModel.onVolumeChanged(null)
+                            viewModel.onSeekPreview(null)
+                            dragStartPosMs = null
+                        }
+                        PlayerAction.DragCancel -> {
+                            dragStartPosMs?.let { viewModel.seekTo(it.milliseconds, fastSync = false) }
+                            viewModel.onBrightnessChanged(null)
+                            viewModel.onVolumeChanged(null)
+                            viewModel.onSeekPreview(null)
+                            dragStartPosMs = null
+                        }
+                        PlayerAction.ToggleDebugOverlay -> viewModel.toggleDebugOverlay()
+                        PlayerAction.ToggleAudioMode -> viewModel.toggleAudioMode()
+                        PlayerAction.DeleteClick -> executeDelete()
+                        PlayerAction.ToggleABRepeat -> viewModel.toggleABRepeat()
+                        PlayerAction.ResumePlayback -> viewModel.resumePlayback()
+                        PlayerAction.StartOver -> viewModel.startOverPlayback()
+                        PlayerAction.EnterPip -> viewModel.prepareForPip()
+                        is PlayerAction.PipModeChanged -> viewModel.setPipMode(action.inPip)
+                        is PlayerAction.StepFrame -> viewModel.stepFrame(action.frames)
+                        PlayerAction.TakeScreenshot -> viewModel.captureScreenshot(context)
+                        PlayerAction.RecordGif -> viewModel.recordGif(context)
+                        PlayerAction.ToggleMute -> viewModel.toggleMute()
+                        PlayerAction.SeekToPreviousSubtitleCue -> viewModel.seekToPreviousSubtitleCue()
+                        PlayerAction.SeekToNextSubtitleCue -> viewModel.seekToNextSubtitleCue()
                     }
-                    viewModel.onBrightnessChanged(next)
                 },
-                onVolumeDrag = { delta ->
-                    val current = uiState.volumePercent ?: uiState.systemVolume
-                    val maxVolume = (uiState.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
-                    val next = (current + delta).coerceIn(0f, maxVolume)
-                    if ((next <= 0.01f && current > 0.01f) ||
-                        (current <= 1.0f && next > 1.0f) ||
-                        (current > 1.0f && next <= 1.0f) ||
-                        (next >= maxVolume - 0.01f && current < maxVolume - 0.01f)) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    viewModel.onVolumeChanged(next)
-                },
-                onSeekDrag = { totalDeltaMs ->
-                    val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
-                    val newPos = (startPos + totalDeltaMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
-                    viewModel.onSeekPreview(newPos.milliseconds)
-                },
-                onDragEnd = {
-                    uiState.seekPreviewPosition?.let { viewModel.seekTo(it) }
-                    viewModel.onBrightnessChanged(null)
-                    viewModel.onVolumeChanged(null)
-                    viewModel.onSeekPreview(null)
-                    dragStartPosMs = null
-                },
-                onDragCancel = {
-                    viewModel.onBrightnessChanged(null)
-                    viewModel.onVolumeChanged(null)
-                    viewModel.onSeekPreview(null)
-                    dragStartPosMs = null
-                },
-                onToggleDebugOverlay = viewModel::toggleDebugOverlay,
-                onToggleAudioMode = viewModel::toggleAudioMode,
-                onDeleteClick = executeDelete,
-                onToggleABRepeat = viewModel::toggleABRepeat,
-                onResumePlayback = viewModel::resumePlayback,
-                onStartOver = viewModel::startOverPlayback,
-                onEnterPip = viewModel::prepareForPip,
-                onPipModeChanged = viewModel::setPipMode,
-                onStepFrame = viewModel::stepFrame,
-                onTakeScreenshot = { viewModel.captureScreenshot(context) },
-                onRecordGif = { viewModel.recordGif(context) },
-                onToggleMute = viewModel::toggleMute,
-                onSeekToPreviousSubtitleCue = viewModel::seekToPreviousSubtitleCue,
-                onSeekToNextSubtitleCue = viewModel::seekToNextSubtitleCue,
             )
         }
 
@@ -395,6 +442,16 @@ fun PlayerRoute(
                     currentIndex = uiState.currentIndex,
                     onTrackSelect = viewModel::playQueueIndex,
                     onDismiss = viewModel::dismissSheet,
+                    currentMediaItem = uiState.mediaItem,
+                    isPlaying = uiState.isPlaying,
+                    currentPosition = uiState.currentPosition,
+                    duration = uiState.duration,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onPlayNext = viewModel::playNext,
+                    onPlayPrevious = viewModel::playPrevious,
+                    onSeekTo = viewModel::seekTo,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
                 )
             }
             ActiveSheet.LYRICS -> {
@@ -406,7 +463,7 @@ fun PlayerRoute(
                 )
             }
             ActiveSheet.EQUALIZER -> {
-                org.lumio.feature.player.component.EqualizerSheet(
+                EqualizerSheet(
                     equalizerState = uiState.equalizerState,
                     onToggleEnabled = viewModel::setEqualizerEnabled,
                     onBandLevelChange = viewModel::setEqualizerBandLevel,
@@ -414,19 +471,21 @@ fun PlayerRoute(
                     onReset = viewModel::resetEqualizer,
                     onDismiss = viewModel::dismissSheet,
                     onLoudnessGainChange = viewModel::setLoudnessGain,
+                    onBassBoostChange = viewModel::setBassBoost,
+                    onVirtualizerChange = viewModel::setVirtualizer,
                     onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
                     onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
                 )
             }
             ActiveSheet.DECODER -> {
-                org.lumio.feature.player.component.DecoderSheet(
+                DecoderSheet(
                     currentPriority = uiState.decoderPriority,
                     onPrioritySelect = viewModel::setDecoderPriority,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
             ActiveSheet.MORE_OPTIONS -> {
-                org.lumio.feature.player.component.MoreOptionsSheet(
+                MoreOptionsSheet(
                     uiState = uiState,
                     onToggleLock = viewModel::toggleLock,
                     onSelectDecoder = { viewModel.showSheet(ActiveSheet.DECODER) },
@@ -435,7 +494,17 @@ fun PlayerRoute(
                     onToggleStats = viewModel::toggleDebugOverlay,
                     onTakeScreenshot = { viewModel.captureScreenshot(context) },
                     onToggleQuickAction = viewModel::toggleQuickAction,
+                    onToggleAudioMode = viewModel::toggleAudioMode,
+                    onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
                     onDeleteClick = executeDelete,
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.AUDIO_OUTPUT -> {
+                AudioOutputSheet(
+                    devices = uiState.audioOutputDevices,
+                    onSelectDevice = viewModel::selectAudioOutputDevice,
+                    onOpenSoundSettings = viewModel::openSoundSettings,
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -448,47 +517,12 @@ fun PlayerRoute(
 @Composable
 fun PlayerScreen(
     uiState: PlayerUiState,
-    onBackClick: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSeekTo: (kotlin.time.Duration) -> Unit,
-    onSeekBy: (kotlin.time.Duration) -> Unit,
-    onPlayNext: () -> Unit = {},
-    onPlayPrevious: () -> Unit = {},
-    onToggleLock: () -> Unit,
-    onShowSheet: (ActiveSheet) -> Unit,
-    onDismissSheet: () -> Unit,
-    onSelectAudioTrack: (String) -> Unit,
-    onSelectSubtitleTrack: (String?) -> Unit,
-    onSetSpeed: (Float) -> Unit,
-    onSetResizeMode: (VideoResizeMode) -> Unit,
-    onSetSleepTimer: (Int?) -> Unit,
-    onAttachVideoOutput: (Any) -> Unit,
-    onDetachVideoOutput: () -> Unit,
-    onSingleTap: () -> Unit,
-    onBrightnessDrag: (Float) -> Unit,
-    onVolumeDrag: (Float) -> Unit,
-    onSeekDrag: (Long) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit = {},
-    onToggleDebugOverlay: () -> Unit = {},
-    onToggleAudioMode: () -> Unit = {},
-    onDeleteClick: () -> Unit = {},
-    onToggleABRepeat: () -> Unit = {},
-    onResumePlayback: () -> Unit = {},
-    onStartOver: () -> Unit = {},
-    onEnterPip: () -> Unit = {},
-    onPipModeChanged: (Boolean) -> Unit = {},
-    onStepFrame: (Int) -> Unit = {},
-    onTakeScreenshot: () -> Unit = {},
-    onRecordGif: () -> Unit = {},
-    onToggleMute: () -> Unit = {},
-    onSeekToPreviousSubtitleCue: () -> Unit = {},
-    onSeekToNextSubtitleCue: () -> Unit = {},
+    onAction: (PlayerAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val activity = context as? android.app.Activity
-    val componentActivity = context as? androidx.activity.ComponentActivity
+    val activity = context.findActivity()
+    val componentActivity = context.findActivity() as? androidx.activity.ComponentActivity
     val isActivityInPip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
         activity?.isInPictureInPictureMode == true
     } else false
@@ -499,7 +533,7 @@ fun PlayerScreen(
             return@DisposableEffect onDispose {}
         }
         val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
-            onPipModeChanged(info.isInPictureInPictureMode)
+            onAction(PlayerAction.PipModeChanged(info.isInPictureInPictureMode))
         }
         componentActivity.addOnPictureInPictureModeChangedListener(listener)
         onDispose {
@@ -591,6 +625,22 @@ fun PlayerScreen(
         }
     }
 
+    val haptic = LocalHapticFeedback.current
+
+    BackHandler(enabled = true) {
+        if (uiState.isLocked) {
+            isUnlockButtonVisible = true
+            unlockHideJob?.cancel()
+            unlockHideJob = coroutineScope.launch {
+                delay(2500L)
+                isUnlockButtonVisible = false
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } else {
+            onAction(PlayerAction.Back)
+        }
+    }
+
     // Synchronize actual window screen brightness
     LaunchedEffect(uiState.currentBrightness) {
         activity?.window?.let { window ->
@@ -642,6 +692,11 @@ fun PlayerScreen(
                     insetsController.hide(WindowInsetsCompat.Type.systemBars())
                 }
             }
+        } else {
+            activity?.window?.let { window ->
+                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -650,13 +705,13 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        // Layer 1: Media Surface (Audio Artwork or Video Media3 PlayerView)
-        if (uiState.mediaItem?.isAudio == true) {
+        // Layer 1: Media Surface (Audio Artwork only when forceAudioMode is explicitly requested, else Video PlayerView)
+        if (uiState.mediaItem?.isAudio == true && uiState.forceAudioMode) {
             AudioPlaybackSurface(
                 mediaItem = uiState.mediaItem,
                 isPlaying = uiState.isPlaying,
                 trackInfo = uiState.tracksState.selectedAudioTrack ?: uiState.tracksState.audioTracks.firstOrNull(),
-                onShowInfo = { onShowSheet(ActiveSheet.MEDIA_INFO) },
+                onShowInfo = { onAction(PlayerAction.ShowSheet(ActiveSheet.MEDIA_INFO)) },
             )
         } else {
             Box(
@@ -696,13 +751,13 @@ fun PlayerScreen(
                 }
 
                 val videoModifier = when (uiState.resizeMode) {
-                    VideoResizeMode.RATIO_16_9 -> Modifier.fillMaxSize().aspectRatio(16f / 9f)
-                    VideoResizeMode.RATIO_4_3 -> Modifier.fillMaxSize().aspectRatio(4f / 3f)
+                    VideoResizeMode.RATIO_16_9 -> Modifier.fillMaxSize().wrapContentSize().aspectRatio(16f / 9f)
+                    VideoResizeMode.RATIO_4_3 -> Modifier.fillMaxSize().wrapContentSize().aspectRatio(4f / 3f)
                     VideoResizeMode.ORIGINAL -> {
                         val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width
                         val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height
                         if (w != null && h != null && h > 0) {
-                            Modifier.fillMaxSize().aspectRatio(w.toFloat() / h.toFloat())
+                            Modifier.fillMaxSize().wrapContentSize().aspectRatio(w.toFloat() / h.toFloat())
                         } else {
                             Modifier.fillMaxSize()
                         }
@@ -725,25 +780,51 @@ fun PlayerScreen(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             useController = false
+                            artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
-                            onAttachVideoOutput(this)
+                            onAction(PlayerAction.AttachVideoOutput(this))
                         }
                     },
                     update = { playerView ->
                         if (playerView.player == null) {
-                            onAttachVideoOutput(playerView)
+                            onAction(PlayerAction.AttachVideoOutput(playerView))
                         }
+                        val contentFrame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
                         if (lastResizeMode != uiState.resizeMode) {
-                            playerView.resizeMode = when (uiState.resizeMode) {
-                                VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                VideoResizeMode.RATIO_16_9,
-                                VideoResizeMode.RATIO_4_3,
-                                VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            when (uiState.resizeMode) {
+                                VideoResizeMode.FIT -> {
+                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
+                                    val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
+                                    if (w > 0 && h > 0) {
+                                        contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
+                                    }
+                                }
+                                VideoResizeMode.FILL -> {
+                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                }
+                                VideoResizeMode.CROP -> {
+                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                }
+                                VideoResizeMode.RATIO_16_9 -> {
+                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    contentFrame?.setAspectRatio(16f / 9f)
+                                }
+                                VideoResizeMode.RATIO_4_3 -> {
+                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    contentFrame?.setAspectRatio(4f / 3f)
+                                }
+                                VideoResizeMode.ORIGINAL -> {
+                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
+                                    val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
+                                    if (w > 0 && h > 0) {
+                                        contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
+                                    }
+                                }
                             }
                             lastResizeMode = uiState.resizeMode
                         }
@@ -774,7 +855,7 @@ fun PlayerScreen(
                     },
                     onRelease = { playerView ->
                         playerView.player = null
-                        onDetachVideoOutput()
+                        onAction(PlayerAction.DetachVideoOutput)
                     },
                     modifier = scaledVideoModifier,
                 )
@@ -794,7 +875,7 @@ fun PlayerScreen(
                             isUnlockButtonVisible = false
                         }
                     } else {
-                        onSingleTap()
+                        onAction(PlayerAction.SingleTap)
                     }
                 },
                 onDoubleTapSeek = { delta ->
@@ -815,25 +896,26 @@ fun PlayerScreen(
                             delay(800L)
                             doubleTapFeedback = null
                         }
-                        onSeekBy(delta)
+                        onAction(PlayerAction.SeekByFast(delta, fast = true))
                     }
                 },
-                onBrightnessDrag = onBrightnessDrag,
-                onVolumeDrag = onVolumeDrag,
-                onSeekDrag = onSeekDrag,
-                onDragEnd = onDragEnd,
+                onBrightnessDrag = { onAction(PlayerAction.BrightnessDrag(it)) },
+                onVolumeDrag = { onAction(PlayerAction.VolumeDrag(it)) },
+                onSeekDrag = { onAction(PlayerAction.SeekDrag(it)) },
+                onDragEnd = { onAction(PlayerAction.DragEnd) },
                 doubleTapSeekSeconds = uiState.doubleTapSeekSeconds,
                 volumeGestureEnabled = uiState.volumeGestureEnabled,
                 brightnessGestureEnabled = uiState.brightnessGestureEnabled,
                 seekGestureEnabled = uiState.seekGestureEnabled,
+                mediaDurationMs = uiState.duration.inWholeMilliseconds,
                 onFastForwardStart = {
                     speedBeforeFastForward = uiState.playbackSpeed
                     isFastForwardingActive = true
-                    onSetSpeed(2.0f)
+                    onAction(PlayerAction.SetSpeed(2.0f))
                 },
                 onFastForwardEnd = {
                     isFastForwardingActive = false
-                    onSetSpeed(speedBeforeFastForward)
+                    onAction(PlayerAction.SetSpeed(speedBeforeFastForward))
                 },
                 onTransform = { factor, panDelta ->
                     zoomScale = (zoomScale * factor).coerceIn(1.0f, 3.0f)
@@ -842,9 +924,9 @@ fun PlayerScreen(
                             panOffset.x + panDelta.x,
                             panOffset.y + panDelta.y,
                         )
-                        zoomIndicatorVisible = true
-                        zoomIndicatorJob?.cancel()
                     }
+                    zoomIndicatorVisible = true
+                    zoomIndicatorJob?.cancel()
                 },
                 onTransformEnd = {
                     if (zoomScale < 1.15f) {
@@ -853,12 +935,12 @@ fun PlayerScreen(
                     }
                     zoomIndicatorJob?.cancel()
                     zoomIndicatorJob = coroutineScope.launch {
-                        delay(1200L)
+                        delay(2500L)
                         zoomIndicatorVisible = false
                     }
                 },
                 onTwoFingerDoubleTap = {
-                    onToggleMute()
+                    onAction(PlayerAction.ToggleMute)
                     twoFingerMuteFeedback = !uiState.isMuted
                     twoFingerMuteJob?.cancel()
                     twoFingerMuteJob = coroutineScope.launch {
@@ -866,6 +948,7 @@ fun PlayerScreen(
                         twoFingerMuteFeedback = null
                     }
                 },
+                onCenterDoubleTap = { onAction(PlayerAction.TogglePlayPause) },
             )
         }
 
@@ -873,29 +956,29 @@ fun PlayerScreen(
         SubtitleOverlay(
             uiState = uiState,
             modifier = Modifier.fillMaxSize(),
-            onPrevCue = onSeekToPreviousSubtitleCue,
-            onNextCue = onSeekToNextSubtitleCue,
+            onPrevCue = { onAction(PlayerAction.SeekToPreviousSubtitleCue) },
+            onNextCue = { onAction(PlayerAction.SeekToNextSubtitleCue) },
         )
 
         // Layer 3: Controls Overlay
         if (!isInPip) {
             PlaybackControls(
                 uiState = uiState,
-                onBackClick = onBackClick,
-                onTogglePlayPause = onTogglePlayPause,
-                onSeekTo = onSeekTo,
-                onSeekBy = onSeekBy,
-                onPlayNext = onPlayNext,
-                onPlayPrevious = onPlayPrevious,
-                onToggleLock = onToggleLock,
-                onShowSheet = onShowSheet,
-                onToggleDebugOverlay = onToggleDebugOverlay,
-                onToggleAudioMode = onToggleAudioMode,
-                onDeleteClick = onDeleteClick,
-                onToggleABRepeat = onToggleABRepeat,
-                onStepFrame = onStepFrame,
-                onTakeScreenshot = onTakeScreenshot,
-                onRecordGif = onRecordGif,
+                onBackClick = { onAction(PlayerAction.Back) },
+                onTogglePlayPause = { onAction(PlayerAction.TogglePlayPause) },
+                onSeekTo = { onAction(PlayerAction.SeekTo(it)) },
+                onSeekBy = { onAction(PlayerAction.SeekBy(it)) },
+                onPlayNext = { onAction(PlayerAction.PlayNext) },
+                onPlayPrevious = { onAction(PlayerAction.PlayPrevious) },
+                onToggleLock = { onAction(PlayerAction.ToggleLock) },
+                onShowSheet = { onAction(PlayerAction.ShowSheet(it)) },
+                onToggleDebugOverlay = { onAction(PlayerAction.ToggleDebugOverlay) },
+                onToggleAudioMode = { onAction(PlayerAction.ToggleAudioMode) },
+                onDeleteClick = { onAction(PlayerAction.DeleteClick) },
+                onToggleABRepeat = { onAction(PlayerAction.ToggleABRepeat) },
+                onStepFrame = { onAction(PlayerAction.StepFrame(it)) },
+                onTakeScreenshot = { onAction(PlayerAction.TakeScreenshot) },
+                onRecordGif = { onAction(PlayerAction.RecordGif) },
                 onToggleOrientation = {
                     try {
                         val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -906,7 +989,7 @@ fun PlayerScreen(
                         }
                     } catch (_: Throwable) {}
                 },
-                onEnterPip = onEnterPip,
+                onEnterPip = { onAction(PlayerAction.EnterPip) },
             )
         }
 
@@ -921,9 +1004,10 @@ fun PlayerScreen(
                 .padding(top = 16.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
+                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
+                shadowElevation = 8.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -956,9 +1040,9 @@ fun PlayerScreen(
                 .padding(top = 16.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
+                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -981,9 +1065,9 @@ fun PlayerScreen(
             }
         }
 
-        // Layer 3.46: Zoom Scale Indicator Pill
+        // Layer 3.46: Zoom Scale Indicator Pill (Auto-hides after a few seconds)
         AnimatedVisibility(
-            visible = (zoomIndicatorVisible || animatedZoomScale > 1.05f) && !isInPip,
+            visible = zoomIndicatorVisible && !isInPip,
             enter = fadeIn(tween(150)) + scaleIn(tween(150)),
             exit = fadeOut(tween(250)) + scaleOut(tween(250)),
             modifier = Modifier
@@ -995,10 +1079,15 @@ fun PlayerScreen(
                 onClick = {
                     zoomScale = 1.0f
                     panOffset = Offset.Zero
+                    zoomIndicatorJob?.cancel()
+                    zoomIndicatorJob = coroutineScope.launch {
+                        delay(600L)
+                        zoomIndicatorVisible = false
+                    }
                 },
-                shape = RoundedCornerShape(20.dp),
+                shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
+                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1029,9 +1118,9 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center),
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
+                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
                 shadowElevation = 12.dp,
             ) {
                 Row(
@@ -1065,10 +1154,10 @@ fun PlayerScreen(
                 .padding(top = 20.dp, end = 24.dp),
         ) {
             Surface(
-                onClick = onToggleLock,
-                shape = RoundedCornerShape(20.dp),
+                onClick = { onAction(PlayerAction.ToggleLock) },
+                shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
+                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1107,9 +1196,9 @@ fun PlayerScreen(
                     } catch (_: Throwable) {}
                     showOrientationOverridePill = false
                 },
-                shape = RoundedCornerShape(20.dp),
+                shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.8f)),
+                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.8f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1135,36 +1224,36 @@ fun PlayerScreen(
         // Volume Indicator HUD
         AnimatedVisibility(
             visible = uiState.volumePercent != null && !isInPip,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 48.dp),
+            enter = fadeIn(tween(120)) + scaleIn(tween(120)),
+            exit = fadeOut(tween(200)) + scaleOut(tween(200)),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 36.dp),
         ) {
             uiState.volumePercent?.let { vol ->
                 val isBoost = vol > 1.0f
                 val percentInt = (vol * 100).toInt()
                 val boostColor = Color(0xFFFFB300)
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.Black.copy(alpha = 0.85f),
-                    border = if (isBoost) BorderStroke(1.dp, boostColor.copy(alpha = 0.8f)) else null,
-                    shadowElevation = 6.dp,
+                    shape = LumioTheme.customShapes.pill,
+                    color = Color.Black.copy(alpha = 0.88f),
+                    border = BorderStroke(0.8.dp, if (isBoost) boostColor.copy(alpha = 0.8f) else LumioTheme.colors.outlineVariant),
+                    shadowElevation = 8.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            imageVector = if (vol <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = null,
-                            tint = if (isBoost) boostColor else Color.White,
+                            tint = if (isBoost) boostColor else LumioTheme.colors.primary,
                             modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isBoost) "BOOST $percentInt%" else "$percentInt%",
                             color = if (isBoost) boostColor else Color.White,
-                            fontWeight = if (isBoost) FontWeight.Bold else FontWeight.Medium,
-                            style = LumioTheme.typography.bodyMedium,
+                            fontWeight = if (isBoost) FontWeight.Bold else FontWeight.SemiBold,
+                            style = LumioTheme.typography.titleMedium,
                         )
                     }
                 }
@@ -1174,96 +1263,75 @@ fun PlayerScreen(
         // Brightness Indicator HUD
         AnimatedVisibility(
             visible = uiState.brightnessPercent != null && !isInPip,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 48.dp),
+            enter = fadeIn(tween(120)) + scaleIn(tween(120)),
+            exit = fadeOut(tween(200)) + scaleOut(tween(200)),
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 36.dp),
         ) {
             uiState.brightnessPercent?.let { bright ->
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.75f))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = LumioTheme.customShapes.pill,
+                    color = Color.Black.copy(alpha = 0.88f),
+                    border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
+                    shadowElevation = 8.dp,
                 ) {
-                    Icon(imageVector = Icons.Default.BrightnessMedium, contentDescription = null, tint = Color.White)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "${(bright * 100).toInt()}%", color = Color.White, style = LumioTheme.typography.bodyMedium)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BrightnessMedium,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "${(bright * 100).toInt()}%",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            style = LumioTheme.typography.titleMedium,
+                        )
+                    }
                 }
             }
         }
 
         // YouTube-style curved side ripple background
+        // Double-Tap Seek Indicator HUD: Pure translucent minimal floating badge
         AnimatedVisibility(
             visible = doubleTapFeedback != null && !isInPip,
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(250)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            doubleTapFeedback?.let { (isForward, _) ->
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(0.42f)
-                            .align(if (isForward) Alignment.CenterEnd else Alignment.CenterStart)
-                            .clip(
-                                if (isForward) {
-                                    RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
-                                } else {
-                                    RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
-                                }
-                            )
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = if (isForward) {
-                                        listOf(Color.Transparent, VideoOverlayAccent.copy(alpha = 0.22f))
-                                    } else {
-                                        listOf(VideoOverlayAccent.copy(alpha = 0.22f), Color.Transparent)
-                                    }
-                                )
-                            )
-                    )
-                }
-            }
-        }
-
-        // Double-Tap Seek Indicator HUD
-        AnimatedVisibility(
-            visible = doubleTapFeedback != null && !isInPip,
-            enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
-            exit = scaleOut(tween(180)) + fadeOut(tween(180)),
+            enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(100)),
+            exit = scaleOut(tween(140)) + fadeOut(tween(140)),
             modifier = Modifier
                 .align(if (doubleTapFeedback?.first == true) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 40.dp),
+                .padding(horizontal = 48.dp),
         ) {
             doubleTapFeedback?.let { (isForward, seconds) ->
                 Surface(
-                    shape = if (isForward) {
-                        RoundedCornerShape(topStart = 48.dp, bottomStart = 48.dp, topEnd = 24.dp, bottomEnd = 24.dp)
-                    } else {
-                        RoundedCornerShape(topEnd = 48.dp, bottomEnd = 48.dp, topStart = 24.dp, bottomStart = 24.dp)
-                    },
-                    color = Color.Black.copy(alpha = 0.88f),
-                    border = BorderStroke(1.5.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
-                    shadowElevation = 10.dp,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.40f),
+                    border = null,
+                    shadowElevation = 0.dp,
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 26.dp, vertical = 18.dp),
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = if (isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
                             contentDescription = null,
-                            tint = VideoOverlayAccent,
-                            modifier = Modifier.size(36.dp),
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(32.dp),
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${if (isForward) "+" else "-"}${seconds}s",
                             color = Color.White,
-                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = LumioTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                            ),
                         )
                     }
                 }
@@ -1290,7 +1358,7 @@ fun PlayerScreen(
                         color = Color.White,
                         style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
-                    val diffMs = previewPos.inWholeMilliseconds - uiState.currentPosition.inWholeMilliseconds
+                    val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - uiState.currentPosition.inWholeMilliseconds)
                     val diffSec = diffMs / 1000
                     if (diffSec != 0L) {
                         Text(
@@ -1312,7 +1380,7 @@ fun PlayerScreen(
         ) {
             DebugOverlayHud(
                 uiState = uiState,
-                onClose = onToggleDebugOverlay,
+                onClose = { onAction(PlayerAction.ToggleDebugOverlay) },
             )
         }
 
@@ -1351,7 +1419,7 @@ fun PlayerScreen(
                             )
                         }
                         Button(
-                            onClick = onResumePlayback,
+                            onClick = { onAction(PlayerAction.ResumePlayback) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = VideoOverlayAccent,
                                 contentColor = Color.Black,
@@ -1365,7 +1433,7 @@ fun PlayerScreen(
                             )
                         }
                         OutlinedButton(
-                            onClick = onStartOver,
+                            onClick = { onAction(PlayerAction.StartOver) },
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = Color.White,
                             ),
@@ -1388,14 +1456,103 @@ fun PlayerScreen(
             uiState.error?.let { err ->
                 ErrorRecoveryCard(
                     error = err,
-                    onRetry = { onSeekTo(uiState.currentPosition) },
-                    onTrySoftwareDecoder = { onShowSheet(ActiveSheet.DECODER) },
-                    onViewDiagnostics = { onShowSheet(ActiveSheet.MEDIA_INFO) },
-                    onRemoveFromLibrary = onDeleteClick,
+                    onRetry = { onAction(PlayerAction.SeekTo(uiState.currentPosition)) },
+                    onTrySoftwareDecoder = { onAction(PlayerAction.ShowSheet(ActiveSheet.DECODER)) },
+                    onViewDiagnostics = { onAction(PlayerAction.ShowSheet(ActiveSheet.MEDIA_INFO)) },
+                    onRemoveFromLibrary = { onAction(PlayerAction.DeleteClick) },
                 )
             }
         }
     }
+}
+
+@Deprecated(
+    message = "Use PlayerScreen(uiState, onAction, modifier) with PlayerAction instead",
+    replaceWith = ReplaceWith("PlayerScreen(uiState = uiState, onAction = { /* handle action */ }, modifier = modifier)"),
+)
+@Composable
+fun PlayerScreen(
+    uiState: PlayerUiState,
+    onBackClick: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeekTo: (kotlin.time.Duration) -> Unit,
+    onSeekBy: (kotlin.time.Duration) -> Unit,
+    onSeekToFast: (kotlin.time.Duration, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
+    onSeekByFast: (kotlin.time.Duration, Boolean) -> Unit = { delta, _ -> onSeekBy(delta) },
+    onPlayNext: () -> Unit = {},
+    onPlayPrevious: () -> Unit = {},
+    onToggleLock: () -> Unit,
+    onShowSheet: (ActiveSheet) -> Unit,
+    onDismissSheet: () -> Unit = {},
+    onSelectAudioTrack: (String) -> Unit = {},
+    onSelectSubtitleTrack: (String?) -> Unit = {},
+    onSetSpeed: (Float) -> Unit,
+    onSetResizeMode: (VideoResizeMode) -> Unit = {},
+    onSetSleepTimer: (Int?) -> Unit = {},
+    onAttachVideoOutput: (Any) -> Unit,
+    onDetachVideoOutput: () -> Unit,
+    onSingleTap: () -> Unit,
+    onBrightnessDrag: (Float) -> Unit,
+    onVolumeDrag: (Float) -> Unit,
+    onSeekDrag: (Long) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit = {},
+    onToggleDebugOverlay: () -> Unit = {},
+    onToggleAudioMode: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
+    onToggleABRepeat: () -> Unit = {},
+    onResumePlayback: () -> Unit = {},
+    onStartOver: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
+    onPipModeChanged: (Boolean) -> Unit = {},
+    onStepFrame: (Int) -> Unit = {},
+    onTakeScreenshot: () -> Unit = {},
+    onRecordGif: () -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onSeekToPreviousSubtitleCue: () -> Unit = {},
+    onSeekToNextSubtitleCue: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    PlayerScreen(
+        uiState = uiState,
+        onAction = { action ->
+            when (action) {
+                PlayerAction.Back -> onBackClick()
+                PlayerAction.TogglePlayPause -> onTogglePlayPause()
+                is PlayerAction.SeekTo -> onSeekTo(action.position)
+                is PlayerAction.SeekBy -> onSeekBy(action.delta)
+                is PlayerAction.SeekByFast -> onSeekByFast(action.delta, action.fast)
+                PlayerAction.PlayNext -> onPlayNext()
+                PlayerAction.PlayPrevious -> onPlayPrevious()
+                PlayerAction.ToggleLock -> onToggleLock()
+                is PlayerAction.ShowSheet -> onShowSheet(action.sheet)
+                is PlayerAction.SetSpeed -> onSetSpeed(action.speed)
+                is PlayerAction.AttachVideoOutput -> onAttachVideoOutput(action.surface)
+                PlayerAction.DetachVideoOutput -> onDetachVideoOutput()
+                PlayerAction.SingleTap -> onSingleTap()
+                is PlayerAction.BrightnessDrag -> onBrightnessDrag(action.delta)
+                is PlayerAction.VolumeDrag -> onVolumeDrag(action.delta)
+                is PlayerAction.SeekDrag -> onSeekDrag(action.positionMs)
+                PlayerAction.DragEnd -> onDragEnd()
+                PlayerAction.DragCancel -> onDragCancel()
+                PlayerAction.ToggleDebugOverlay -> onToggleDebugOverlay()
+                PlayerAction.ToggleAudioMode -> onToggleAudioMode()
+                PlayerAction.DeleteClick -> onDeleteClick()
+                PlayerAction.ToggleABRepeat -> onToggleABRepeat()
+                PlayerAction.ResumePlayback -> onResumePlayback()
+                PlayerAction.StartOver -> onStartOver()
+                PlayerAction.EnterPip -> onEnterPip()
+                is PlayerAction.PipModeChanged -> onPipModeChanged(action.inPip)
+                is PlayerAction.StepFrame -> onStepFrame(action.frames)
+                PlayerAction.TakeScreenshot -> onTakeScreenshot()
+                PlayerAction.RecordGif -> onRecordGif()
+                PlayerAction.ToggleMute -> onToggleMute()
+                PlayerAction.SeekToPreviousSubtitleCue -> onSeekToPreviousSubtitleCue()
+                PlayerAction.SeekToNextSubtitleCue -> onSeekToNextSubtitleCue()
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
