@@ -12,6 +12,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:coroutine"))
     implementation(project(":core:logging"))
+    implementation(project(":core:platform"))
 
     implementation(project(":data:database"))
     api(project(":data:datastore"))
