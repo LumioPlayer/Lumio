@@ -41,4 +41,7 @@ interface PlaylistDao {
 
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deletePlaylist(id: String)
+
+    @Query("SELECT * FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getEntries(playlistId: String): List<PlaylistEntryEntity>
 }
