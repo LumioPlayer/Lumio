@@ -181,8 +181,7 @@ class HomeViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is org.lumio.core.platform.storage.DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    onComplete()
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
