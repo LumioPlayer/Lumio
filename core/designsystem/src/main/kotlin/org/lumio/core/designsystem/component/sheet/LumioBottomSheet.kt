@@ -2,6 +2,7 @@ package org.lumio.core.designsystem.component.sheet
 
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -40,28 +41,30 @@ fun LumioBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor: Color = LumioTheme.colors.surfaceContainerHigh,
+    containerColor: Color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.90f),
+    maxHeight: androidx.compose.ui.unit.Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val maxHeight = if (isLandscape) (configuration.screenHeightDp * 0.88f).dp else 620.dp
+    val effectiveMaxHeight = maxHeight ?: if (isLandscape) (configuration.screenHeightDp * 0.82f).dp else 520.dp
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
             .fillMaxWidth()
             .wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(max = 540.dp),
+            .widthIn(max = 520.dp),
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = LumioTheme.customShapes.sheet,
         containerColor = containerColor,
         contentColor = LumioTheme.colors.onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        tonalElevation = 0.dp,
+        scrimColor = Color.Black.copy(alpha = 0.40f),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
-                color = LumioTheme.colors.outline.copy(alpha = 0.5f),
-                width = 36.dp,
+                color = LumioTheme.colors.outline.copy(alpha = 0.4f),
+                width = 32.dp,
                 height = 4.dp,
             )
         },
@@ -69,8 +72,9 @@ fun LumioBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 540.dp)
-                    .heightIn(max = maxHeight),
+                    .widthIn(max = 520.dp)
+                    .heightIn(max = effectiveMaxHeight)
+                    .background(containerColor),
                 content = content,
             )
         },
@@ -143,7 +147,7 @@ fun LumioSheetTile(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = LumioTheme.customShapes.control,
         color = if (isSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
         border = if (isSelected) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else null,
         modifier = modifier
