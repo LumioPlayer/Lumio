@@ -1,5 +1,6 @@
 package org.lumio.feature.playlists
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -98,14 +100,26 @@ fun PlaylistsRoute(
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            title = { Text(text = "Create Playlist", style = LumioTheme.typography.titleMedium) },
+            shape = LumioTheme.customShapes.cardLarge,
+            title = {
+                Text(
+                    text = "Create Playlist",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurface,
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = newPlaylistTitle,
                     onValueChange = { newPlaylistTitle = it },
                     label = { Text("Playlist Name") },
                     singleLine = true,
+                    shape = LumioTheme.customShapes.control,
                     modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LumioTheme.colors.primary,
+                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
+                    ),
                 )
             },
             confirmButton = {
@@ -119,7 +133,7 @@ fun PlaylistsRoute(
                         }
                     },
                 ) {
-                    Text("Create", color = LumioTheme.colors.primary)
+                    Text("Create", color = LumioTheme.colors.primary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -127,7 +141,7 @@ fun PlaylistsRoute(
                     Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
                 }
             },
-            containerColor = LumioTheme.colors.surfaceContainer,
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
         )
     }
 
@@ -155,8 +169,21 @@ fun PlaylistsScreen(
     if (playlistPendingDelete != null) {
         AlertDialog(
             onDismissRequest = { playlistPendingDelete = null },
-            title = { Text(text = "Delete Playlist?", style = LumioTheme.typography.titleMedium) },
-            text = { Text("Are you sure you want to delete \"${playlistPendingDelete?.title}\"? The media files will not be deleted.") },
+            shape = LumioTheme.customShapes.cardLarge,
+            title = {
+                Text(
+                    text = "Delete Playlist?",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    "Are you sure you want to delete \"${playlistPendingDelete?.title}\"? The media files will not be deleted.",
+                    style = LumioTheme.typography.bodyMedium,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -164,7 +191,7 @@ fun PlaylistsScreen(
                         playlistPendingDelete = null
                     },
                 ) {
-                    Text("Delete", color = LumioTheme.colors.error)
+                    Text("Delete", color = LumioTheme.colors.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -172,7 +199,7 @@ fun PlaylistsScreen(
                     Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
                 }
             },
-            containerColor = LumioTheme.colors.surfaceContainer,
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
         )
     }
 
@@ -183,16 +210,16 @@ fun PlaylistsScreen(
             LumioTopBar(
                 title = "Playlists",
                 onBackClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onCreatePlaylistClick) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Create Playlist",
+                            tint = LumioTheme.colors.primary,
+                        )
+                    }
+                },
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onCreatePlaylistClick,
-                containerColor = LumioTheme.colors.primaryContainer,
-                contentColor = LumioTheme.colors.onPrimaryContainer,
-            ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Create Playlist")
-            }
         },
     ) { padding ->
         Column(
@@ -213,7 +240,7 @@ fun PlaylistsScreen(
                         start = LumioTheme.spacing.marginMobile,
                         end = LumioTheme.spacing.marginMobile,
                         top = LumioTheme.spacing.marginMobile,
-                        bottom = 168.dp,
+                        bottom = 140.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
                 ) {
@@ -222,14 +249,14 @@ fun PlaylistsScreen(
 
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = LumioTheme.customShapes.mediaCard,
                             color = LumioTheme.colors.surfaceContainer,
                             onClick = { onPlaylistClick(playlist) },
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -240,8 +267,8 @@ fun PlaylistsScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(52.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(LumioTheme.colors.surfaceContainerHighest),
+                                            .clip(LumioTheme.customShapes.control)
+                                            .background(LumioTheme.colors.primary.copy(alpha = 0.12f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
