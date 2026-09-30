@@ -1,13 +1,16 @@
 package org.lumio.core.designsystem.component.navigation
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
@@ -40,11 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
 
 enum class LumioNavDestination(
@@ -78,58 +83,73 @@ fun LumioBottomNavigation(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = LumioTheme.colors.surfaceContainer,
-        tonalElevation = 2.dp,
+        color = LumioTheme.colors.surfaceContainerLow.copy(alpha = 0.96f),
+        tonalElevation = 0.dp,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-            HorizontalDivider(
-                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f),
-                thickness = 0.8.dp,
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(58.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(62.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 destinations.forEach { destination ->
                     val selected = destination == currentDestination
+                    val haptic = LocalHapticFeedback.current
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.10f else if (isPressed) 0.92f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "bottomNavIconScale",
+                    )
+
+                    val indicatorWidth by animateDpAsState(
+                        targetValue = if (selected) 54.dp else 0.dp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "bottomNavIndicatorWidth",
+                    )
+
                     val iconColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                        animationSpec = tween(150),
+                        animationSpec = tween(180),
                         label = "bottomNavIconColor",
                     )
                     val textColor by animateColorAsState(
                         targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                        animationSpec = tween(150),
+                        animationSpec = tween(180),
                         label = "bottomNavTextColor",
-                    )
-                    val indicatorColor by animateColorAsState(
-                        targetValue = if (selected) LumioTheme.colors.primary.copy(alpha = 0.16f) else Color.Transparent,
-                        animationSpec = tween(180),
-                        label = "bottomNavIndicatorColor",
-                    )
-                    val indicatorWidth by animateDpAsState(
-                        targetValue = if (selected) 52.dp else 36.dp,
-                        animationSpec = tween(180),
-                        label = "bottomNavIndicatorWidth",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.06f else 1.0f,
-                        animationSpec = tween(180),
-                        label = "bottomNavIconScale",
                     )
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(56.dp)
+                            .height(58.dp)
                             .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
                                 role = Role.Tab,
-                                onClick = { onNavigateToDestination(destination) },
+                                onClick = {
+                                    if (!selected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onNavigateToDestination(destination)
+                                },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -139,12 +159,25 @@ fun LumioBottomNavigation(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(indicatorWidth)
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(indicatorColor),
+                                    .width(56.dp)
+                                    .height(30.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                if (indicatorWidth > 0.dp) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(indicatorWidth)
+                                            .height(30.dp)
+                                            .clip(CircleShape)
+                                            .background(LumioTheme.colors.primary.copy(alpha = 0.14f))
+                                            .border(
+                                                width = 0.6.dp,
+                                                color = LumioTheme.colors.primary.copy(alpha = 0.22f),
+                                                shape = CircleShape,
+                                            ),
+                                    )
+                                }
+
                                 Icon(
                                     imageVector = destination.icon,
                                     contentDescription = destination.contentDescription,
@@ -163,9 +196,7 @@ fun LumioBottomNavigation(
                             Text(
                                 text = destination.title,
                                 style = LumioTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
                                 color = textColor,
                                 maxLines = 1,
