@@ -1,5 +1,8 @@
 package org.lumio.core.platform.audio
 
+import android.content.Context
+import android.media.AudioManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import android.media.audiofx.Equalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +39,8 @@ data class EqualizerState(
     val minLevelMb: Int = -1500,
     val maxLevelMb: Int = 1500,
     val loudnessGainMb: Int = 0, // 0 to 1200 mB (+12 dB Safe Audio Boost)
+    val bassBoostStrength: Int = 0, // 0 to 1000 (0% - 100%)
+    val virtualizerStrength: Int = 0, // 0 to 1000 (0% - 100%)
     val isDialogueClarityEnabled: Boolean = false,
     val isVolumeLevelingEnabled: Boolean = false,
 )
@@ -47,7 +52,9 @@ data class EqualizerState(
  * and releases resources cleanly to avoid leaking audio sessions.
  */
 @Singleton
-class EqualizerController @Inject constructor() {
+class EqualizerController @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
 
     private val _state = MutableStateFlow(EqualizerState())
     val state: StateFlow<EqualizerState> = _state.asStateFlow()
@@ -56,13 +63,68 @@ class EqualizerController @Inject constructor() {
     private var nativeEqualizer: Equalizer? = null
     @Volatile
     private var nativeLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    @Volatile
+    private var nativeBassBoost: android.media.audiofx.BassBoost? = null
+    @Volatile
+    private var nativeVirtualizer: android.media.audiofx.Virtualizer? = null
     private var currentSessionId: Int = 0
 
-    // Cache user selections across session recreation
+    private val prefs: android.content.SharedPreferences? = try {
+        context.getSharedPreferences("lumio_equalizer_prefs", Context.MODE_PRIVATE)
+    } catch (_: Throwable) {
+        null
+    }
+
+    // Cache user selections across session recreation & app launch
     private var cachedEnabled: Boolean = false
     private var cachedPresetIndex: Int = -1
     private val cachedBandLevels = mutableMapOf<Int, Int>()
     private var cachedLoudnessGainMb: Int = 0
+    private var cachedBassBoost: Int = 0
+    private var cachedVirtualizer: Int = 0
+
+    init {
+        prefs?.let { p ->
+            cachedEnabled = p.getBoolean("eq_enabled", false)
+            cachedPresetIndex = p.getInt("eq_preset", -1)
+            cachedLoudnessGainMb = p.getInt("eq_loudness_gain", 0)
+            cachedBassBoost = p.getInt("eq_bass_boost", 0)
+            cachedVirtualizer = p.getInt("eq_virtualizer", 0)
+            val bandsStr = p.getString("eq_bands", null)
+            if (!bandsStr.isNullOrBlank()) {
+                bandsStr.split(";").forEach { pair ->
+                    val parts = pair.split(":")
+                    if (parts.size == 2) {
+                        val b = parts[0].toIntOrNull()
+                        val l = parts[1].toIntOrNull()
+                        if (b != null && l != null) {
+                            cachedBandLevels[b] = l
+                        }
+                    }
+                }
+            }
+            _state.value = EqualizerState(
+                isEnabled = cachedEnabled,
+                currentPresetIndex = cachedPresetIndex,
+                loudnessGainMb = cachedLoudnessGainMb,
+                bassBoostStrength = cachedBassBoost,
+                virtualizerStrength = cachedVirtualizer,
+            )
+        }
+    }
+
+    private fun savePreferences() {
+        prefs?.edit()?.let { editor ->
+            val bandsStr = cachedBandLevels.entries.joinToString(";") { "${it.key}:${it.value}" }
+            editor.putBoolean("eq_enabled", cachedEnabled)
+                .putInt("eq_preset", cachedPresetIndex)
+                .putInt("eq_loudness_gain", cachedLoudnessGainMb)
+                .putInt("eq_bass_boost", cachedBassBoost)
+                .putInt("eq_virtualizer", cachedVirtualizer)
+                .putString("eq_bands", bandsStr)
+                .apply()
+        }
+    }
 
     /**
      * Attach native equalizer to the specified Android audio session ID.
@@ -74,6 +136,12 @@ class EqualizerController @Inject constructor() {
             releaseNative()
             currentSessionId = 0
             _state.update { it.copy(isAvailable = false) }
+            return
+        }
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audioManager != null && (audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_IN_COMMUNICATION)) {
+            LumioLog.w(TAG, "Audio hardware busy in communication/call mode (${audioManager.mode}); delaying equalizer attachment.")
             return
         }
 
@@ -135,6 +203,32 @@ class EqualizerController @Inject constructor() {
                 LumioLog.w(TAG, "LoudnessEnhancer not supported on this device/session: ${e.message}")
             }
 
+            // Attach BassBoost if available
+            try {
+                val bb = android.media.audiofx.BassBoost(0, sessionId).apply {
+                    if (strengthSupported) {
+                        setStrength(cachedBassBoost.toShort())
+                    }
+                    enabled = cachedBassBoost > 0
+                }
+                nativeBassBoost = bb
+            } catch (e: Throwable) {
+                LumioLog.w(TAG, "BassBoost not supported: ${e.message}")
+            }
+
+            // Attach Virtualizer if available
+            try {
+                val virt = android.media.audiofx.Virtualizer(0, sessionId).apply {
+                    if (strengthSupported) {
+                        setStrength(cachedVirtualizer.toShort())
+                    }
+                    enabled = cachedVirtualizer > 0
+                }
+                nativeVirtualizer = virt
+            } catch (e: Throwable) {
+                LumioLog.w(TAG, "Virtualizer not supported: ${e.message}")
+            }
+
             val bands = buildBandModels(eq, numBands, minRange, maxRange)
 
             _state.value = EqualizerState(
@@ -146,6 +240,8 @@ class EqualizerController @Inject constructor() {
                 minLevelMb = minRange,
                 maxLevelMb = maxRange,
                 loudnessGainMb = cachedLoudnessGainMb,
+                bassBoostStrength = cachedBassBoost,
+                virtualizerStrength = cachedVirtualizer,
             )
             LumioLog.i(TAG, "Equalizer attached to session $sessionId with $numBands bands and ${presetList.size} presets.")
         } catch (e: Throwable) {
@@ -199,6 +295,7 @@ class EqualizerController @Inject constructor() {
         try {
             nativeEqualizer?.enabled = enabled
             _state.update { it.copy(isEnabled = enabled) }
+            savePreferences()
         } catch (e: Throwable) {
             LumioLog.e(TAG, "Failed to toggle equalizer state", e)
         }
@@ -220,6 +317,7 @@ class EqualizerController @Inject constructor() {
                 }
                 current.copy(bands = updatedBands, currentPresetIndex = -1)
             }
+            savePreferences()
         } catch (e: Throwable) {
             LumioLog.e(TAG, "Failed to set band $bandIndex level to $levelMb", e)
         }
@@ -239,6 +337,7 @@ class EqualizerController @Inject constructor() {
             val bands = buildBandModels(eq, numBands, minRange, maxRange)
 
             _state.update { it.copy(currentPresetIndex = presetIndex, bands = bands) }
+            savePreferences()
         } catch (e: Throwable) {
             LumioLog.e(TAG, "Failed to select preset $presetIndex", e)
         }
@@ -267,6 +366,7 @@ class EqualizerController @Inject constructor() {
                     current.copy(currentPresetIndex = -1, bands = flatBands)
                 }
             }
+            savePreferences()
         } catch (e: Throwable) {
             LumioLog.e(TAG, "Failed to reset equalizer to flat", e)
         }
@@ -318,8 +418,45 @@ class EqualizerController @Inject constructor() {
                 le.enabled = cachedLoudnessGainMb > 0
             }
             _state.update { it.copy(loudnessGainMb = cachedLoudnessGainMb) }
+            savePreferences()
         } catch (e: Throwable) {
             LumioLog.e(TAG, "Failed to set loudness gain to $gainMb", e)
+        }
+    }
+
+    @Synchronized
+    fun setBassBoost(strength: Int) {
+        cachedBassBoost = strength.coerceIn(0, 1000)
+        try {
+            val bb = nativeBassBoost
+            if (bb != null) {
+                if (bb.strengthSupported) {
+                    bb.setStrength(cachedBassBoost.toShort())
+                }
+                bb.enabled = cachedBassBoost > 0
+            }
+            _state.update { it.copy(bassBoostStrength = cachedBassBoost) }
+            savePreferences()
+        } catch (e: Throwable) {
+            LumioLog.e(TAG, "Failed to set bass boost to $strength", e)
+        }
+    }
+
+    @Synchronized
+    fun setVirtualizer(strength: Int) {
+        cachedVirtualizer = strength.coerceIn(0, 1000)
+        try {
+            val virt = nativeVirtualizer
+            if (virt != null) {
+                if (virt.strengthSupported) {
+                    virt.setStrength(cachedVirtualizer.toShort())
+                }
+                virt.enabled = cachedVirtualizer > 0
+            }
+            _state.update { it.copy(virtualizerStrength = cachedVirtualizer) }
+            savePreferences()
+        } catch (e: Throwable) {
+            LumioLog.e(TAG, "Failed to set virtualizer to $strength", e)
         }
     }
 
@@ -344,5 +481,19 @@ class EqualizerController @Inject constructor() {
             LumioLog.w(TAG, "Error releasing native loudness enhancer: ${e.message}")
         }
         nativeLoudnessEnhancer = null
+
+        try {
+            nativeBassBoost?.release()
+        } catch (e: Throwable) {
+            LumioLog.w(TAG, "Error releasing native bass boost: ${e.message}")
+        }
+        nativeBassBoost = null
+
+        try {
+            nativeVirtualizer?.release()
+        } catch (e: Throwable) {
+            LumioLog.w(TAG, "Error releasing native virtualizer: ${e.message}")
+        }
+        nativeVirtualizer = null
     }
 }
