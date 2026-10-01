@@ -408,8 +408,36 @@ class DefaultMediaRepository @Inject constructor(
                             }
                         }
                         val destFile = File(vaultDir, "${entity.id}_${sourceFile.name}")
-                        if (sourceFile.renameTo(destFile) || copyAndRemove(sourceFile, destFile)) {
+                        val moved = if (sourceFile.renameTo(destFile)) {
+                            true
+                        } else {
+                            copyAndRemove(sourceFile, destFile)
+                        }
+                        if (moved || destFile.exists()) {
                             mediaDao.upsertMediaItems(listOf(entity.copy(path = destFile.absolutePath, uri = destFile.toURI().toString())))
+                            
+                            // Delete from MediaStore so it immediately vanishes from gallery/external apps
+                            if (entity.uri.isNotBlank() && entity.uri.startsWith("content://")) {
+                                try {
+                                    context.contentResolver.delete(Uri.parse(entity.uri), null, null)
+                                } catch (_: Exception) {}
+                            }
+                            
+                            // Remove original public file
+                            if (sourceFile.exists()) {
+                                try {
+                                    sourceFile.delete()
+                                } catch (_: Exception) {}
+                            }
+                            
+                            // Hide on disk if delete was restricted by scoped storage
+                            if (sourceFile.exists()) {
+                                try {
+                                    val hiddenFile = File(sourceFile.parentFile, ".${sourceFile.name}")
+                                    sourceFile.renameTo(hiddenFile)
+                                } catch (_: Exception) {}
+                            }
+                            
                             android.media.MediaScannerConnection.scanFile(context, arrayOf(sourceFile.absolutePath), null, null)
                         }
                     }
