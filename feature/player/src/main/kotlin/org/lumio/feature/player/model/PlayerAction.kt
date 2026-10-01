@@ -41,4 +41,5 @@ sealed interface PlayerAction {
     data class SelectAudioTrack(val trackId: String) : PlayerAction
     data class AdjustAudioDelay(val deltaMs: Long) : PlayerAction
     data object ResetAudioDelay : PlayerAction
+    data class SetMenuOpen(val isOpen: Boolean) : PlayerAction
 }
