@@ -216,113 +216,109 @@ fun PlaybackControls(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-                // Lock Screen Action
-                IconButton(
-                    onClick = onToggleLock,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.LockOpen,
-                        contentDescription = "Lock Screen",
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Audio Mode Action
-                IconButton(
-                    onClick = onToggleAudioMode,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(
-                            BorderStroke(
-                                0.6.dp,
-                                if (uiState.forceAudioMode) VideoOverlayAccent else Color.White.copy(alpha = 0.20f),
-                            ),
-                            CircleShape,
-                        ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Headphones,
-                        contentDescription = "Audio Mode",
-                        tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Screenshot Action
-                IconButton(
-                    onClick = onTakeScreenshot,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CameraAlt,
-                        contentDescription = "Take Screenshot",
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Equalizer Action
-                IconButton(
-                    onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Equalizer",
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Video Settings / More Options Menu
-                Box {
+                    // Lock Screen Action
                     IconButton(
-                        onClick = { showMoreMenu = true },
+                        onClick = onToggleLock,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.50f))
                             .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "More Options",
+                            imageVector = Icons.Default.LockOpen,
+                            contentDescription = "Lock Screen",
                             tint = Color.White,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
 
-                    DropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false },
+                    // Audio Mode Action
+                    IconButton(
+                        onClick = onToggleAudioMode,
                         modifier = Modifier
-                            .background(Color(0xFF18181C).copy(alpha = 0.96f))
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .border(
+                                BorderStroke(
+                                    0.6.dp,
+                                    if (uiState.forceAudioMode) VideoOverlayAccent else Color.White.copy(alpha = 0.20f),
+                                ),
+                                CircleShape,
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Headphones,
+                            contentDescription = "Audio Mode",
+                            tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    // Screenshot Action
+                    IconButton(
+                        onClick = onTakeScreenshot,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CameraAlt,
+                            contentDescription = "Take Screenshot",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    // Equalizer Action
+                    IconButton(
+                        onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Equalizer",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    // Video Settings / More Options Menu
+                    Box {
+                        IconButton(
+                            onClick = { showMoreMenu = true },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.50f))
+                                .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            modifier = Modifier
+                                .background(Color(0xFF18181C).copy(alpha = 0.96f))
                             .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
                             .heightIn(max = 260.dp),
                         shape = RoundedCornerShape(14.dp),
@@ -480,6 +476,7 @@ fun PlaybackControls(
                     }
                 }
             }
+        }
 
             // Center Transport Controls (Hidden if locked)
             if (!uiState.isLocked) {
@@ -1151,6 +1148,7 @@ fun PlaybackControls(
                                 AspectRatioMenuButton(
                                     currentMode = uiState.resizeMode,
                                     onSelectMode = onSelectResizeMode,
+                                    onMenuOpenChange = { isAspectRatioMenuOpen = it },
                                 )
 
                                 Box(
