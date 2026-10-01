@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import org.lumio.media.playback.media3.service.LumioPlaybackService
@@ -873,8 +874,43 @@ class Media3PlaybackEngine @Inject constructor(
         player.prepare()
     }
 
+    private var lastAudioModeWasInCall: Boolean? = null
+
+    private fun checkAndUpdateAudioAttributesForCall() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val isInCall = audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
+        if (lastAudioModeWasInCall != isInCall) {
+            lastAudioModeWasInCall = isInCall
+            val attrs = if (isInCall) {
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .setUsage(C.USAGE_VOICE_COMMUNICATION)
+                    .build()
+            } else {
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build()
+            }
+            _player?.setAudioAttributes(attrs, false)
+            if (isInCall) {
+                try {
+                    val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+                    } else 0
+                    if (currentVol <= minVol) {
+                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.6f).toInt().coerceAtLeast(1), 0)
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
     override fun play() {
         ensurePlaybackServiceStarted()
+        checkAndUpdateAudioAttributesForCall()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
@@ -1209,6 +1245,11 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun attachVideoOutput(output: Any) {
         currentVideoOutput = output
+        try {
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                .build()
+        } catch (_: Throwable) {}
         when (output) {
             is PlayerView -> {
                 output.artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
@@ -1224,6 +1265,11 @@ class Media3PlaybackEngine @Inject constructor(
     override fun detachVideoOutput() {
         currentVideoOutput = null
         _player?.clearVideoSurface()
+        try {
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .build()
+        } catch (_: Throwable) {}
     }
 
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
