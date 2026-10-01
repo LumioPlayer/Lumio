@@ -128,6 +128,7 @@ import org.lumio.feature.player.VideoResizeMode
 @Composable
 fun SubtitleTrackSheet(
     uiState: PlayerUiState,
+    initialTab: Int = 0,
     onTrackSelect: (String?) -> Unit,
     onSecondaryTrackSelect: (String?) -> Unit = {},
     onAddSubtitleClick: () -> Unit = {},
@@ -146,7 +147,7 @@ fun SubtitleTrackSheet(
     onSetSubtitleSpeed: (Float) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by remember { mutableStateOf(initialTab) }
     val style = uiState.subtitleStyle
     val tracks = uiState.tracksState.subtitleTracks
     val selectedTrackId = uiState.tracksState.selectedSubtitleTrackId
