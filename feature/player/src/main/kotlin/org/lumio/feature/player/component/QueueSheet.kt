@@ -38,9 +38,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -141,17 +146,18 @@ fun QueueSheet(
         onDismissRequest = onDismiss,
         containerColor = LumioTheme.colors.surfaceContainer,
         maxHeight = (screenHeightDp * 0.94f).dp,
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumioTheme.spacing.marginMobile)
-                .padding(top = 4.dp, bottom = 12.dp),
+                .padding(top = 10.dp, bottom = 12.dp),
         ) {
             // YT Music style sleek docked mini player
             if (activeItem != null) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = activePalette.dominantColor.copy(alpha = 0.16f),
                     border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
                     modifier = Modifier
@@ -166,7 +172,7 @@ fun QueueSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 color = LumioTheme.colors.surfaceContainerLow,
                                 modifier = Modifier.size(50.dp),
                             ) {
@@ -237,17 +243,71 @@ fun QueueSheet(
                             }
                         }
 
-                        // Compact inline progress indicator along the bottom of the card
+                        // Interactive seekable scrub progress bar along the bottom of the card
                         if (duration > Duration.ZERO) {
-                            val progress = (currentPosition.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { progress },
+                            var isDraggingProgress by remember { mutableStateOf(false) }
+                            var dragProgressFraction by remember { mutableFloatStateOf(0f) }
+                            val actualProgress = (currentPosition.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
+                            val displayProgress = if (isDraggingProgress) dragProgressFraction else actualProgress
+
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(2.5.dp),
-                                color = LumioTheme.colors.primary,
-                                trackColor = Color.Transparent,
-                            )
+                                    .height(14.dp)
+                                    .pointerInput(duration) {
+                                        detectTapGestures(
+                                            onPress = { offset ->
+                                                isDraggingProgress = true
+                                                val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                                dragProgressFraction = fraction
+                                                val released = tryAwaitRelease()
+                                                if (released) {
+                                                    onSeekTo((dragProgressFraction * duration.inWholeMilliseconds).toLong().milliseconds)
+                                                }
+                                                isDraggingProgress = false
+                                            }
+                                        )
+                                    }
+                                    .pointerInput(duration) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { offset ->
+                                                isDraggingProgress = true
+                                                dragProgressFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val width = size.width.toFloat()
+                                                if (width > 0f) {
+                                                    dragProgressFraction = (dragProgressFraction + dragAmount / width).coerceIn(0f, 1f)
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                onSeekTo((dragProgressFraction * duration.inWholeMilliseconds).toLong().milliseconds)
+                                                isDraggingProgress = false
+                                            },
+                                            onDragCancel = {
+                                                isDraggingProgress = false
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                // Background Track
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(if (isDraggingProgress) 4.dp else 2.5.dp)
+                                        .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
+                                )
+                                // Active Progress Fill
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction = displayProgress)
+                                        .height(if (isDraggingProgress) 4.dp else 2.5.dp)
+                                        .align(Alignment.BottomStart)
+                                        .background(LumioTheme.colors.primary)
+                                )
+                            }
                         }
                     }
                 }
