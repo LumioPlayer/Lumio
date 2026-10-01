@@ -343,18 +343,7 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
-    private fun isPhoneCallActive(): Boolean {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return false
-        return audioManager.mode == android.media.AudioManager.MODE_IN_CALL ||
-            audioManager.mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
-            audioManager.mode == android.media.AudioManager.MODE_RINGTONE
-    }
-
     private fun ensurePlaybackServiceStarted() {
-        if (isPhoneCallActive()) {
-            LumioLog.w(TAG, "Phone or VoIP call active; suppressing background service start")
-            return
-        }
         try {
             val serviceIntent = Intent(context, LumioPlaybackService::class.java)
             // Use standard startService. LumioPlaybackService (MediaSessionService)
@@ -885,13 +874,6 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun play() {
-        if (isPhoneCallActive()) {
-            LumioLog.w(TAG, "Active phone/VoIP call in progress. Suppressing playback.")
-            scope.launch {
-                _errors.emit(PlaybackError.Unknown("Cannot start playback during an active call"))
-            }
-            return
-        }
         ensurePlaybackServiceStarted()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
             if (player.playbackState == Player.STATE_ENDED) {
@@ -1102,7 +1084,9 @@ class Media3PlaybackEngine @Inject constructor(
     override fun stop() {
         loadJob?.cancel()
         loadJob = null
+        isNewMediaLoadedWithPosition = false
         player.stop()
+        player.clearMediaItems()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
         _chapterFractions.value = emptyList()
