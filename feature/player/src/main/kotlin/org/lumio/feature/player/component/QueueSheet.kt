@@ -145,7 +145,7 @@ fun QueueSheet(
     LumioBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = LumioTheme.colors.surfaceContainer,
-        maxHeight = (screenHeightDp * 0.94f).dp,
+        maxHeight = (screenHeightDp * 0.80f).dp,
         dragHandle = null,
     ) {
         Column(
