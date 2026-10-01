@@ -215,7 +215,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setSeekParameters(SeekParameters.DEFAULT)
@@ -726,7 +726,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setContentType(audioContentType)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        player.setAudioAttributes(updatedAudioAttributes, true)
+        player.setAudioAttributes(updatedAudioAttributes, false)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         _queue.value = emptyList()
@@ -849,7 +849,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setContentType(audioContentType)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        player.setAudioAttributes(updatedAudioAttributes, true)
+        player.setAudioAttributes(updatedAudioAttributes, false)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
