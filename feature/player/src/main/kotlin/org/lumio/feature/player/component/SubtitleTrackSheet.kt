@@ -186,58 +186,7 @@ fun SubtitleTrackSheet(
                 },
             )
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-
-            // Live Subtitle Preview Box
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile)
-                    .height(72.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val previewTextColor = style.color.composeColor.copy(alpha = style.opacity.coerceIn(0.1f, 1.0f))
-                    val previewBgColor = when (style.background) {
-                        SubtitleBackground.NONE -> Color.Transparent
-                        SubtitleBackground.SEMI_TRANSPARENT -> Color.Black.copy(alpha = 0.65f)
-                        SubtitleBackground.OPAQUE -> Color.Black
-                    }
-                    val previewShadow = when (style.edgeType) {
-                        SubtitleEdgeType.NONE -> null
-                        SubtitleEdgeType.OUTLINE -> androidx.compose.ui.graphics.Shadow(color = Color.Black, offset = Offset(0f, 0f), blurRadius = 6f)
-                        SubtitleEdgeType.SHADOW -> androidx.compose.ui.graphics.Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(3f, 3f), blurRadius = 4f)
-                    }
-                    val previewAlign = when (style.horizontalAlignment) {
-                        SubtitleHorizontalAlignment.LEFT -> TextAlign.Left
-                        SubtitleHorizontalAlignment.CENTER -> TextAlign.Center
-                        SubtitleHorizontalAlignment.RIGHT -> TextAlign.Right
-                    }
-
-                    Text(
-                        text = "The quick brown fox jumps over the lazy dog.",
-                        color = previewTextColor,
-                        fontSize = (style.effectiveSizeSp.coerceIn(12f, 22f)).sp,
-                        textAlign = previewAlign,
-                        style = androidx.compose.ui.text.TextStyle(
-                            shadow = previewShadow,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        modifier = Modifier
-                            .background(previewBgColor, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
             Column(
                 modifier = Modifier
@@ -564,22 +513,22 @@ fun SubtitleTrackSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp)
+                            .heightIn(max = 400.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
                     ) {
                         // Live Subtitle Preview Box
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(80.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .height(58.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF020617))
                                     )
                                 )
-                                .padding(12.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             contentAlignment = when (style.horizontalAlignment) {
                                 SubtitleHorizontalAlignment.LEFT -> Alignment.CenterStart
                                 SubtitleHorizontalAlignment.CENTER -> Alignment.Center
