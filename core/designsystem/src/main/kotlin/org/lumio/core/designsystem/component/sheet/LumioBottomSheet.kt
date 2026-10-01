@@ -43,6 +43,13 @@ fun LumioBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor: Color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.90f),
     maxHeight: androidx.compose.ui.unit.Dp? = null,
+    dragHandle: @Composable (() -> Unit)? = {
+        BottomSheetDefaults.DragHandle(
+            color = LumioTheme.colors.outline.copy(alpha = 0.4f),
+            width = 32.dp,
+            height = 4.dp,
+        )
+    },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
@@ -61,13 +68,7 @@ fun LumioBottomSheet(
         contentColor = LumioTheme.colors.onSurface,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = 0.40f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = LumioTheme.colors.outline.copy(alpha = 0.4f),
-                width = 32.dp,
-                height = 4.dp,
-            )
-        },
+        dragHandle = dragHandle,
         content = {
             Column(
                 modifier = Modifier
