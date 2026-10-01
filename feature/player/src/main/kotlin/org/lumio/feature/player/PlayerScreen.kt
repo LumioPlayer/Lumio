@@ -126,6 +126,7 @@ import org.lumio.feature.player.component.DecoderSheet
 import org.lumio.feature.player.component.EqualizerSheet
 import org.lumio.feature.player.component.MoreOptionsSheet
 import org.lumio.feature.player.component.SubtitleOverlay
+import org.lumio.feature.player.component.SubtitleTrackModal
 import org.lumio.feature.player.component.SubtitleTrackSheet
 import org.lumio.feature.player.model.PlayerAction
 import kotlin.time.Duration.Companion.milliseconds
@@ -364,6 +365,10 @@ fun PlayerRoute(
                         PlayerAction.ToggleMute -> viewModel.toggleMute()
                         PlayerAction.SeekToPreviousSubtitleCue -> viewModel.seekToPreviousSubtitleCue()
                         PlayerAction.SeekToNextSubtitleCue -> viewModel.seekToNextSubtitleCue()
+                        is PlayerAction.SelectResizeMode -> viewModel.setResizeMode(action.mode)
+                        is PlayerAction.SelectAudioTrack -> viewModel.selectAudioTrack(action.trackId)
+                        is PlayerAction.AdjustAudioDelay -> viewModel.adjustAudioDelay(action.deltaMs)
+                        PlayerAction.ResetAudioDelay -> viewModel.resetAudioDelay()
                     }
                 },
             )
@@ -384,8 +389,25 @@ fun PlayerRoute(
                 )
             }
             ActiveSheet.SUBTITLE_TRACKS -> {
+                SubtitleTrackModal(
+                    uiState = uiState,
+                    onTrackSelect = viewModel::selectSubtitleTrack,
+                    onSecondaryTrackSelect = viewModel::selectSecondarySubtitleTrack,
+                    onAddSubtitleClick = {
+                        subtitlePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onAdjustDelay = viewModel::adjustSubtitleDelay,
+                    onResetDelay = viewModel::resetSubtitleDelay,
+                    onOpenFullSettings = {
+                        viewModel.showSheet(ActiveSheet.SUBTITLE_STYLES)
+                    },
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.SUBTITLE_STYLES -> {
                 SubtitleTrackSheet(
                     uiState = uiState,
+                    initialTab = 1,
                     onTrackSelect = viewModel::selectSubtitleTrack,
                     onSecondaryTrackSelect = viewModel::selectSecondarySubtitleTrack,
                     onAddSubtitleClick = {
@@ -979,6 +1001,10 @@ fun PlayerScreen(
                 onStepFrame = { onAction(PlayerAction.StepFrame(it)) },
                 onTakeScreenshot = { onAction(PlayerAction.TakeScreenshot) },
                 onRecordGif = { onAction(PlayerAction.RecordGif) },
+                onSelectResizeMode = { onAction(PlayerAction.SelectResizeMode(it)) },
+                onSelectAudioTrack = { onAction(PlayerAction.SelectAudioTrack(it)) },
+                onAdjustAudioDelay = { onAction(PlayerAction.AdjustAudioDelay(it)) },
+                onResetAudioDelay = { onAction(PlayerAction.ResetAudioDelay) },
                 onToggleOrientation = {
                     try {
                         val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -1511,6 +1537,8 @@ fun PlayerScreen(
     onToggleMute: () -> Unit = {},
     onSeekToPreviousSubtitleCue: () -> Unit = {},
     onSeekToNextSubtitleCue: () -> Unit = {},
+    onAdjustAudioDelay: (Long) -> Unit = {},
+    onResetAudioDelay: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     PlayerScreen(
@@ -1549,6 +1577,10 @@ fun PlayerScreen(
                 PlayerAction.ToggleMute -> onToggleMute()
                 PlayerAction.SeekToPreviousSubtitleCue -> onSeekToPreviousSubtitleCue()
                 PlayerAction.SeekToNextSubtitleCue -> onSeekToNextSubtitleCue()
+                is PlayerAction.SelectResizeMode -> onSetResizeMode(action.mode)
+                is PlayerAction.SelectAudioTrack -> onSelectAudioTrack(action.trackId)
+                is PlayerAction.AdjustAudioDelay -> onAdjustAudioDelay(action.deltaMs)
+                PlayerAction.ResetAudioDelay -> onResetAudioDelay()
             }
         },
         modifier = modifier,
