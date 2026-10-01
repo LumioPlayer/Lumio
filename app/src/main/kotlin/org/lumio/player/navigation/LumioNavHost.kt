@@ -376,7 +376,13 @@ fun LumioApp(
                     isVault = route.isVault,
                     startOver = route.startOver,
                     suppressResumePrompt = route.suppressResumePrompt,
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = {
+                        if (route.isAudio == true && navController.previousBackStackEntry?.destination?.route?.contains("Player") == true) {
+                            navController.popBackStack<Route.Player>(inclusive = true)
+                        } else {
+                            navController.popBackStack()
+                        }
+                    },
                     onSearchClick = {
                         val filter = if (route.isAudio == true) "AUDIO" else null
                         navController.navigate(Route.Search(filter = filter))
@@ -493,7 +499,17 @@ fun LumioApp(
                 val route = it.toRoute<Route.Search>()
                 SearchRoute(
                     initialQuery = route.initialQuery,
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onMediaClick = { item ->
+                        val hasPlayerOnStack = navController.currentBackStack.value.any { entry ->
+                            entry.destination.route?.contains("Player") == true
+                        }
+                        if (hasPlayerOnStack) {
+                            navController.popBackStack<Route.Player>(inclusive = true)
+                        } else {
+                            navController.popBackStack()
+                        }
+                        navController.navigate(Route.Player(item.id, item.isAudio))
+                    },
                     onBackClick = { navController.popBackStack() },
                 )
             }
