@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -156,21 +155,17 @@ fun QueueSheet(
         ) {
             // YT Music style sleek docked mini player
             if (activeItem != null) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = activePalette.dominantColor.copy(alpha = 0.16f),
-                    border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp),
+                        .padding(bottom = 10.dp),
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = LumioTheme.colors.surfaceContainerLow,
@@ -253,6 +248,7 @@ fun QueueSheet(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
                                     .height(14.dp)
                                     .pointerInput(duration) {
                                         detectTapGestures(
@@ -297,6 +293,7 @@ fun QueueSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(if (isDraggingProgress) 4.dp else 2.5.dp)
+                                        .clip(RoundedCornerShape(2.dp))
                                         .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
                                 )
                                 // Active Progress Fill
@@ -305,12 +302,12 @@ fun QueueSheet(
                                         .fillMaxWidth(fraction = displayProgress)
                                         .height(if (isDraggingProgress) 4.dp else 2.5.dp)
                                         .align(Alignment.BottomStart)
+                                        .clip(RoundedCornerShape(2.dp))
                                         .background(LumioTheme.colors.primary)
                                 )
                             }
                         }
                     }
-                }
             }
 
             // Up Next Sub-header with Edit/Done Toggle
