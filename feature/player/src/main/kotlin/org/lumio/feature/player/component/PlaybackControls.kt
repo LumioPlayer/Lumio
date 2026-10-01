@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -132,10 +133,21 @@ fun PlaybackControls(
     onSelectAudioTrack: (String) -> Unit = {},
     onAdjustAudioDelay: (Long) -> Unit = {},
     onResetAudioDelay: () -> Unit = {},
+    onMenuOpenChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var isAudioTrackMenuOpen by remember { mutableStateOf(false) }
+    var isAspectRatioMenuOpen by remember { mutableStateOf(false) }
+
+    val isAnyMenuOpen = showMoreMenu || isAudioTrackMenuOpen || isAspectRatioMenuOpen
+
+    LaunchedEffect(isAnyMenuOpen) {
+        onMenuOpenChange(isAnyMenuOpen)
+    }
+
     AnimatedVisibility(
-        visible = uiState.isControlsVisible && !uiState.isLocked && !uiState.isInPipMode,
+        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier.fillMaxSize(),
@@ -171,7 +183,7 @@ fun PlaybackControls(
                 IconButton(
                     onClick = onBackClick,
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.50f))
                         .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
@@ -180,11 +192,11 @@ fun PlaybackControls(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
 
-                Spacer(modifier = Modifier.width(LumioTheme.spacing.space12))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -204,13 +216,13 @@ fun PlaybackControls(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 // Lock Screen Action
                 IconButton(
                     onClick = onToggleLock,
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.50f))
                         .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
@@ -219,20 +231,81 @@ fun PlaybackControls(
                         imageVector = Icons.Default.LockOpen,
                         contentDescription = "Lock Screen",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Audio Mode Action
+                IconButton(
+                    onClick = onToggleAudioMode,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .border(
+                            BorderStroke(
+                                0.6.dp,
+                                if (uiState.forceAudioMode) VideoOverlayAccent else Color.White.copy(alpha = 0.20f),
+                            ),
+                            CircleShape,
+                        ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Headphones,
+                        contentDescription = "Audio Mode",
+                        tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Screenshot Action
+                IconButton(
+                    onClick = onTakeScreenshot,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = "Take Screenshot",
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Equalizer Action
+                IconButton(
+                    onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Equalizer",
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
 
                 // Video Settings / More Options Menu
-                var showMoreMenu by remember { mutableStateOf(false) }
-
                 Box {
                     IconButton(
                         onClick = { showMoreMenu = true },
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.50f))
                             .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
@@ -241,7 +314,7 @@ fun PlaybackControls(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More Options",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
 
@@ -250,7 +323,8 @@ fun PlaybackControls(
                         onDismissRequest = { showMoreMenu = false },
                         modifier = Modifier
                             .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp)),
+                            .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                            .heightIn(max = 260.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         DropdownMenuItem(
@@ -401,23 +475,6 @@ fun PlaybackControls(
                             onClick = {
                                 showMoreMenu = false
                                 onShowSheet(ActiveSheet.MORE_OPTIONS)
-                            },
-                        )
-
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-
-                        DropdownMenuItem(
-                            text = { Text("Delete Video", color = LumioTheme.colors.error) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.error,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onDeleteClick()
                             },
                         )
                     }
@@ -821,11 +878,10 @@ fun PlaybackControls(
                                         }
                                         PlayerQuickAction.AUDIO_TRACK -> {
                                             val hasMultiAudio = uiState.tracksState.audioTracks.size > 1
-                                            var showAudioTrackMenu by remember { mutableStateOf(false) }
 
                                             Box {
                                                 IconButton(
-                                                    onClick = { showAudioTrackMenu = true },
+                                                    onClick = { isAudioTrackMenuOpen = true },
                                                     modifier = Modifier.size(38.dp),
                                                 ) {
                                                     Icon(
@@ -837,11 +893,12 @@ fun PlaybackControls(
                                                 }
 
                                                 DropdownMenu(
-                                                    expanded = showAudioTrackMenu,
-                                                    onDismissRequest = { showAudioTrackMenu = false },
+                                                    expanded = isAudioTrackMenuOpen,
+                                                    onDismissRequest = { isAudioTrackMenuOpen = false },
                                                     modifier = Modifier
                                                         .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                                                        .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp)),
+                                                        .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                                                        .heightIn(max = 260.dp),
                                                     shape = RoundedCornerShape(14.dp),
                                                 ) {
                                                     val tracks = uiState.tracksState.audioTracks
@@ -854,7 +911,7 @@ fun PlaybackControls(
                                                             trailingIcon = {
                                                                 Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
                                                             },
-                                                            onClick = { showAudioTrackMenu = false },
+                                                            onClick = { isAudioTrackMenuOpen = false },
                                                         )
                                                     } else {
                                                         tracks.forEach { track ->
@@ -897,7 +954,7 @@ fun PlaybackControls(
                                                                     }
                                                                 },
                                                                 onClick = {
-                                                                    showAudioTrackMenu = false
+                                                                    isAudioTrackMenuOpen = false
                                                                     onSelectAudioTrack(track.id)
                                                                 },
                                                             )
@@ -1041,6 +1098,7 @@ fun PlaybackControls(
                                             AspectRatioMenuButton(
                                                 currentMode = uiState.resizeMode,
                                                 onSelectMode = onSelectResizeMode,
+                                                onMenuOpenChange = { isAspectRatioMenuOpen = it },
                                             )
                                         }
                                         PlayerQuickAction.SCREENSHOT -> {
@@ -1169,8 +1227,12 @@ private fun AspectRatioMenuButton(
     currentMode: VideoResizeMode,
     onSelectMode: (VideoResizeMode) -> Unit,
     modifier: Modifier = Modifier,
+    onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(showMenu) {
+        onMenuOpenChange(showMenu)
+    }
     val isNonDefaultRatio = currentMode != VideoResizeMode.FIT
 
     Box(modifier = modifier) {
@@ -1191,7 +1253,8 @@ private fun AspectRatioMenuButton(
             onDismissRequest = { showMenu = false },
             modifier = Modifier
                 .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp)),
+                .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                .heightIn(max = 260.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
             val modes = listOf(
