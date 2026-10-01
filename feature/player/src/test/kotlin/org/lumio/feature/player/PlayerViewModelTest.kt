@@ -681,4 +681,39 @@ class PlayerViewModelTest {
         assertThat(viewModel.uiState.value.isExternalSubtitleActive).isFalse()
         assertThat(viewModel.uiState.value.activeSubtitleCueText).isNull()
     }
+
+    @Test
+    fun stopVideo_synchronouslyStopsEngineAndClearsMediaItem() = runTest(testDispatcher) {
+        val testVideo = MediaItem(id = "v1", title = "Test Video", uri = "file:///test.mp4", durationMs = 120_000L)
+        fakeMediaRepo.items.value = listOf(testVideo)
+
+        viewModel.loadMedia("v1")
+        runCurrent()
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.mediaItem).isNotNull()
+
+        viewModel.stopVideo()
+        runCurrent()
+
+        // Synchronously stopped and cleared media item and error from UI state
+        assertThat(viewModel.uiState.value.mediaItem).isNull()
+        assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test
+    fun loadMedia_clearsPreviousErrors() = runTest(testDispatcher) {
+        val testVideo = MediaItem(id = "v2", title = "Test Video 2", uri = "file:///test2.mp4", durationMs = 60_000L)
+        fakeMediaRepo.items.value = listOf(testVideo)
+
+        // Inject an error
+        mockEngine.simulateError(org.lumio.core.model.playback.PlaybackError.Unknown("Temporary error"))
+        runCurrent()
+        assertThat(viewModel.uiState.value.error).isNotNull()
+
+        // Load media should clear error immediately
+        viewModel.loadMedia("v2")
+        runCurrent()
+        assertThat(viewModel.uiState.value.error).isNull()
+    }
 }
