@@ -105,7 +105,7 @@ class HomeViewModel @Inject constructor(
         dismissedContinueIds,
     ) { media, playback, scanning, dismissedIds ->
         val activeContinue = media.continueWatching.filter { it.id !in dismissedIds }
-        val hero = activeContinue.firstOrNull() ?: media.recentlyAdded.firstOrNull() ?: media.allMedia.firstOrNull()
+        val hero = activeContinue.firstOrNull()
         val heroPosition = hero?.let { media.positionsMap[it.id] }
 
         HomeUiState.Success(

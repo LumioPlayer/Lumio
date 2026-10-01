@@ -545,19 +545,6 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                        } else if (uiState.heroItem != null) {
-                            val hero = uiState.heroItem
-                            item(key = "hero_media_${hero.id}") {
-                                Box(modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile)) {
-                                    HeroMedia(
-                                        mediaItem = hero,
-                                        position = uiState.positions[hero.id] ?: uiState.positions[hero.path],
-                                        onResumeClick = onMediaClick,
-                                        onStartOverClick = onStartOverClick,
-                                        onDetailsClick = onMediaDetailsClick,
-                                    )
-                                }
-                            }
                         }
 
                         // 2. Recently Added Videos Rail
