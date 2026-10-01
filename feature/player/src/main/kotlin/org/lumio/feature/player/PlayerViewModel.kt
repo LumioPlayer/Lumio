@@ -1272,6 +1272,14 @@ class PlayerViewModel @Inject constructor(
         if (_uiState.value.isPlaying && !_uiState.value.isInPipMode) scheduleControlsHide()
     }
 
+    fun setMenuOpen(isOpen: Boolean) {
+        if (isOpen) {
+            cancelControlsHide()
+        } else {
+            if (_uiState.value.isPlaying && !_uiState.value.isInPipMode) scheduleControlsHide()
+        }
+    }
+
     fun onBrightnessChanged(percent: Float?) {
         if (percent != null) {
             val clamped = percent.coerceIn(0.01f, 1.0f)
