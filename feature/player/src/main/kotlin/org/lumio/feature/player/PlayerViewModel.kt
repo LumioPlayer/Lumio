@@ -85,7 +85,7 @@ class PlayerViewModel @Inject constructor(
                     current.copy(
                         playbackState = state,
                         playWhenReady = if (state is PlaybackState.Ready) isStatePlaying else if (state is PlaybackState.Buffering) current.playWhenReady else false,
-                        error = if (state is PlaybackState.Ready || state is PlaybackState.Buffering) null else current.error,
+                        error = if (state is PlaybackState.Ready || state is PlaybackState.Buffering || state is PlaybackState.Idle) null else current.error,
                     )
                 }
                 if (state is PlaybackState.Ready && state.isPlaying) {
@@ -335,6 +335,7 @@ class PlayerViewModel @Inject constructor(
         suppressResumePrompt: Boolean = false,
     ) {
         currentTargetMediaId = mediaItemId
+        _uiState.update { it.copy(error = null) }
         loadMediaJob?.cancel()
         loadMediaJob = viewModelScope.launch {
             val current = playbackEngine.currentMedia.value
@@ -1441,23 +1442,45 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun saveCurrentPosition() {
+        val item = currentMediaItem ?: return
+        val dur = if (_uiState.value.duration > Duration.ZERO) {
+            _uiState.value.duration
+        } else {
+            item.durationMs.milliseconds
+        }
+        val pos = _uiState.value.currentPosition
+        val width = _uiState.value.videoWidth ?: item.width
+        val height = _uiState.value.videoHeight ?: item.height
+        savePlaybackPositionInternal(
+            item = item,
+            pos = pos,
+            dur = dur,
+            width = width,
+            height = height,
+            speed = _uiState.value.playbackSpeed,
+            audioDelay = _uiState.value.audioDelayMs,
+            subDelay = _uiState.value.subtitleDelayMs,
+        )
+    }
+
+    private suspend fun savePlaybackPositionInternal(
+        item: MediaItem,
+        pos: Duration,
+        dur: Duration,
+        width: Int?,
+        height: Int?,
+        speed: Float,
+        audioDelay: Long,
+        subDelay: Long,
+    ) {
         withContext(NonCancellable) {
             try {
                 val prefs = userDataRepository.userPreferences.first()
                 if (!prefs.privacy.watchHistoryEnabled) return@withContext
 
-                val item = currentMediaItem ?: return@withContext
-                val dur = if (_uiState.value.duration > Duration.ZERO) {
-                    _uiState.value.duration
-                } else {
-                    item.durationMs.milliseconds
-                }
                 val durMs = dur.inWholeMilliseconds
                 val isLongAudio = item.isAudio && durMs >= 15 * 60 * 1000L
                 if (item.isAudio && !isLongAudio) return@withContext // Position restore/resume for audio is exclusively for long-form (>15 min)
-                val pos = _uiState.value.currentPosition
-                val width = _uiState.value.videoWidth ?: item.width
-                val height = _uiState.value.videoHeight ?: item.height
 
                 if (!shouldRememberPosition(item, durMs, width, height)) return@withContext
 
@@ -1481,9 +1504,9 @@ class PlayerViewModel @Inject constructor(
                         mediaItemId = item.id,
                         positionMs = posMs,
                         durationMs = durMs,
-                        playbackSpeed = _uiState.value.playbackSpeed,
-                        audioDelayMs = _uiState.value.audioDelayMs,
-                        subtitleDelayMs = _uiState.value.subtitleDelayMs,
+                        playbackSpeed = speed,
+                        audioDelayMs = audioDelay,
+                        subtitleDelayMs = subDelay,
                         updatedAt = System.currentTimeMillis(),
                     )
                     mediaRepository.savePlaybackPosition(playbackPos)
@@ -1686,20 +1709,43 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun stopVideo() {
+        val itemToSave = currentMediaItem
+        val durToSave = if (_uiState.value.duration > Duration.ZERO) {
+            _uiState.value.duration
+        } else {
+            itemToSave?.durationMs?.milliseconds ?: Duration.ZERO
+        }
+        val posToSave = _uiState.value.currentPosition
+        val widthToSave = _uiState.value.videoWidth ?: itemToSave?.width
+        val heightToSave = _uiState.value.videoHeight ?: itemToSave?.height
+        val speedToSave = _uiState.value.playbackSpeed
+        val audioDelayToSave = _uiState.value.audioDelayMs
+        val subDelayToSave = _uiState.value.subtitleDelayMs
+
         try {
             playbackEngine.pause()
+            playbackEngine.stop()
         } catch (_: Throwable) {}
 
-        val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
-        saveScope.launch {
-            try {
-                saveCurrentPosition()
-            } catch (t: Throwable) {
-                android.util.Log.w("PlayerViewModel", "Failed to save position on stopVideo: ${t.message}")
-            }
-            withContext(Dispatchers.Main.immediate) {
-                playbackEngine.stop()
-                _uiState.update { it.copy(mediaItem = null) }
+        _uiState.update { it.copy(mediaItem = null, error = null) }
+
+        if (itemToSave != null) {
+            val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
+            saveScope.launch {
+                try {
+                    savePlaybackPositionInternal(
+                        item = itemToSave,
+                        pos = posToSave,
+                        dur = durToSave,
+                        width = widthToSave,
+                        height = heightToSave,
+                        speed = speedToSave,
+                        audioDelay = audioDelayToSave,
+                        subDelay = subDelayToSave,
+                    )
+                } catch (t: Throwable) {
+                    android.util.Log.w("PlayerViewModel", "Failed to save position on stopVideo: ${t.message}")
+                }
             }
         }
     }
