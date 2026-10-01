@@ -170,14 +170,16 @@ fun PlayerRoute(
         it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId
     } ?: false
 
-    val isAudio = if (initialIsAudio == false) {
-        uiState.forceAudioMode && isMediaMatch
+    val isAudio = if (uiState.forceAudioMode) {
+        true
+    } else if (initialIsAudio == false) {
+        false
     } else if (initialIsAudio == true) {
         true
-    } else if (isMediaMatch && uiState.mediaItem != null) {
-        uiState.mediaItem?.isAudio == true || uiState.forceAudioMode
+    } else if (uiState.mediaItem != null) {
+        uiState.mediaItem?.isAudio == true
     } else {
-        mediaItemId.hasAudioExtension || (uiState.forceAudioMode && isMediaMatch)
+        mediaItemId.hasAudioExtension
     }
 
     val handleBack = {
@@ -728,14 +730,16 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        // Layer 1: Media Surface (Audio Artwork only when forceAudioMode is explicitly requested, else Video PlayerView)
-        if (uiState.mediaItem?.isAudio == true && uiState.forceAudioMode) {
-            AudioPlaybackSurface(
-                mediaItem = uiState.mediaItem,
-                isPlaying = uiState.isPlaying,
-                trackInfo = uiState.tracksState.selectedAudioTrack ?: uiState.tracksState.audioTracks.firstOrNull(),
-                onShowInfo = { onAction(PlayerAction.ShowSheet(ActiveSheet.MEDIA_INFO)) },
-            )
+        // Layer 1: Media Surface (Audio Artwork when forceAudioMode is explicitly requested or media is audio, else Video PlayerView)
+        if (uiState.forceAudioMode || uiState.mediaItem?.isAudio == true) {
+            uiState.mediaItem?.let { item ->
+                AudioPlaybackSurface(
+                    mediaItem = item,
+                    isPlaying = uiState.isPlaying,
+                    trackInfo = uiState.tracksState.selectedAudioTrack ?: uiState.tracksState.audioTracks.firstOrNull(),
+                    onShowInfo = { onAction(PlayerAction.ShowSheet(ActiveSheet.MEDIA_INFO)) },
+                )
+            }
         } else {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -902,25 +906,20 @@ fun PlayerScreen(
                     }
                 },
                 onDoubleTapSeek = { delta ->
-                    if (zoomScale > 1.05f) {
-                        zoomScale = 1.0f
-                        panOffset = Offset.Zero
+                    val isForward = delta.isPositive()
+                    val sec = Math.abs(delta.inWholeSeconds).toInt()
+                    val currentSec = if (doubleTapFeedback?.first == isForward) {
+                        (doubleTapFeedback?.second ?: 0) + sec
                     } else {
-                        val isForward = delta.isPositive()
-                        val sec = Math.abs(delta.inWholeSeconds).toInt()
-                        val currentSec = if (doubleTapFeedback?.first == isForward) {
-                            (doubleTapFeedback?.second ?: 0) + sec
-                        } else {
-                            sec
-                        }
-                        doubleTapFeedback = Pair(isForward, currentSec)
-                        doubleTapJob?.cancel()
-                        doubleTapJob = coroutineScope.launch {
-                            delay(800L)
-                            doubleTapFeedback = null
-                        }
-                        onAction(PlayerAction.SeekByFast(delta, fast = true))
+                        sec
                     }
+                    doubleTapFeedback = Pair(isForward, currentSec)
+                    doubleTapJob?.cancel()
+                    doubleTapJob = coroutineScope.launch {
+                        delay(800L)
+                        doubleTapFeedback = null
+                    }
+                    onAction(PlayerAction.SeekByFast(delta, fast = true))
                 },
                 onBrightnessDrag = { onAction(PlayerAction.BrightnessDrag(it)) },
                 onVolumeDrag = { onAction(PlayerAction.VolumeDrag(it)) },
@@ -971,7 +970,20 @@ fun PlayerScreen(
                         twoFingerMuteFeedback = null
                     }
                 },
-                onCenterDoubleTap = { onAction(PlayerAction.TogglePlayPause) },
+                onCenterDoubleTap = {
+                    if (zoomScale > 1.05f) {
+                        zoomScale = 1.0f
+                        panOffset = Offset.Zero
+                        zoomIndicatorVisible = true
+                        zoomIndicatorJob?.cancel()
+                        zoomIndicatorJob = coroutineScope.launch {
+                            delay(1200L)
+                            zoomIndicatorVisible = false
+                        }
+                    } else {
+                        onAction(PlayerAction.TogglePlayPause)
+                    }
+                },
             )
         }
 
