@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -304,6 +305,15 @@ fun LumioAudioPlayer(
                         )
                     }
 
+                    IconButton(onClick = { onShowSheet(ActiveSheet.EQUALIZER) }) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Equalizer",
+                            tint = LumioTheme.colors.onSurface,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+
                     Box {
                         IconButton(onClick = { showActionMenu = true }) {
                             Icon(
@@ -317,7 +327,9 @@ fun LumioAudioPlayer(
                     DropdownMenu(
                         expanded = showActionMenu,
                         onDismissRequest = { showActionMenu = false },
-                        modifier = Modifier.background(LumioTheme.colors.surfaceContainerHigh),
+                        modifier = Modifier
+                            .background(LumioTheme.colors.surfaceContainerHigh)
+                            .heightIn(max = 280.dp),
                     ) {
                         if (item?.isVideo == true) {
                             DropdownMenuItem(
@@ -380,20 +392,6 @@ fun LumioAudioPlayer(
                             onClick = {
                                 showActionMenu = false
                                 onShowSheet(ActiveSheet.MEDIA_INFO)
-                            },
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete File", color = LumioTheme.colors.error) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete File", tint = LumioTheme.colors.error)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onDeleteClick()
                             },
                         )
                     }
