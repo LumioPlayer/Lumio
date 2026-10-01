@@ -219,7 +219,7 @@ fun PlaybackControls(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Lock Screen Action
@@ -572,70 +572,7 @@ fun PlaybackControls(
                         }
                     }
 
-                    // Frame-by-Frame Stepper Chips (Visible only when paused in video mode)
-                    AnimatedVisibility(
-                        visible = !uiState.isPlaying && !uiState.isBuffering && uiState.mediaItem?.isAudio != true,
-                        enter = fadeIn(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(150)),
-                        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150)),
-                        modifier = Modifier.offset(y = 74.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                onClick = { onStepFrame(-1) },
-                                shape = LumioTheme.customShapes.pill,
-                                color = Color.Black.copy(alpha = 0.75f),
-                                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
-                                shadowElevation = 4.dp,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SkipPrevious,
-                                        contentDescription = "Previous Frame",
-                                        tint = VideoOverlayAccent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = "-1 Frame",
-                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
-                                    )
-                                }
-                            }
 
-                            Surface(
-                                onClick = { onStepFrame(1) },
-                                shape = LumioTheme.customShapes.pill,
-                                color = Color.Black.copy(alpha = 0.75f),
-                                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
-                                shadowElevation = 4.dp,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = "+1 Frame",
-                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.SkipNext,
-                                        contentDescription = "Next Frame",
-                                        tint = VideoOverlayAccent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
 
                     // Transport Button Feedback Pill
                     AnimatedVisibility(
