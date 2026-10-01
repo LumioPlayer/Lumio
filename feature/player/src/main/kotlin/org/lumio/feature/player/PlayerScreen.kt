@@ -369,6 +369,7 @@ fun PlayerRoute(
                         is PlayerAction.SelectAudioTrack -> viewModel.selectAudioTrack(action.trackId)
                         is PlayerAction.AdjustAudioDelay -> viewModel.adjustAudioDelay(action.deltaMs)
                         PlayerAction.ResetAudioDelay -> viewModel.resetAudioDelay()
+                        is PlayerAction.SetMenuOpen -> viewModel.setMenuOpen(action.isOpen)
                     }
                 },
             )
@@ -1016,6 +1017,7 @@ fun PlayerScreen(
                     } catch (_: Throwable) {}
                 },
                 onEnterPip = { onAction(PlayerAction.EnterPip) },
+                onMenuOpenChange = { onAction(PlayerAction.SetMenuOpen(it)) },
             )
         }
 
@@ -1581,6 +1583,7 @@ fun PlayerScreen(
                 is PlayerAction.SelectAudioTrack -> onSelectAudioTrack(action.trackId)
                 is PlayerAction.AdjustAudioDelay -> onAdjustAudioDelay(action.deltaMs)
                 PlayerAction.ResetAudioDelay -> onResetAudioDelay()
+                is PlayerAction.SetMenuOpen -> Unit
             }
         },
         modifier = modifier,
