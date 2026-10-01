@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -134,45 +135,47 @@ fun QueueSheet(
         }
     }
 
+    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+
     LumioBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = LumioTheme.colors.surfaceContainer,
+        maxHeight = (screenHeightDp * 0.94f).dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumioTheme.spacing.marginMobile)
-                .padding(top = 4.dp, bottom = 16.dp),
+                .padding(top = 4.dp, bottom = 12.dp),
         ) {
-            // YT Music style sleek Now Playing mini card
+            // YT Music style sleek docked mini player
             if (activeItem != null) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = activePalette.dominantColor.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = activePalette.dominantColor.copy(alpha = 0.16f),
+                    border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(bottom = 12.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = LumioTheme.colors.surfaceContainerLow,
-                                modifier = Modifier.size(46.dp),
+                                modifier = Modifier.size(50.dp),
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.MusicNote,
                                         contentDescription = null,
                                         tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(26.dp),
                                     )
                                     val model = activeItem.uri.ifBlank { activeItem.path }.takeIf { it.isNotBlank() }
                                     if (model != null) {
@@ -186,13 +189,13 @@ fun QueueSheet(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = activeItem.title,
-                                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                                         color = LumioTheme.colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -202,9 +205,10 @@ fun QueueSheet(
                                         MiniPlayingEqualizer(modifier = Modifier.padding(start = 6.dp))
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = activeItem.artist ?: activeItem.album ?: "Lumio Music",
-                                    style = LumioTheme.typography.labelSmall,
+                                    style = LumioTheme.typography.bodySmall,
                                     color = LumioTheme.colors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -213,12 +217,12 @@ fun QueueSheet(
 
                             Spacer(modifier = Modifier.width(12.dp))
 
-                            // Bigger, prominent Play/Pause button
+                            // Prominent, bigger Play/Pause action button (YT Music style)
                             Surface(
                                 shape = CircleShape,
                                 color = LumioTheme.colors.primary,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .clickable { onTogglePlayPause() },
                             ) {
@@ -227,24 +231,22 @@ fun QueueSheet(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = if (isPlaying) "Pause" else "Play",
                                         tint = LumioTheme.colors.onPrimary,
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(26.dp),
                                     )
                                 }
                             }
                         }
 
-                        // Compact inline progress indicator
+                        // Compact inline progress indicator along the bottom of the card
                         if (duration > Duration.ZERO) {
-                            Spacer(modifier = Modifier.height(8.dp))
                             val progress = (currentPosition.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
                             LinearProgressIndicator(
                                 progress = { progress },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(2.5.dp)
-                                    .clip(CircleShape),
+                                    .height(2.5.dp),
                                 color = LumioTheme.colors.primary,
-                                trackColor = LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.6f),
+                                trackColor = Color.Transparent,
                             )
                         }
                     }
@@ -311,7 +313,7 @@ fun QueueSheet(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f, fill = true)
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
