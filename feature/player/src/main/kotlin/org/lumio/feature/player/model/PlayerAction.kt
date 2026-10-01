@@ -2,6 +2,7 @@ package org.lumio.feature.player.model
 
 import kotlin.time.Duration
 import org.lumio.feature.player.ActiveSheet
+import org.lumio.feature.player.VideoResizeMode
 
 sealed interface PlayerAction {
     data object Back : PlayerAction
@@ -36,4 +37,8 @@ sealed interface PlayerAction {
     data object ToggleMute : PlayerAction
     data object SeekToPreviousSubtitleCue : PlayerAction
     data object SeekToNextSubtitleCue : PlayerAction
+    data class SelectResizeMode(val mode: VideoResizeMode) : PlayerAction
+    data class SelectAudioTrack(val trackId: String) : PlayerAction
+    data class AdjustAudioDelay(val deltaMs: Long) : PlayerAction
+    data object ResetAudioDelay : PlayerAction
 }
