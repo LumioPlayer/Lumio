@@ -1291,7 +1291,8 @@ class PlayerViewModel @Inject constructor(
 
     fun onVolumeChanged(percent: Float?) {
         if (percent != null) {
-            val clamped = percent.coerceIn(0f, 2.0f)
+            val maxVol = (_uiState.value.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
+            val clamped = percent.coerceIn(0f, maxVol)
             val sysVol = clamped.coerceAtMost(1.0f)
             val boostGain = if (clamped > 1.0f) {
                 ((clamped - 1.0f) * 1200).toInt().coerceIn(0, 1200)

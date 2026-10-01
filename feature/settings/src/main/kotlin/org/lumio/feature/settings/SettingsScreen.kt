@@ -256,7 +256,7 @@ fun SettingsScreen(
                     SettingsDivider()
                     SettingsClickableItem(
                         title = "Default Sleep Timer",
-                        subtitle = "${prefs.playback.defaultSleepTimerMinutes} minutes",
+                        subtitle = "${prefs.playback.defaultSleepTimerMinutes} minutes (Picker preset)",
                         onClick = { activeDialog = SettingsDialog.SleepTimer },
                     )
                 }
