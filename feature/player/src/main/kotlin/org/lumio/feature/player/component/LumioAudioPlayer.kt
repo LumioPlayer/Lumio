@@ -3,6 +3,8 @@ package org.lumio.feature.player.component
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -30,8 +32,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -85,6 +90,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +114,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
@@ -237,6 +244,9 @@ fun LumioAudioPlayer(
         )
     }
 
+    val dragOffsetY = remember { Animatable(0f) }
+    val coroutineScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -250,6 +260,7 @@ fun LumioAudioPlayer(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -259,21 +270,42 @@ fun LumioAudioPlayer(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .pointerInput(Unit) {
-                        var totalTopBarDragY = 0f
                         detectVerticalDragGestures(
-                            onDragStart = { totalTopBarDragY = 0f },
+                            onDragStart = { },
                             onDragEnd = {
-                                if (totalTopBarDragY > 50f) {
-                                    onBackClick()
+                                if (dragOffsetY.value > 100f) {
+                                    coroutineScope.launch {
+                                        dragOffsetY.animateTo(
+                                            800f,
+                                            tween(180, easing = FastOutLinearInEasing),
+                                        )
+                                        onBackClick()
+                                        dragOffsetY.snapTo(0f)
+                                    }
+                                } else {
+                                    coroutineScope.launch {
+                                        dragOffsetY.animateTo(
+                                            0f,
+                                            spring(stiffness = Spring.StiffnessMedium),
+                                        )
+                                    }
                                 }
-                                totalTopBarDragY = 0f
                             },
-                            onDragCancel = { totalTopBarDragY = 0f },
-                            onVerticalDrag = { change, dragAmount ->
-                                if (dragAmount > 0f) {
-                                    change.consume()
+                            onDragCancel = {
+                                coroutineScope.launch {
+                                    dragOffsetY.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMedium),
+                                    )
                                 }
-                                totalTopBarDragY += dragAmount
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                if (dragAmount > 0f || dragOffsetY.value > 0f) {
+                                    change.consume()
+                                    coroutineScope.launch {
+                                        dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                                    }
+                                }
                             },
                         )
                     },
