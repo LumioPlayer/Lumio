@@ -7,7 +7,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,7 +47,6 @@ fun MultiSelectTopBar(
     modifier: Modifier = Modifier,
     onShare: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
-    onMoveToVault: () -> Unit = {},
     onDelete: () -> Unit = {},
 ) {
     TopAppBar(
@@ -86,14 +84,13 @@ fun MultiSelectTopBar(
 
 /**
  * Ergonomic bottom dock / action bar for multi-select batch actions.
- * Supports Copy, Move, Share, Delete, Playlist, Vault, and single-item Rename.
+ * Supports Copy, Move, Share, Delete, Playlist, and single-item Rename.
  */
 @Composable
 fun MultiSelectBottomDock(
     selectedCount: Int,
     onShare: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onMoveToVault: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     onRename: (() -> Unit)? = null,
@@ -160,14 +157,6 @@ fun MultiSelectBottomDock(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                         contentDescription = "Add to playlist",
-                        tint = LumioTheme.colors.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = onMoveToVault, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Move to private vault",
                         tint = LumioTheme.colors.onSurface,
                         modifier = Modifier.size(20.dp),
                     )
