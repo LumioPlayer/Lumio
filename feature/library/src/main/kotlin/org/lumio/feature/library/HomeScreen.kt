@@ -253,11 +253,18 @@ fun HomeScreen(
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(bottom = 8.dp),
+    Box(
+        modifier = modifier.fillMaxSize(),
     ) {
+        MetalShaderBackground(
+            modifier = Modifier.matchParentSize(),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 8.dp),
+        ) {
         LumioTopBar(
             title = "Lumio",
             showLogo = true,
@@ -683,6 +690,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
 
     actionSheetItem?.let { item ->
