@@ -133,13 +133,15 @@ class MusicViewModel @Inject constructor(
     private val playbackEngine: PlaybackEngine,
 ) : ViewModel() {
 
-    private val _isLoading = MutableStateFlow(true)
+    private val initialSongs = mediaRepository.getCachedMedia().filter { it.isAudio }
+
+    private val _isLoading = MutableStateFlow(initialSongs.isEmpty())
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _selectedCategory = MutableStateFlow("All Songs")
+    private val _selectedCategory = MutableStateFlow("All Tracks")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    val categories = listOf("All Songs", "Albums", "Artists")
+    val categories = listOf("All Tracks", "Albums", "Artists")
 
     fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (items.isEmpty()) return
@@ -158,7 +160,7 @@ class MusicViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = initialSongs,
         )
 
     val audioFolders: StateFlow<List<Folder>> = combine(
@@ -284,12 +286,6 @@ class MusicViewModel @Inject constructor(
         }
     }
 
-    fun moveToVault(id: String) {
-        viewModelScope.launch {
-            mediaRepository.moveToVault(id)
-        }
-    }
-
     fun deleteMediaItems(
         items: List<MediaItem>,
         context: Context,
@@ -383,7 +379,6 @@ fun MusicRoute(
             items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
         },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
-        onMoveToVault = viewModel::moveToVault,
         onPlayQueue = viewModel::playQueue,
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
@@ -432,7 +427,6 @@ fun MusicScreen(
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
-    onMoveToVault: (String) -> Unit = {},
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -852,10 +846,6 @@ fun MusicScreen(
                 onAddToPlaylist = {
                     batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
                 },
-                onMoveToVault = {
-                    selectedItemIds.forEach { onMoveToVault(it) }
-                    selectedItemIds = emptySet()
-                },
                 onDelete = {
                     val selected = songs.filter { it.id in selectedItemIds }
                     onDeleteMediaItems(selected)
@@ -864,12 +854,12 @@ fun MusicScreen(
             )
         } else {
             LumioTopBar(
-                title = "Music",
+                title = "Audio",
                 actions = {
                     IconButton(onClick = onSearchClick) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search Music",
+                            contentDescription = "Search Audio",
                             tint = LumioTheme.colors.onSurface,
                         )
                     }
@@ -1073,7 +1063,7 @@ fun MusicScreen(
                 "Folders" -> {
                     if (folders.isEmpty()) {
                         EmptyState(
-                            title = "No Music Folders",
+                            title = "No Audio Folders",
                             description = "No folders containing audio files found on this device.",
                         )
                     } else {
@@ -1131,10 +1121,10 @@ fun MusicScreen(
                     }
                 }
                 else -> {
-                    // "All Songs"
+                    // "All Tracks"
                     if (songs.isEmpty()) {
                         EmptyState(
-                            title = "No Music Found",
+                            title = "No Audio Found",
                             description = "No playable audio tracks found on this device.",
                         )
                     } else {
@@ -1252,10 +1242,6 @@ fun MusicScreen(
             },
             onAddToPlaylist = {
                 batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
-            },
-            onMoveToVault = {
-                selectedItemIds.forEach { onMoveToVault(it) }
-                selectedItemIds = emptySet()
             },
             onDelete = {
                 val selected = songs.filter { it.id in selectedItemIds }
