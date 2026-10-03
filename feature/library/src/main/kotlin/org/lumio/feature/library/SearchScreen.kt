@@ -35,7 +35,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Clear
@@ -180,7 +179,7 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) {
         if (localQuery.isEmpty()) {
-            delay(200)
+            delay(320)
             try {
                 focusRequester.requestFocus()
                 keyboardController?.show()
@@ -191,6 +190,7 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(LumioTheme.colors.background)
             .statusBarsPadding()
             .padding(top = 8.dp),
     ) {
@@ -294,6 +294,21 @@ fun SearchScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                             )
+                            SearchFilter.ARTISTS -> Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            SearchFilter.ALBUMS -> Icon(
+                                imageVector = Icons.Default.Album,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            SearchFilter.FOLDERS -> Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     },
                     label = {
@@ -310,90 +325,6 @@ fun SearchScreen(
                         labelColor = LumioTheme.colors.onSurface,
                     ),
                 )
-            }
-        }
-
-        // Spotify-style Dropdown Suggestions
-        if (localQuery.isNotBlank() && uiState.suggestions.isNotEmpty()) {
-            Surface(
-                shape = LumioTheme.customShapes.mediaCard,
-                color = LumioTheme.colors.surfaceContainerHigh,
-                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 4.dp),
-            ) {
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                    uiState.suggestions.forEachIndexed { index, suggestion ->
-                        if (index > 0) {
-                            HorizontalDivider(
-                                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f),
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (suggestion.mediaItem != null) {
-                                        onMediaClick(suggestion.mediaItem)
-                                    } else {
-                                        localQuery = suggestion.title
-                                        onQueryChange(suggestion.title)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(LumioTheme.colors.surfaceContainerHighest),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val icon = when (suggestion.type) {
-                                    "VIDEO" -> Icons.Default.Videocam
-                                    "ARTIST" -> Icons.Default.Person
-                                    "ALBUM" -> Icons.Default.Album
-                                    else -> Icons.Default.MusicNote
-                                }
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = suggestion.title,
-                                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = LumioTheme.colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = suggestion.subtitle,
-                                    style = LumioTheme.typography.labelSmall,
-                                    color = LumioTheme.colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                contentDescription = "Select suggestion",
-                                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -524,6 +455,53 @@ fun SearchScreen(
                         }
                     }
 
+                    if (uiState.topFolders.isNotEmpty()) {
+                        Text(
+                            text = "Browse Folders",
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            uiState.topFolders.forEach { folder ->
+                                Surface(
+                                    shape = LumioTheme.customShapes.pill,
+                                    color = LumioTheme.colors.surfaceContainer,
+                                    border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                    modifier = Modifier
+                                        .clip(LumioTheme.customShapes.pill)
+                                        .clickable {
+                                            localQuery = folder.query
+                                            onQueryChange(folder.query)
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = "${folder.label} (${folder.count})",
+                                            style = LumioTheme.typography.labelMedium,
+                                            color = LumioTheme.colors.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Library Scope Card
                     Card(
                         shape = LumioTheme.customShapes.cardLarge,
@@ -602,6 +580,85 @@ fun SearchScreen(
                             tint = LumioTheme.colors.primary,
                         )
                     }
+                }
+
+                if (uiState.selectedFilter == SearchFilter.ALL && (uiState.matchingArtists.isNotEmpty() || uiState.matchingAlbums.isNotEmpty())) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(uiState.matchingArtists) { (artist, count) ->
+                            Surface(
+                                shape = LumioTheme.customShapes.pill,
+                                color = LumioTheme.colors.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .clip(LumioTheme.customShapes.pill)
+                                    .clickable {
+                                        localQuery = artist
+                                        onQueryChange(artist)
+                                        onFilterSelect(SearchFilter.ARTISTS)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = artist,
+                                        style = LumioTheme.typography.labelMedium,
+                                        color = LumioTheme.colors.onSurface,
+                                    )
+                                    Text(
+                                        text = "($count)",
+                                        style = LumioTheme.typography.labelSmall,
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        items(uiState.matchingAlbums) { (album, artist, _) ->
+                            Surface(
+                                shape = LumioTheme.customShapes.pill,
+                                color = LumioTheme.colors.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                modifier = Modifier
+                                    .clip(LumioTheme.customShapes.pill)
+                                    .clickable {
+                                        localQuery = album
+                                        onQueryChange(album)
+                                        onFilterSelect(SearchFilter.ALBUMS)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Album,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = album,
+                                        style = LumioTheme.typography.labelMedium,
+                                        color = LumioTheme.colors.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
 
                 if (viewMode == "LIST") {
