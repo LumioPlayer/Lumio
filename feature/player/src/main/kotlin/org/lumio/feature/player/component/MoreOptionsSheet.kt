@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -54,7 +53,7 @@ fun MoreOptionsSheet(
     onSelectSleepTimer: () -> Unit,
     onSelectMediaInfo: () -> Unit,
     onToggleStats: () -> Unit,
-    onDeleteClick: () -> Unit,
+    onDeleteClick: () -> Unit = {},
     onTakeScreenshot: () -> Unit = {},
     onToggleQuickAction: (PlayerQuickAction) -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
@@ -163,30 +162,15 @@ fun MoreOptionsSheet(
                     style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = LumioTheme.colors.onSurface,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isCustomizingBar) "Done" else "Customize Bar",
-                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.primary,
-                        modifier = Modifier
-                            .clip(LumioTheme.customShapes.pill)
-                            .clickable { isCustomizingBar = !isCustomizingBar }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete File",
-                        tint = LumioTheme.colors.error,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                onDismiss()
-                                onDeleteClick()
-                            },
-                    )
-                }
+                Text(
+                    text = if (isCustomizingBar) "Done" else "Customize Bar",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.primary,
+                    modifier = Modifier
+                        .clip(LumioTheme.customShapes.pill)
+                        .clickable { isCustomizingBar = !isCustomizingBar }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
