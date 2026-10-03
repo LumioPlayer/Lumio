@@ -55,6 +55,29 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS `vault_items`")
+        }
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `search_history` (
+                    `query` TEXT NOT NULL,
+                    `searchedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`query`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_items_title` ON `media_items` (`title`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_items_artist` ON `media_items` (`artist`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_items_album` ON `media_items` (`album`)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideLumioDatabase(
@@ -64,7 +87,7 @@ object DatabaseModule {
         LumioDatabase::class.java,
         "lumio.db",
     )
-        .addMigrations(MIGRATION_2_3)
+        .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         .fallbackToDestructiveMigrationOnDowngrade()
         .build()
 
@@ -96,5 +119,5 @@ object DatabaseModule {
     fun provideTrashDao(database: LumioDatabase): org.lumio.data.database.dao.TrashDao = database.trashDao()
 
     @Provides
-    fun provideVaultDao(database: LumioDatabase): org.lumio.data.database.dao.VaultDao = database.vaultDao()
+    fun provideSearchHistoryDao(database: LumioDatabase): org.lumio.data.database.dao.SearchHistoryDao = database.searchHistoryDao()
 }
