@@ -1,57 +1,59 @@
 package org.lumio.player.navigation
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.lumio.core.designsystem.component.logo.LumioLogo
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.launch
+import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.navigation.LumioBottomNavigation
 import org.lumio.core.designsystem.component.navigation.LumioNavDestination
 import org.lumio.core.designsystem.component.player.LumioMiniPlayer
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.navigation.Route
 import org.lumio.feature.diagnostics.DiagnosticsRoute
 import org.lumio.feature.favorites.FavoritesRoute
@@ -64,68 +66,68 @@ import org.lumio.feature.library.MusicRoute
 import org.lumio.feature.library.OnboardingScreen
 import org.lumio.feature.library.SearchRoute
 import org.lumio.feature.library.VideosRoute
-import org.lumio.core.model.media.MediaItem
+import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.component.MediaInfoSheet
-import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.component.QueueSheet
+import org.lumio.feature.playlists.PlaylistDetailRoute
 import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
 import org.lumio.player.MainViewModel
 
-private const val TRANSITION_DURATION_MS = 220
+private const val SCREEN_ENTER_DURATION_MS = 220
+private const val SCREEN_EXIT_DURATION_MS = 180
+private const val PLAYER_ENTER_DURATION_MS = 340
+private const val PLAYER_EXIT_DURATION_MS = 300
 
-private fun m3FadeThroughEnter(initialRoute: String?): EnterTransition {
-    val fromPlayer = initialRoute?.contains("Player") == true
-    return if (fromPlayer) {
-        fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
-    } else {
-        fadeIn(animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing)) +
-            scaleIn(initialScale = 0.96f, animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing))
+private fun encodeMediaId(rawId: String): String =
+    try {
+        android.net.Uri.encode(rawId)
+    } catch (_: Exception) {
+        rawId
     }
-}
 
-private fun m3FadeThroughExit(targetRoute: String?): ExitTransition {
-    val toPlayer = targetRoute?.contains("Player") == true
-    return if (toPlayer) {
-        fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
-    } else {
-        fadeOut(animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing)) +
-            scaleOut(targetScale = 1.02f, animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing))
+private fun decodeMediaId(encodedId: String): String =
+    try {
+        android.net.Uri.decode(encodedId)
+    } catch (_: Exception) {
+        encodedId
     }
-}
 
 private fun childScreenEnter(): EnterTransition =
     slideInHorizontally(
-        initialOffsetX = { (it * 0.16f).toInt() },
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+        initialOffsetX = { (it * 0.25f).toInt() },
+        animationSpec = tween(SCREEN_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
+    ) + fadeIn(animationSpec = tween(SCREEN_ENTER_DURATION_MS))
 
 private fun childScreenExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { -(it * 0.10f).toInt() },
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-    ) + fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+        targetOffsetX = { -(it * 0.15f).toInt() },
+        animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutLinearInEasing),
+    ) + fadeOut(animationSpec = tween(SCREEN_EXIT_DURATION_MS))
 
 private fun childScreenPopEnter(): EnterTransition =
     slideInHorizontally(
-        initialOffsetX = { -(it * 0.10f).toInt() },
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
-    ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+        initialOffsetX = { -(it * 0.15f).toInt() },
+        animationSpec = tween(SCREEN_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
+    ) + fadeIn(animationSpec = tween(SCREEN_ENTER_DURATION_MS))
 
 private fun childScreenPopExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { (it * 0.16f).toInt() },
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
-    ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
-
+        targetOffsetX = { (it * 0.25f).toInt() },
+        animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutLinearInEasing),
+    ) + fadeOut(animationSpec = tween(SCREEN_EXIT_DURATION_MS))
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LumioApp(
     modifier: Modifier = Modifier,
     initialMediaUri: String? = null,
+    initialMediaMimeType: String? = null,
+    initialMediaIsAudio: Boolean? = null,
+    isExternalLaunch: Boolean = false,
     onResetInitialMediaUri: () -> Unit = {},
+    onFinishActivity: () -> Unit = {},
     onPlayerActiveChanged: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
     viewModel: MainViewModel = hiltViewModel(),
@@ -133,7 +135,12 @@ fun LumioApp(
     val isOnboardingCompleted by viewModel.isOnboardingCompleted.collectAsStateWithLifecycle()
     var showMiniPlayerQueue by remember { mutableStateOf(false) }
 
-    if (isOnboardingCompleted == null) {
+    val hasHandledExternal = remember { mutableStateOf(!initialMediaUri.isNullOrBlank() && isExternalLaunch) }
+    if (!initialMediaUri.isNullOrBlank() && isExternalLaunch) {
+        hasHandledExternal.value = true
+    }
+
+    if (isOnboardingCompleted == null && !isExternalLaunch && !hasHandledExternal.value) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -159,23 +166,50 @@ fun LumioApp(
         return
     }
 
-    val startDestination: Route = if (isOnboardingCompleted == false && initialMediaUri.isNullOrBlank()) {
-        Route.Onboarding
-    } else {
-        Route.Home
+    val initialExternalId = remember {
+        if (!initialMediaUri.isNullOrBlank() && isExternalLaunch) {
+            encodeMediaId(initialMediaUri)
+        } else null
     }
 
-    LaunchedEffect(initialMediaUri) {
-        if (!initialMediaUri.isNullOrBlank()) {
-            navController.navigate(Route.Player(initialMediaUri))
+    val startDestination: Route = remember {
+        if (initialExternalId != null) {
+            Route.Player(
+                mediaItemId = initialExternalId,
+                isAudio = initialMediaIsAudio,
+                isExternal = true,
+            )
+        } else if (isOnboardingCompleted == false) {
+            Route.Onboarding
+        } else {
+            Route.Home
+        }
+    }
+
+    LaunchedEffect(initialMediaUri, isExternalLaunch) {
+        if (!initialMediaUri.isNullOrBlank() && isExternalLaunch) {
+            val encoded = encodeMediaId(initialMediaUri)
+            val currentRouteName = navController.currentBackStackEntry?.destination?.route
+            if (currentRouteName?.contains("Player") != true || navController.previousBackStackEntry != null) {
+                navController.navigate(
+                    Route.Player(
+                        mediaItemId = encoded,
+                        isAudio = initialMediaIsAudio,
+                        isExternal = true,
+                    ),
+                ) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        inclusive = true
+                    }
+                    launchSingleTop = true
+                }
+            }
             onResetInitialMediaUri()
         }
     }
-    // Collect the full backstack so we can walk it to find the nearest tab screen
+
     val navBackStack by navController.currentBackStack.collectAsStateWithLifecycle()
     val currentRoute = navBackStack.lastOrNull()?.destination?.route
-
-    val isOnboardingScreen = currentRoute?.contains("Onboarding") == true
     val isPlayerScreen = currentRoute?.contains("Player") == true
 
     LaunchedEffect(isPlayerScreen) {
@@ -183,36 +217,6 @@ fun LumioApp(
     }
 
     var selectedDetailsMediaItem by remember { mutableStateOf<MediaItem?>(null) }
-    var isSelectionModeActive by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentRoute) {
-        isSelectionModeActive = false
-    }
-
-    val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
-    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-
-    // Walk the backstack from the TOP to find the nearest *tab-level* screen.
-    // This means sub-screens like Settings, History, Diagnostics etc. inherit the
-    // highlighted tab of the screen that launched them, instead of deselecting all tabs.
-    val currentDestination = navBackStack.lastOrNull { entry ->
-        val r = entry.destination.route ?: return@lastOrNull false
-        r.contains("Home") ||
-            r.contains("Videos") ||
-            r.contains("Music") ||
-            r.contains("Folder") || // covers Route.Folders AND Route.Folder (detail)
-            r.contains("Favorites") ||
-            r.contains("Search")
-    }?.destination?.route?.let { r ->
-        when {
-            r.contains("Videos") -> LumioNavDestination.VIDEOS
-            r.contains("Music") -> LumioNavDestination.MUSIC
-            r.contains("Folder") -> LumioNavDestination.FOLDERS
-            r.contains("Favorites") -> LumioNavDestination.FAVORITES
-            r.contains("Search") -> LumioNavDestination.SEARCH
-            else -> LumioNavDestination.HOME
-        }
-    } ?: LumioNavDestination.HOME
 
     Box(
         modifier = modifier
@@ -223,10 +227,10 @@ fun LumioApp(
             navController = navController,
             startDestination = startDestination,
             modifier = Modifier.fillMaxSize(),
-            enterTransition = { fadeIn(animationSpec = tween(TRANSITION_DURATION_MS)) },
-            exitTransition = { fadeOut(animationSpec = tween(TRANSITION_DURATION_MS)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(TRANSITION_DURATION_MS)) },
-            popExitTransition = { fadeOut(animationSpec = tween(TRANSITION_DURATION_MS)) },
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
         ) {
             composable<Route.Onboarding> {
                 OnboardingScreen(
@@ -239,110 +243,53 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Home>(
-                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
-                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
-            ) {
-                HomeRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio, suppressResumePrompt = true)) },
-                    onStartOverClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio, startOver = true)) },
-                    onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
-                    onVaultClick = { navController.navigate(Route.Vault) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+            composable<Route.Home> {
+                MainTabsScreen(
+                    navController = navController,
+                    viewModel = viewModel,
+                    initialTab = 0,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
-                    onSearchClick = { navController.navigate(Route.Search()) },
-                    onSettingsClick = { navController.navigate(Route.Settings) },
-                    onHistoryClick = { navController.navigate(Route.History) },
-                    onCategoryClick = { category ->
-                        when (category) {
-                            "Videos" -> navController.navigate(Route.Videos)
-                            "Audio" -> navController.navigate(Route.Music)
-                            "Files" -> navController.navigate(Route.Folders)
-                            else -> navController.navigate(Route.Library(category))
-                        }
-                    },
-                    onPlaylistsClick = { navController.navigate(Route.Playlists) },
-                    onFavoritesClick = { navController.navigate(Route.Favorites) },
+                    onQueueClick = { showMiniPlayerQueue = true },
                 )
             }
 
-            composable<Route.Videos>(
-                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
-                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
-            ) {
-                VideosRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, false)) },
-                    onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSearchClick = { navController.navigate(Route.Search()) },
-                    onSettingsClick = { navController.navigate(Route.Settings) },
+            composable<Route.Videos> {
+                MainTabsScreen(
+                    navController = navController,
+                    viewModel = viewModel,
+                    initialTab = 1,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
-                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    onQueueClick = { showMiniPlayerQueue = true },
                 )
             }
 
-            composable<Route.Music>(
-                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
-                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
-            ) {
-                MusicRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, true)) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSearchClick = { navController.navigate(Route.Search(filter = "AUDIO")) },
-                    onSettingsClick = { navController.navigate(Route.Settings) },
+            composable<Route.Audio> {
+                MainTabsScreen(
+                    navController = navController,
+                    viewModel = viewModel,
+                    initialTab = 2,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
-                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    onQueueClick = { showMiniPlayerQueue = true },
                 )
             }
 
-            composable<Route.Library>(
-                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
-                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
-            ) {
-                val route = it.toRoute<Route.Library>()
-                LibraryRoute(
-                    initialCategory = route.category ?: "All",
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSettingsClick = { navController.navigate(Route.Settings) },
+            composable<Route.Music> {
+                MainTabsScreen(
+                    navController = navController,
+                    viewModel = viewModel,
+                    initialTab = 2,
+                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    onQueueClick = { showMiniPlayerQueue = true },
                 )
             }
 
-            composable<Route.Folder>(
-                enterTransition = { childScreenEnter() },
-                exitTransition = { childScreenExit() },
-                popEnterTransition = { childScreenPopEnter() },
-                popExitTransition = { childScreenPopExit() },
-            ) {
-                val route = it.toRoute<Route.Folder>()
-                FolderRoute(
-                    folderId = route.folderId,
-                    folderTitle = route.title,
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
-                    onPlayAsAudio = { item -> navController.navigate(Route.Player(item.id, isAudio = true)) },
-                    onBackClick = { navController.popBackStack() },
-                )
-            }
-
-            composable<Route.Folders>(
-                enterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                exitTransition = { m3FadeThroughExit(targetState.destination.route) },
-                popEnterTransition = { m3FadeThroughEnter(initialState.destination.route) },
-                popExitTransition = { m3FadeThroughExit(targetState.destination.route) },
-            ) {
-                FoldersRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
-                    onBackClick = { navController.popBackStack() },
-                    onSettingsClick = { navController.navigate(Route.Settings) },
-                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+            composable<Route.Folders> {
+                MainTabsScreen(
+                    navController = navController,
+                    viewModel = viewModel,
+                    initialTab = 3,
+                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    onQueueClick = { showMiniPlayerQueue = true },
                 )
             }
 
@@ -350,35 +297,39 @@ fun LumioApp(
                 enterTransition = {
                     slideInVertically(
                         initialOffsetY = { it },
-                        animationSpec = tween(340, easing = FastOutSlowInEasing),
-                    ) + fadeIn(animationSpec = tween(220))
+                        animationSpec = tween(PLAYER_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
+                    )
                 },
                 exitTransition = {
                     slideOutVertically(
                         targetOffsetY = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing),
-                    ) + fadeOut(animationSpec = tween(180))
+                        animationSpec = tween(PLAYER_EXIT_DURATION_MS, easing = FastOutSlowInEasing),
+                    )
                 },
                 popEnterTransition = {
-                    fadeIn(animationSpec = tween(220))
+                    EnterTransition.None
                 },
                 popExitTransition = {
                     slideOutVertically(
                         targetOffsetY = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing),
-                    ) + fadeOut(animationSpec = tween(180))
+                        animationSpec = tween(PLAYER_EXIT_DURATION_MS, easing = FastOutSlowInEasing),
+                    )
                 },
             ) {
                 val route = it.toRoute<Route.Player>()
+                val decodedMediaId = decodeMediaId(route.mediaItemId)
                 PlayerRoute(
-                    mediaItemId = route.mediaItemId,
+                    mediaItemId = decodedMediaId,
                     initialIsAudio = route.isAudio,
-                    isVault = route.isVault,
                     startOver = route.startOver,
                     suppressResumePrompt = route.suppressResumePrompt,
                     onBackClick = {
-                        if (route.isAudio == true && navController.previousBackStackEntry?.destination?.route?.contains("Player") == true) {
+                        if (route.isExternal) {
+                            onFinishActivity()
+                        } else if (route.isAudio == true && navController.previousBackStackEntry?.destination?.route?.contains("Player") == true) {
                             navController.popBackStack<Route.Player>(inclusive = true)
+                        } else if (navController.previousBackStackEntry == null) {
+                            onFinishActivity()
                         } else {
                             navController.popBackStack()
                         }
@@ -396,7 +347,7 @@ fun LumioApp(
                 popEnterTransition = { childScreenPopEnter() },
                 popExitTransition = { childScreenPopExit() },
             ) {
-                org.lumio.feature.playlists.PlaylistsRoute(
+                PlaylistsRoute(
                     onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
                     onBackClick = { navController.popBackStack() },
                 )
@@ -410,17 +361,48 @@ fun LumioApp(
             ) {
                 val route = it.toRoute<Route.Playlist>()
                 if (route.playlistId.isNotBlank()) {
-                    org.lumio.feature.playlists.PlaylistDetailRoute(
+                    PlaylistDetailRoute(
                         playlistId = route.playlistId,
-                        onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                        onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio)) },
                         onBackClick = { navController.popBackStack() },
                     )
                 } else {
-                    org.lumio.feature.playlists.PlaylistsRoute(
+                    PlaylistsRoute(
                         onPlaylistClick = { playlist -> navController.navigate(Route.Playlist(playlist.id)) },
                         onBackClick = { navController.popBackStack() },
                     )
                 }
+            }
+
+            composable<Route.Library>(
+                enterTransition = { childScreenEnter() },
+                exitTransition = { childScreenExit() },
+                popEnterTransition = { childScreenPopEnter() },
+                popExitTransition = { childScreenPopExit() },
+            ) {
+                val route = it.toRoute<Route.Library>()
+                LibraryRoute(
+                    initialCategory = route.category ?: "All",
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio)) },
+                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                )
+            }
+
+            composable<Route.Folder>(
+                enterTransition = { childScreenEnter() },
+                exitTransition = { childScreenExit() },
+                popEnterTransition = { childScreenPopEnter() },
+                popExitTransition = { childScreenPopExit() },
+            ) {
+                val route = it.toRoute<Route.Folder>()
+                FolderRoute(
+                    folderId = route.folderId,
+                    folderTitle = route.title,
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio)) },
+                    onPlayAsAudio = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), isAudio = true)) },
+                    onBackClick = { navController.popBackStack() },
+                )
             }
 
             composable<Route.Favorites>(
@@ -430,7 +412,7 @@ fun LumioApp(
                 popExitTransition = { childScreenPopExit() },
             ) {
                 FavoritesRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio)) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -442,7 +424,7 @@ fun LumioApp(
                 popExitTransition = { childScreenPopExit() },
             ) {
                 HistoryRoute(
-                    onMediaClick = { item -> navController.navigate(Route.Player(item.id, item.isAudio)) },
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio)) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -455,46 +437,14 @@ fun LumioApp(
             ) {
                 SettingsRoute(
                     onBackClick = { navController.popBackStack() },
-                    onVaultClick = { navController.navigate(Route.Vault) },
-                )
-            }
-
-            composable<Route.Vault>(
-                enterTransition = { childScreenEnter() },
-                exitTransition = { childScreenExit() },
-                popEnterTransition = { childScreenPopEnter() },
-                popExitTransition = { childScreenPopExit() },
-            ) {
-                org.lumio.feature.library.VaultRoute(
-                    onBackClick = { navController.popBackStack() },
-                    onMediaClick = { item, isAudio ->
-                        navController.navigate(Route.Player(item.id, isAudio = isAudio, isVault = true))
-                    },
                 )
             }
 
             composable<Route.Search>(
-                enterTransition = {
-                    slideInVertically(
-                        initialOffsetY = { -it / 10 },
-                        animationSpec = tween(200, easing = FastOutSlowInEasing),
-                    ) + fadeIn(animationSpec = tween(180))
-                },
-                exitTransition = {
-                    slideOutVertically(
-                        targetOffsetY = { -it / 10 },
-                        animationSpec = tween(180, easing = FastOutSlowInEasing),
-                    ) + fadeOut(animationSpec = tween(160))
-                },
-                popEnterTransition = {
-                    fadeIn(animationSpec = tween(180))
-                },
-                popExitTransition = {
-                    slideOutVertically(
-                        targetOffsetY = { -it / 10 },
-                        animationSpec = tween(180, easing = FastOutSlowInEasing),
-                    ) + fadeOut(animationSpec = tween(160))
-                },
+                enterTransition = { childScreenEnter() },
+                exitTransition = { childScreenExit() },
+                popEnterTransition = { childScreenPopEnter() },
+                popExitTransition = { childScreenPopExit() },
             ) {
                 val route = it.toRoute<Route.Search>()
                 SearchRoute(
@@ -508,7 +458,7 @@ fun LumioApp(
                         } else {
                             navController.popBackStack()
                         }
-                        navController.navigate(Route.Player(item.id, item.isAudio))
+                        navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio))
                     },
                     onBackClick = { navController.popBackStack() },
                 )
@@ -520,89 +470,6 @@ fun LumioApp(
                     mediaItemId = route.mediaItemId,
                     onBackClick = { navController.popBackStack() },
                 )
-            }
-        }
-
-        val isChildRoute = currentRoute?.let { r ->
-            (r.contains("Route.Folder") && !r.contains("Route.Folders")) ||
-            (r.contains("Route.Playlist") && !r.contains("Route.Playlists")) ||
-            r.contains("Route.Vault") ||
-            r.contains("Route.Diagnostics") ||
-            r.contains("Route.Player") ||
-            r.contains("Route.Onboarding") ||
-            r.contains("Route.Settings") ||
-            r.contains("Route.History") ||
-            r.contains("Route.Favorites") ||
-            r.contains("Route.Playlists")
-        } ?: false
-
-        val isImeVisible = WindowInsets.isImeVisible
-        val showBottomBar = !isChildRoute && !isImeVisible && !isSelectionModeActive
-        val showMiniPlayer = !isPlayerScreen && !isOnboardingScreen && !isImeVisible && !isSelectionModeActive && currentMedia != null && currentMedia?.isAudio == true
-
-        AnimatedVisibility(
-            visible = showMiniPlayer || showBottomBar,
-            enter = slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = tween(280, easing = FastOutSlowInEasing),
-            ) + fadeIn(animationSpec = tween(180)),
-            exit = slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-            ) + fadeOut(animationSpec = tween(160)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Column(
-                modifier = if (!showBottomBar) {
-                    Modifier
-                        .navigationBarsPadding()
-                        .padding(bottom = 8.dp)
-                } else Modifier,
-            ) {
-                if (showMiniPlayer) {
-                    LumioMiniPlayer(
-                        mediaItem = currentMedia,
-                        isPlaying = isPlaying,
-                        positionProvider = { viewModel.position.value },
-                        durationProvider = { viewModel.duration.value },
-                        onPlayPauseClick = viewModel::togglePlayPause,
-                        onNextClick = viewModel::playNext,
-                        onDismissClick = viewModel::dismissMedia,
-                        onQueueClick = { showMiniPlayerQueue = true },
-                        onSeek = viewModel::seekTo,
-                        onClick = {
-                            currentMedia?.id?.let { id ->
-                                navController.navigate(Route.Player(id, currentMedia?.isAudio))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                if (showBottomBar) {
-                    LumioBottomNavigation(
-                        currentDestination = currentDestination,
-                        onNavigateToDestination = { destination ->
-                            // Always pop everything above Home (without removing Home itself),
-                            // then navigate to the chosen tab root. This guarantees sub-screens
-                            // like Settings/History/Diagnostics are always dismissed on tab tap.
-                            val navOpts = androidx.navigation.navOptions {
-                                popUpTo<Route.Home> { inclusive = false }
-                                launchSingleTop = true
-                            }
-                            when (destination) {
-                                LumioNavDestination.HOME -> navController.navigate(Route.Home, navOpts)
-                                LumioNavDestination.VIDEOS -> navController.navigate(Route.Videos, navOpts)
-                                LumioNavDestination.MUSIC -> navController.navigate(Route.Music, navOpts)
-                                LumioNavDestination.FOLDERS -> navController.navigate(Route.Folders, navOpts)
-                                LumioNavDestination.SEARCH -> navController.navigate(Route.Search(), navOpts)
-                                LumioNavDestination.FAVORITES -> navController.navigate(Route.Favorites, navOpts)
-                                LumioNavDestination.SETTINGS -> navController.navigate(Route.Settings, navOpts)
-                                LumioNavDestination.LIBRARY -> navController.navigate(Route.Library(), navOpts)
-                            }
-                        },
-                    )
-                }
             }
         }
 
@@ -624,6 +491,158 @@ fun LumioApp(
                 uiState = PlayerUiState(mediaItem = item),
                 onDismiss = { selectedDetailsMediaItem = null },
             )
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MainTabsScreen(
+    navController: NavHostController,
+    viewModel: MainViewModel,
+    initialTab: Int = 0,
+    onMediaDetailsClick: (MediaItem) -> Unit,
+    onQueueClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = remember {
+        listOf(
+            LumioNavDestination.HOME,
+            LumioNavDestination.VIDEOS,
+            LumioNavDestination.AUDIO,
+            LumioNavDestination.FOLDERS,
+        )
+    }
+    val pagerState = rememberPagerState(initialPage = initialTab.coerceIn(0, tabs.lastIndex)) { tabs.size }
+    val coroutineScope = rememberCoroutineScope()
+    var isSelectionModeActive by remember { mutableStateOf(false) }
+
+    // Intercept Back button when not on Home tab (page 0): return to Home tab!
+    BackHandler(enabled = pagerState.currentPage != 0 && !isSelectionModeActive) {
+        coroutineScope.launch {
+            pagerState.scrollToPage(0)
+        }
+    }
+
+    val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+
+    val isImeVisible = WindowInsets.isImeVisible
+    val showBottomBar = !isImeVisible && !isSelectionModeActive
+    val showMiniPlayer = !isImeVisible && !isSelectionModeActive && currentMedia != null && currentMedia?.isAudio == true
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LumioTheme.colors.background),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = false,
+            beyondViewportPageCount = 3,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            when (page) {
+                0 -> HomeRoute(
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio, suppressResumePrompt = true)) },
+                    onStartOverClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio, startOver = true)) },
+                    onPlayAsAudio = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), isAudio = true)) },
+                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onMediaDetailsClick = onMediaDetailsClick,
+                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                    onHistoryClick = { navController.navigate(Route.History) },
+                    onCategoryClick = { category ->
+                        val targetIndex = when (category) {
+                            "Videos" -> 1
+                            "Audio" -> 2
+                            "Files" -> 3
+                            else -> -1
+                        }
+                        if (targetIndex >= 0) {
+                            coroutineScope.launch { pagerState.scrollToPage(targetIndex) }
+                        } else {
+                            navController.navigate(Route.Library(category))
+                        }
+                    },
+                    onPlaylistsClick = { navController.navigate(Route.Playlists) },
+                    onFavoritesClick = { navController.navigate(Route.Favorites) },
+                )
+                1 -> VideosRoute(
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), false)) },
+                    onPlayAsAudio = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), isAudio = true)) },
+                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                    onMediaDetailsClick = onMediaDetailsClick,
+                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                )
+                2 -> MusicRoute(
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), true)) },
+                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
+                    onSearchClick = { navController.navigate(Route.Search(filter = "AUDIO")) },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                    onMediaDetailsClick = onMediaDetailsClick,
+                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                )
+                3 -> FoldersRoute(
+                    onMediaClick = { item -> navController.navigate(Route.Player(encodeMediaId(item.id), item.isAudio)) },
+                    onBackClick = {
+                        coroutineScope.launch { pagerState.scrollToPage(0) }
+                    },
+                    onSettingsClick = { navController.navigate(Route.Settings) },
+                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                )
+            }
+        }
+
+        if (showMiniPlayer || showBottomBar) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .then(
+                        if (!showBottomBar) {
+                            Modifier
+                                .navigationBarsPadding()
+                                .padding(bottom = 8.dp)
+                        } else Modifier
+                    ),
+            ) {
+                if (showMiniPlayer) {
+                    LumioMiniPlayer(
+                        mediaItem = currentMedia,
+                        isPlaying = isPlaying,
+                        positionProvider = { viewModel.position.value },
+                        durationProvider = { viewModel.duration.value },
+                        onPlayPauseClick = viewModel::togglePlayPause,
+                        onNextClick = viewModel::playNext,
+                        onDismissClick = viewModel::dismissMedia,
+                        onQueueClick = onQueueClick,
+                        onSeek = viewModel::seekTo,
+                        onClick = {
+                            currentMedia?.id?.let { id ->
+                                navController.navigate(Route.Player(encodeMediaId(id), currentMedia?.isAudio))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (showBottomBar) {
+                    val currentTab = tabs[pagerState.currentPage]
+                    LumioBottomNavigation(
+                        currentDestination = currentTab,
+                        onNavigateToDestination = { destination ->
+                            val targetIndex = tabs.indexOf(destination)
+                            if (targetIndex >= 0) {
+                                coroutineScope.launch {
+                                    pagerState.scrollToPage(targetIndex)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
