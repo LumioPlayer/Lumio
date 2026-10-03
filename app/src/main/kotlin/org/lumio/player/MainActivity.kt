@@ -16,14 +16,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.designsystem.theme.ThemeMode
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
-import androidx.fragment.app.FragmentActivity
 import org.lumio.data.repository.UserDataRepository
+import androidx.fragment.app.FragmentActivity
+import org.lumio.core.model.media.hasAudioExtension
+import org.lumio.core.model.media.hasVideoExtension
 import org.lumio.player.navigation.LumioApp
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -36,9 +39,15 @@ class MainActivity : FragmentActivity() {
     lateinit var userDataRepository: UserDataRepository
 
     @Inject
+    lateinit var mediaRepository: org.lumio.data.repository.MediaRepository
+
+    @Inject
     lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
     private val externalMediaUri = mutableStateOf<String?>(null)
+    private val externalMediaMimeType = mutableStateOf<String?>(null)
+    private val externalMediaIsAudio = mutableStateOf<Boolean?>(null)
+    private val isExternalLaunch = mutableStateOf(false)
 
     private val pipReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
@@ -128,7 +137,16 @@ class MainActivity : FragmentActivity() {
             ) {
                 LumioApp(
                     initialMediaUri = externalMediaUri.value,
-                    onResetInitialMediaUri = { externalMediaUri.value = null },
+                    initialMediaMimeType = externalMediaMimeType.value,
+                    initialMediaIsAudio = externalMediaIsAudio.value,
+                    isExternalLaunch = isExternalLaunch.value,
+                    onResetInitialMediaUri = {
+                        externalMediaUri.value = null
+                        externalMediaMimeType.value = null
+                        externalMediaIsAudio.value = null
+                        isExternalLaunch.value = false
+                    },
+                    onFinishActivity = { finish() },
                     onPlayerActiveChanged = { active ->
                         isPlayerScreenActive = active
                         val currentMedia = playbackEngine.currentMedia.value
@@ -147,10 +165,50 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { uri ->
-                externalMediaUri.value = uri.toString()
+        if (intent == null) return
+        val action = intent.action
+        val uri = when (action) {
+            Intent.ACTION_VIEW -> {
+                intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             }
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri
+                }
+                streamUri ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            }
+            else -> null
+        }
+
+        if (uri != null) {
+            try {
+                val takeFlags = intent.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                if (takeFlags != 0) {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } catch (_: SecurityException) {
+                // Not persistable (granted for current activity lifecycle only, which is fine)
+            } catch (_: Exception) {}
+
+            val rawMimeType = intent.type?.ifBlank { null }
+                ?: try { contentResolver.getType(uri) } catch (_: Exception) { null }
+
+            val uriStr = uri.toString()
+            val isAudioGuessed: Boolean? = when {
+                rawMimeType?.startsWith("video/") == true -> false
+                rawMimeType?.startsWith("audio/") == true -> true
+                uriStr.hasVideoExtension -> false
+                uriStr.hasAudioExtension -> true
+                else -> null
+            }
+
+            externalMediaUri.value = uriStr
+            externalMediaMimeType.value = rawMimeType
+            externalMediaIsAudio.value = isAudioGuessed
+            isExternalLaunch.value = true
         }
     }
 
@@ -158,6 +216,17 @@ class MainActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (org.lumio.core.platform.permission.PermissionUtils.hasMediaPermission(this)) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    mediaRepository.rescanMedia()
+                } catch (_: Exception) {}
             }
         }
     }
