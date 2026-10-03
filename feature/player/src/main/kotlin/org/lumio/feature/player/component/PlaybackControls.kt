@@ -1,8 +1,17 @@
 package org.lumio.feature.player.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,6 +85,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
+import org.lumio.core.designsystem.component.player.PlayPauseMorphIcon
 import org.lumio.core.platform.util.findActivity
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -134,6 +144,7 @@ fun PlaybackControls(
     onAdjustAudioDelay: (Long) -> Unit = {},
     onResetAudioDelay: () -> Unit = {},
     onMenuOpenChange: (Boolean) -> Unit = {},
+    onCycleDecoderPriority: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -148,8 +159,8 @@ fun PlaybackControls(
 
     AnimatedVisibility(
         visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+        exit = fadeOut(tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         modifier = modifier.fillMaxSize(),
     ) {
         Box(
@@ -172,6 +183,16 @@ fun PlaybackControls(
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
+                    .animateEnterExit(
+                        enter = slideInVertically(
+                            initialOffsetY = { -it },
+                            animationSpec = tween(280, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)),
+                        ) + fadeIn(tween(200)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { -it },
+                            animationSpec = tween(220, easing = FastOutLinearInEasing),
+                        ) + fadeOut(tween(180)),
+                    )
                     .padding(
                         start = LumioTheme.spacing.marginMobile,
                         end = LumioTheme.spacing.marginMobile,
@@ -207,12 +228,17 @@ fun PlaybackControls(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val resolution = uiState.mediaItem?.formattedResolution
-                    if (!resolution.isNullOrBlank()) {
-                        Text(
-                            text = resolution,
-                            style = LumioTheme.typography.labelSmall,
-                            color = VideoOverlayAccent,
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!resolution.isNullOrBlank()) {
+                            Text(
+                                text = resolution,
+                                style = LumioTheme.typography.labelSmall,
+                                color = VideoOverlayAccent,
+                            )
+                        }
                     }
                 }
 
@@ -262,40 +288,6 @@ fun PlaybackControls(
                         )
                     }
 
-                    // Screenshot Action
-                    IconButton(
-                        onClick = onTakeScreenshot,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.50f))
-                            .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CameraAlt,
-                            contentDescription = "Take Screenshot",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    // Equalizer Action
-                    IconButton(
-                        onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.50f))
-                            .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Equalizer",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
                     // Video Settings / More Options Menu
                     Box {
                         IconButton(
@@ -323,41 +315,6 @@ fun PlaybackControls(
                             .heightIn(max = 260.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (uiState.forceAudioMode) "Switch to Video Mode" else "Switch to Audio Mode",
-                                    color = Color.White,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Headphones,
-                                    contentDescription = null,
-                                    tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onToggleAudioMode()
-                            },
-                        )
-
-                        DropdownMenuItem(
-                            text = { Text("Lock Controls", color = Color.White) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onToggleLock()
-                            },
-                        )
-
                         DropdownMenuItem(
                             text = { Text("Take Screenshot", color = Color.White) },
                             leadingIcon = {
@@ -488,7 +445,21 @@ fun PlaybackControls(
                 val haptic = LocalHapticFeedback.current
 
                 Box(
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.68f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ) + fadeIn(tween(200)),
+                            exit = scaleOut(
+                                targetScale = 0.75f,
+                                animationSpec = tween(200, easing = FastOutLinearInEasing),
+                            ) + fadeOut(tween(180)),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
@@ -539,11 +510,10 @@ fun PlaybackControls(
                                     strokeWidth = 3.dp,
                                 )
                             } else {
-                                Icon(
-                                    imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                                PlayPauseMorphIcon(
+                                    isPlaying = uiState.isPlaying,
                                     tint = VideoOverlayAccent,
-                                    modifier = Modifier.size(38.dp),
+                                    iconSize = 38.dp,
                                 )
                             }
                         }
@@ -604,6 +574,16 @@ fun PlaybackControls(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
+                        .animateEnterExit(
+                            enter = slideInVertically(
+                                initialOffsetY = { it },
+                                animationSpec = tween(280, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)),
+                            ) + fadeIn(tween(200)),
+                            exit = slideOutVertically(
+                                targetOffsetY = { it },
+                                animationSpec = tween(220, easing = FastOutLinearInEasing),
+                            ) + fadeOut(tween(180)),
+                        )
                         .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
                 ) {
                     val durationMs = uiState.duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
@@ -761,6 +741,47 @@ fun PlaybackControls(
                                 ),
                                 color = if (showRemainingTime) VideoOverlayAccent else Color.White,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = when (uiState.decoderPriority) {
+                                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.22f)
+                                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.22f)
+                                org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.15f)
+                            },
+                            border = BorderStroke(
+                                0.6.dp,
+                                when (uiState.decoderPriority) {
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.65f)
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.65f)
+                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.30f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onCycleDecoderPriority() },
+                        ) {
+                            Text(
+                                text = when (uiState.decoderPriority) {
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW+"
+                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "HW"
+                                },
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                color = when (uiState.decoderPriority) {
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800)
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent
+                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.90f)
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
                             )
                         }
                     }
