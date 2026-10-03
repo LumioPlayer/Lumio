@@ -230,9 +230,9 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Playback Defaults Section
+            // 2. Playback & Video Engine Section
             item {
-                SettingsGroup(header = "Playback") {
+                SettingsGroup(header = "Playback & Video Engine") {
                     SettingsClickableItem(
                         title = "Default Playback Speed",
                         subtitle = "${prefs.playback.defaultSpeed}x",
@@ -246,14 +246,55 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsClickableItem(
-                        title = "Default Sleep Timer",
-                        subtitle = "${prefs.playback.defaultSleepTimerMinutes} minutes (Picker preset)",
-                        onClick = { activeDialog = SettingsDialog.SleepTimer },
+                        title = "Decoder Priority",
+                        subtitle = when (prefs.advanced.decoderPriority) {
+                            DecoderPriority.AUTO -> "Auto (Prefer Hardware MediaCodec)"
+                            DecoderPriority.FORCE_HARDWARE -> "Force Hardware Only"
+                            DecoderPriority.FORCE_SOFTWARE -> "Force Software Decoders"
+                        },
+                        onClick = { activeDialog = SettingsDialog.DecoderPriority },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchItem(
+                        title = "Technical Debug Overlay",
+                        subtitle = "Display live decoder, bitrate, FPS, and drops HUD during playback",
+                        checked = prefs.advanced.debugOverlayEnabled,
+                        onCheckedChange = onDebugOverlayChange,
                     )
                 }
             }
 
-            // 3. Touch & Gestures Section
+            // 3. Audio & Subtitles Section
+            item {
+                SettingsGroup(header = "Audio & Subtitles") {
+                    SettingsClickableItem(
+                        title = "Volume Boost Limit",
+                        subtitle = "${prefs.audio.volumeBoostLimit}%",
+                        onClick = { activeDialog = SettingsDialog.VolumeBoost },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchItem(
+                        title = "Audio Normalization",
+                        subtitle = "Equalize loud sound effects and quiet dialogue",
+                        checked = prefs.audio.normalizationEnabled,
+                        onCheckedChange = onAudioNormalizationChange,
+                    )
+                    SettingsDivider()
+                    SettingsClickableItem(
+                        title = "Subtitle Font Size",
+                        subtitle = "${prefs.subtitles.fontSizeSp}sp (${when (prefs.subtitles.fontSizeSp) { 14 -> "Small"; 18 -> "Normal"; 22 -> "Large"; else -> "Extra Large" }})",
+                        onClick = { activeDialog = SettingsDialog.SubtitleSize },
+                    )
+                    SettingsDivider()
+                    SettingsClickableItem(
+                        title = "Subtitle Character Encoding",
+                        subtitle = prefs.subtitles.defaultEncoding,
+                        onClick = { activeDialog = SettingsDialog.SubtitleEncoding },
+                    )
+                }
+            }
+
+            // 4. Touch & Gestures Section
             item {
                 SettingsGroup(header = "Gestures & Controls") {
                     SettingsClickableItem(
@@ -285,60 +326,9 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Audio & Subtitles Section
+            // 5. Storage, Privacy & About Section
             item {
-                SettingsGroup(header = "Audio & Subtitles") {
-                    SettingsClickableItem(
-                        title = "Volume Boost Limit",
-                        subtitle = "${prefs.audio.volumeBoostLimit}%",
-                        onClick = { activeDialog = SettingsDialog.VolumeBoost },
-                    )
-                    SettingsDivider()
-                    SettingsSwitchItem(
-                        title = "Audio Normalization",
-                        subtitle = "Equalize loud sound effects and quiet dialogue",
-                        checked = prefs.audio.normalizationEnabled,
-                        onCheckedChange = onAudioNormalizationChange,
-                    )
-                    SettingsDivider()
-                    SettingsClickableItem(
-                        title = "Subtitle Font Size",
-                        subtitle = "${prefs.subtitles.fontSizeSp}sp (${when (prefs.subtitles.fontSizeSp) { 14 -> "Small"; 18 -> "Normal"; 22 -> "Large"; else -> "Extra Large" }})",
-                        onClick = { activeDialog = SettingsDialog.SubtitleSize },
-                    )
-                    SettingsDivider()
-                    SettingsClickableItem(
-                        title = "Subtitle Character Encoding",
-                        subtitle = prefs.subtitles.defaultEncoding,
-                        onClick = { activeDialog = SettingsDialog.SubtitleEncoding },
-                    )
-                }
-            }
-
-            // 5. Media Library & Storage Section
-            item {
-                SettingsGroup(header = "Media Library & Storage") {
-                    SettingsClickableItem(
-                        title = "Rescan Media Library",
-                        subtitle = if (isRescanning) "Scanning storage for videos and audio..." else "Index new videos and audio tracks from storage",
-                        trailing = {
-                            if (isRescanning) {
-                                CircularProgressIndicator(
-                                    color = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
-                                )
-                            }
-                        },
-                        onClick = { if (!isRescanning) onRescanMedia() },
-                    )
-                    SettingsDivider()
+                SettingsGroup(header = "Storage, Privacy & About") {
                     SettingsClickableItem(
                         title = "Storage Detective",
                         subtitle = when {
@@ -384,48 +374,11 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsClickableItem(
-                        title = "Default Library Layout",
-                        subtitle = when (prefs.library.viewMode) {
-                            "LIST" -> "Detailed List View (Media Info)"
-                            "COMPACT" -> "Compact List View (High Density)"
-                            else -> "Grid View (Visual Posters)"
-                        },
-                        onClick = { activeDialog = SettingsDialog.ViewMode },
-                    )
-                    SettingsDivider()
-                    SettingsClickableItem(
                         title = "Clear Watch History",
                         subtitle = "Erase all saved positions and timeline history",
                         onClick = { activeDialog = SettingsDialog.ClearHistoryConfirm },
                     )
-                }
-            }
-
-            // 6. Decoder & Diagnostics Section
-            item {
-                SettingsGroup(header = "Decoder & Hardware") {
-                    SettingsClickableItem(
-                        title = "Decoder Priority",
-                        subtitle = when (prefs.advanced.decoderPriority) {
-                            DecoderPriority.AUTO -> "Auto (Prefer Hardware MediaCodec)"
-                            DecoderPriority.FORCE_HARDWARE -> "Force Hardware Only"
-                            DecoderPriority.FORCE_SOFTWARE -> "Force Software Decoders"
-                        },
-                        onClick = { activeDialog = SettingsDialog.DecoderPriority },
-                    )
                     SettingsDivider()
-                    SettingsSwitchItem(
-                        title = "Technical Debug Overlay",
-                        subtitle = "Display live decoder, bitrate, FPS, and drops HUD during playback",
-                        checked = prefs.advanced.debugOverlayEnabled,
-                        onCheckedChange = onDebugOverlayChange,
-                    )
-                }
-            }
-
-            // 7. Privacy, Legal & About Section
-            item {
-                SettingsGroup(header = "Privacy & About") {
                     SettingsClickableItem(
                         title = "Zero Telemetry Policy",
                         subtitle = "100% offline player. No tracking, analytics, or profiling.",
