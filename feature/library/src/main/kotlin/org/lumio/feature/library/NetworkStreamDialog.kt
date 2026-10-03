@@ -15,11 +15,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -32,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +43,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
+import org.lumio.media.network.MediaSourceProvider
 
 @Composable
 fun NetworkStreamDialog(
@@ -49,8 +54,13 @@ fun NetworkStreamDialog(
     onPlayStream: (MediaItem) -> Unit,
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val mediaSourceProvider = remember { MediaSourceProvider() }
+
     var urlText by remember { mutableStateOf("") }
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    var isResolving by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         val clipText = clipboardManager.getText()?.text?.trim()
@@ -73,27 +83,26 @@ fun NetworkStreamDialog(
         trimmed.startsWith("rtmp://", ignoreCase = true)
 
     val handlePlay = {
-        if (trimmed.isNotBlank() && isValidUrl) {
-            val title = try {
-                android.net.Uri.parse(trimmed).lastPathSegment?.substringBeforeLast('.')
-            } catch (_: Exception) { null } ?: "Network Stream"
-
-            val streamItem = MediaItem(
-                id = trimmed,
-                title = if (!title.isNullOrBlank()) title else "Network Stream",
-                uri = trimmed,
-                path = trimmed,
-                mimeType = when {
-                    trimmed.contains(".m3u8", ignoreCase = true) -> "application/x-mpegURL"
-                    trimmed.contains(".mpd", ignoreCase = true) -> "application/dash+xml"
-                    trimmed.contains(".mp4", ignoreCase = true) || trimmed.contains(".m4v", ignoreCase = true) -> "video/mp4"
-                    trimmed.contains(".mkv", ignoreCase = true) -> "video/x-matroska"
-                    trimmed.contains(".webm", ignoreCase = true) -> "video/webm"
-                    else -> "video/*"
-                },
-            )
-            onPlayStream(streamItem)
-            onDismiss()
+        if (trimmed.isNotBlank() && isValidUrl && !isResolving) {
+            isResolving = true
+            validationError = null
+            coroutineScope.launch {
+                val result = mediaSourceProvider.inspectAndResolveStream(trimmed)
+                isResolving = false
+                if (result.isValid) {
+                    val streamItem = MediaItem(
+                        id = result.directStreamUri,
+                        title = result.title ?: "Network Stream",
+                        uri = result.directStreamUri,
+                        path = result.directStreamUri,
+                        mimeType = result.mimeType ?: "video/*",
+                    )
+                    onPlayStream(streamItem)
+                    onDismiss()
+                } else {
+                    validationError = result.errorMessage ?: "Unable to stream from this URL."
+                }
+            }
         }
     }
 
@@ -120,7 +129,7 @@ fun NetworkStreamDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Enter any direct video URL, HLS (.m3u8), DASH (.mpd), or RTSP link to stream directly in Lumio.",
+                    text = "Enter any direct video URL, download link (.mp4, .mkv), HLS (.m3u8), DASH (.mpd), or RTSP link to stream directly in Lumio.",
                     style = LumioTheme.typography.bodyMedium,
                     color = LumioTheme.colors.onSurfaceVariant,
                 )
@@ -129,10 +138,14 @@ fun NetworkStreamDialog(
 
                 OutlinedTextField(
                     value = urlText,
-                    onValueChange = { urlText = it },
+                    onValueChange = {
+                        urlText = it
+                        validationError = null
+                    },
                     label = { Text("Stream URL") },
-                    placeholder = { Text("https://example.com/video.m3u8") },
+                    placeholder = { Text("https://example.com/video.mp4") },
                     singleLine = true,
+                    enabled = !isResolving,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
                         imeAction = ImeAction.Go,
@@ -141,8 +154,11 @@ fun NetworkStreamDialog(
                         onGo = { handlePlay() },
                     ),
                     trailingIcon = {
-                        if (urlText.isNotBlank()) {
-                            IconButton(onClick = { urlText = "" }) {
+                        if (urlText.isNotBlank() && !isResolving) {
+                            IconButton(onClick = {
+                                urlText = ""
+                                validationError = null
+                            }) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
                                     contentDescription = "Clear URL",
@@ -157,17 +173,24 @@ fun NetworkStreamDialog(
                         focusedLabelColor = LumioTheme.colors.primary,
                         cursorColor = LumioTheme.colors.primary,
                     ),
-                    isError = !isValidUrl,
-                    supportingText = if (!isValidUrl) {
-                        { Text("URL must begin with http://, https://, rtsp://, or rtmp://") }
-                    } else null,
+                    isError = !isValidUrl || validationError != null,
+                    supportingText = {
+                        if (!isValidUrl) {
+                            Text("URL must begin with http://, https://, or rtsp://", color = LumioTheme.colors.error)
+                        } else if (validationError != null) {
+                            Text(validationError!!, color = LumioTheme.colors.error)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (clipboardUrl != null && clipboardUrl != urlText) {
+                if (clipboardUrl != null && clipboardUrl != urlText && !isResolving) {
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { urlText = clipboardUrl ?: "" },
+                        onClick = {
+                            urlText = clipboardUrl ?: ""
+                            validationError = null
+                        },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.align(Alignment.End),
                     ) {
@@ -188,19 +211,29 @@ fun NetworkStreamDialog(
         confirmButton = {
             Button(
                 onClick = handlePlay,
-                enabled = trimmed.isNotBlank() && isValidUrl,
+                enabled = trimmed.isNotBlank() && isValidUrl && !isResolving,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LumioTheme.colors.primary,
                     contentColor = LumioTheme.colors.onPrimary,
                 ),
             ) {
-                Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Play")
+                if (isResolving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LumioTheme.colors.onPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Resolving...")
+                } else {
+                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Play")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isResolving) {
                 Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
             }
         },
