@@ -175,6 +175,10 @@ class VideosViewModel @Inject constructor(
         }.toSet()
         folders.filter { folder ->
             folder.path in videoFolderPaths || videos.any { it.path.startsWith(folder.path) }
+        }.map { folder ->
+            val previews = videos.filter { it.folderId == folder.id || it.path.startsWith(folder.path) }
+                .take(3).map { it.uri.ifBlank { it.path } }
+            folder.copy(previewUris = previews)
         }
     }.stateIn(
         scope = viewModelScope,
