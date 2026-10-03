@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -233,12 +232,6 @@ fun MetalShaderBackground(
  * Checks system animation reduction preferences across Android versions.
  */
 private fun isReduceMotionActive(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT >= 34) {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        if (am?.isReduceMotionEnabled == true) {
-            return true
-        }
-    }
     return try {
         val durationScale = Settings.Global.getFloat(
             context.contentResolver,
