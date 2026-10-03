@@ -102,8 +102,10 @@ data class PlayerUiState(
         PlayerQuickAction.AB_LOOP,
     ),
     val playWhenReady: Boolean = false,
-    val isVault: Boolean = false,
     val audioOutputDevices: List<org.lumio.core.platform.audio.AudioOutputDevice> = emptyList(),
+    val onlineSubtitles: List<org.lumio.media.subtitles.RemoteSubtitle> = emptyList(),
+    val isSearchingOnlineSubtitles: Boolean = false,
+    val onlineSubtitlesError: String? = null,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
