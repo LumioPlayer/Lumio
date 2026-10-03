@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,7 +56,6 @@ fun MediaActionBottomSheet(
     onDetails: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onMoveToTrash: (() -> Unit)? = null,
-    onMoveToVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LumioBottomSheet(
@@ -147,18 +145,6 @@ fun MediaActionBottomSheet(
                     onClick = {
                         onDismiss()
                         onDetails()
-                    },
-                )
-            }
-
-            // Move to Private Vault
-            if (onMoveToVault != null) {
-                MediaActionRow(
-                    icon = Icons.Default.Lock,
-                    label = "Move to vault",
-                    onClick = {
-                        onDismiss()
-                        onMoveToVault()
                     },
                 )
             }
