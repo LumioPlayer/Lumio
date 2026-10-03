@@ -471,7 +471,7 @@ fun FolderListItem(
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Default.Folder,
+                    imageVector = getFolderCategoryIcon(folder.name),
                     contentDescription = null,
                     tint = LumioTheme.colors.primary,
                     modifier = Modifier.size(24.dp),
@@ -559,7 +559,7 @@ fun FolderDetailedListItem(
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Default.Folder,
+                    imageVector = getFolderCategoryIcon(folder.name),
                     contentDescription = null,
                     tint = LumioTheme.colors.primary,
                     modifier = Modifier.size(28.dp),
