@@ -63,12 +63,18 @@ class HomeViewModel @Inject constructor(
     ) { continueWatching, recentlyAdded, folders, allMedia ->
         val audio = allMedia.filter { it.isAudio }
         val video = allMedia.filter { it.isVideo }
+        val enrichedFolders = folders.map { folder ->
+            val previews = allMedia.filter { item ->
+                item.folderId == folder.id || (item.path.isNotBlank() && item.path.startsWith(folder.path))
+            }.take(3).map { it.uri.ifBlank { it.path } }
+            folder.copy(previewUris = previews)
+        }
         CatalogData(
             continueWatching = continueWatching,
             recentlyAdded = recentlyAdded,
             audioTracks = audio,
             videoTracks = video,
-            folders = folders,
+            folders = enrichedFolders,
             allMedia = allMedia,
         )
     }
