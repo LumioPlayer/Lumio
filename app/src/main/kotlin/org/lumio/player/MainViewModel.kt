@@ -33,7 +33,11 @@ class MainViewModel @Inject constructor(
 
     val isOnboardingCompleted: StateFlow<Boolean?> = userDataRepository.userPreferences
         .map { it.isOnboardingCompleted }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            userDataRepository.getCachedPreferences().isOnboardingCompleted,
+        )
 
     fun togglePlayPause() {
         if (isPlaying.value) {
