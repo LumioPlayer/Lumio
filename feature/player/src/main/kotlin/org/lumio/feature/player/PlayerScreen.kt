@@ -51,6 +51,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -601,6 +603,7 @@ fun PlayerScreen(
 
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var zoomIndicatorVisible by remember { mutableStateOf(false) }
     var zoomIndicatorJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var twoFingerMuteFeedback by remember { mutableStateOf<Boolean?>(null) }
@@ -620,6 +623,17 @@ fun PlayerScreen(
     LaunchedEffect(uiState.zoomResetTrigger, uiState.resizeMode, uiState.mediaItem?.id) {
         zoomScale = 1.0f
         panOffset = Offset.Zero
+    }
+
+    LaunchedEffect(containerSize) {
+        if (zoomScale > 1.0f && containerSize.width > 0 && containerSize.height > 0) {
+            val maxPanX = (containerSize.width * (zoomScale - 1f)) / 2f
+            val maxPanY = (containerSize.height * (zoomScale - 1f)) / 2f
+            panOffset = Offset(
+                x = panOffset.x.coerceIn(-maxPanX, maxPanX),
+                y = panOffset.y.coerceIn(-maxPanY, maxPanY),
+            )
+        }
     }
 
     // Auto orientation detection based on video dimensions and rotation metadata
@@ -768,7 +782,9 @@ fun PlayerScreen(
             }
         } else {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { containerSize = it },
                 contentAlignment = Alignment.Center,
             ) {
                 // Layer 0.8: True Pitch Black OLED Backing (infinite contrast)
@@ -948,24 +964,38 @@ fun PlayerScreen(
                     onAction(PlayerAction.SetSpeed(speedBeforeFastForward))
                 },
                 onTransform = { factor, panDelta ->
-                    zoomScale = (zoomScale * factor).coerceIn(1.0f, 3.0f)
-                    if (zoomScale > 1.02f) {
+                    val newZoom = (zoomScale * factor).coerceIn(1.0f, 5.0f)
+                    zoomScale = newZoom
+                    if (newZoom > 1.02f) {
+                        val maxPanX = if (containerSize.width > 0) (containerSize.width * (newZoom - 1f)) / 2f else 0f
+                        val maxPanY = if (containerSize.height > 0) (containerSize.height * (newZoom - 1f)) / 2f else 0f
+                        val allowedX = maxPanX * 1.15f
+                        val allowedY = maxPanY * 1.15f
                         panOffset = Offset(
-                            panOffset.x + panDelta.x,
-                            panOffset.y + panDelta.y,
+                            x = (panOffset.x + panDelta.x).coerceIn(-allowedX, allowedX),
+                            y = (panOffset.y + panDelta.y).coerceIn(-allowedY, allowedY),
                         )
+                    } else {
+                        panOffset = Offset.Zero
                     }
                     zoomIndicatorVisible = true
                     zoomIndicatorJob?.cancel()
                 },
                 onTransformEnd = {
-                    if (zoomScale < 1.15f) {
+                    if (zoomScale < 1.08f) {
                         zoomScale = 1.0f
                         panOffset = Offset.Zero
+                    } else {
+                        val maxPanX = if (containerSize.width > 0) (containerSize.width * (zoomScale - 1f)) / 2f else 0f
+                        val maxPanY = if (containerSize.height > 0) (containerSize.height * (zoomScale - 1f)) / 2f else 0f
+                        panOffset = Offset(
+                            x = panOffset.x.coerceIn(-maxPanX, maxPanX),
+                            y = panOffset.y.coerceIn(-maxPanY, maxPanY),
+                        )
                     }
                     zoomIndicatorJob?.cancel()
                     zoomIndicatorJob = coroutineScope.launch {
-                        delay(2500L)
+                        delay(2000L)
                         zoomIndicatorVisible = false
                     }
                 },
