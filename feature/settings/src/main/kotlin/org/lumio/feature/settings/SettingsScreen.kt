@@ -72,7 +72,6 @@ import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
 import org.lumio.core.common.util.FileSizeFormatter
-import org.lumio.feature.settings.dialog.PrivateVaultDialog
 import org.lumio.feature.settings.dialog.SettingsDialog
 import org.lumio.feature.settings.dialog.StorageDetectiveDialog
 import org.lumio.feature.settings.dialog.TrashBinDialog
@@ -82,13 +81,11 @@ import java.util.Locale
 fun SettingsRoute(
     modifier: Modifier = Modifier,
     onBackClick: (() -> Unit)? = null,
-    onVaultClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isRescanning by viewModel.isRescanning.collectAsStateWithLifecycle()
     val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
-    val vaultItems by viewModel.vaultItems.collectAsStateWithLifecycle()
     val storageAudit by viewModel.storageAudit.collectAsStateWithLifecycle()
     val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.actionFeedback.collectAsStateWithLifecycle()
@@ -122,10 +119,8 @@ fun SettingsRoute(
             prefs = prefs,
             isRescanning = isRescanning,
             trashItems = trashItems,
-            vaultItems = vaultItems,
             storageAudit = storageAudit,
             isAuditing = isAuditing,
-            onVaultClick = onVaultClick,
             onThemeChange = viewModel::setTheme,
             onDynamicColorChange = viewModel::setDynamicColor,
             onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
@@ -147,7 +142,6 @@ fun SettingsRoute(
             onViewModeChange = viewModel::setViewMode,
             onRestoreFromTrash = viewModel::restoreFromTrash,
             onEmptyTrash = viewModel::emptyTrash,
-            onRestoreFromVault = viewModel::restoreFromVault,
             onAuditStorage = viewModel::auditStorage,
             onCleanGhosts = viewModel::cleanGhosts,
             onDeleteDuplicate = { item ->
@@ -168,10 +162,8 @@ fun SettingsScreen(
     prefs: UserPreferences,
     isRescanning: Boolean,
     trashItems: List<MediaItem> = emptyList(),
-    vaultItems: List<MediaItem> = emptyList(),
     storageAudit: StorageAuditResult? = null,
     isAuditing: Boolean = false,
-    onVaultClick: () -> Unit = {},
     onThemeChange: (ThemeConfig) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -193,7 +185,6 @@ fun SettingsScreen(
     onViewModeChange: (String) -> Unit = {},
     onRestoreFromTrash: (MediaItem) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
-    onRestoreFromVault: (MediaItem) -> Unit = {},
     onAuditStorage: () -> Unit = {},
     onCleanGhosts: () -> Unit = {},
     onDeleteDuplicate: (MediaItem) -> Unit = {},
@@ -383,13 +374,6 @@ fun SettingsScreen(
                         subtitle = if (trashItems.isEmpty()) "Empty • Deleted items stay safe for 7 days"
                         else "${trashItems.size} item(s) pending auto-purge",
                         onClick = { activeDialog = SettingsDialog.Trash },
-                    )
-                    SettingsDivider()
-                    SettingsClickableItem(
-                        title = "Private Vault",
-                        subtitle = if (vaultItems.isEmpty()) "Empty • Hidden media storage"
-                        else "${vaultItems.size} hidden item(s) • Protected",
-                        onClick = onVaultClick,
                     )
                     SettingsDivider()
                     SettingsSwitchItem(
@@ -662,13 +646,6 @@ fun SettingsScreen(
                 items = trashItems,
                 onRestore = onRestoreFromTrash,
                 onEmptyTrash = onEmptyTrash,
-                onDismiss = { activeDialog = null },
-            )
-        }
-        SettingsDialog.Vault -> {
-            PrivateVaultDialog(
-                items = vaultItems,
-                onRestore = onRestoreFromVault,
                 onDismiss = { activeDialog = null },
             )
         }
