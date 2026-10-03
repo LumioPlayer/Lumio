@@ -287,7 +287,9 @@ private fun LumioMiniPlayerLayout(
                 onClick = onClick,
             ),
         shape = RoundedCornerShape(14.dp),
-        color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.98f),
+        color = LumioTheme.colors.surfaceContainerHighest,
+        border = BorderStroke(1.dp, LumioTheme.colors.outline.copy(alpha = 0.22f)),
+        shadowElevation = 8.dp,
         tonalElevation = 4.dp,
     ) {
         Column(
