@@ -152,7 +152,7 @@ fun MediaCard(
                 val imageRequest = remember(effectiveModel) {
                     coil.request.ImageRequest.Builder(context)
                         .data(effectiveModel)
-                        .crossfade(150)
+                        .crossfade(false)
                         .build()
                 }
                 AsyncImage(
