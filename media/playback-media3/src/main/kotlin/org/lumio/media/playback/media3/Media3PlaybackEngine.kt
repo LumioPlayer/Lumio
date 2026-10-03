@@ -89,9 +89,54 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var currentVideoOutput: Any? = null
 
+    private val mediaSourceProvider: org.lumio.media.network.MediaSourceProvider = org.lumio.media.network.MediaSourceProvider()
+    private val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+        .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Lumio/1.0")
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(30_000)
+        .setAllowCrossProtocolRedirects(true)
+        .setKeepPostFor302Redirects(true)
+
     private val audioDelayProcessor = AudioDelayProcessor()
     @Volatile
     private var currentSubtitleDelayMs = 0L
+
+    @Volatile
+    private var isNoisyReceiverRegistered = false
+    private val becomingNoisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: android.content.Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                LumioLog.i(TAG, "Audio becoming noisy received -> pausing playback immediately")
+                pause()
+            }
+        }
+    }
+
+    private fun registerNoisyReceiver() {
+        if (!isNoisyReceiverRegistered) {
+            try {
+                val filter = android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                androidx.core.content.ContextCompat.registerReceiver(
+                    context,
+                    becomingNoisyReceiver,
+                    filter,
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                isNoisyReceiverRegistered = true
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "Failed to register becoming noisy receiver: ${e.message}")
+            }
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (isNoisyReceiverRegistered) {
+            try {
+                context.unregisterReceiver(becomingNoisyReceiver)
+            } catch (_: Exception) {}
+            isNoisyReceiverRegistered = false
+        }
+    }
 
     private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
@@ -203,12 +248,6 @@ class Media3PlaybackEngine @Inject constructor(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
             )
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
-        val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Lumio/1.0")
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
-            .setAllowCrossProtocolRedirects(true)
-            .setKeepPostFor302Redirects(true)
         val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
 
@@ -216,7 +255,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setSeekParameters(SeekParameters.DEFAULT)
@@ -739,12 +778,11 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     private fun buildExoMediaItem(item: org.lumio.core.model.media.MediaItem, artBytes: ByteArray? = null): ExoMediaItem {
-        val isVaulted = item.path.contains(".vault", ignoreCase = true) || item.uri.contains(".vault", ignoreCase = true)
         val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
-            .setTitle(if (isVaulted) "Protected Media" else item.title)
-            .setDisplayTitle(if (isVaulted) "Protected Media" else item.title)
-            .setArtist(if (isVaulted) "Private Vault" else (item.artist?.ifBlank { null } ?: "Lumio"))
-        if (!item.album.isNullOrBlank() && !isVaulted) metadataBuilder.setAlbumTitle(item.album)
+            .setTitle(item.title)
+            .setDisplayTitle(item.title)
+            .setArtist(item.artist?.ifBlank { null } ?: "Lumio")
+        if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
 
         if (artBytes != null && artBytes.isNotEmpty()) {
             metadataBuilder.setArtworkData(
@@ -754,21 +792,30 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         val effectiveUri = item.uri.ifBlank { item.path }
-        val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
+        val streamInfo = mediaSourceProvider.resolveStreamInfo(effectiveUri)
+        val uriToUse = if (streamInfo.protocol == org.lumio.media.network.StreamProtocol.LOCAL_FILE &&
+            effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
             "file://$effectiveUri"
         } else {
-            effectiveUri
+            streamInfo.resolvedUri
+        }
+
+        if (streamInfo.headers.isNotEmpty()) {
+            httpDataSourceFactory.setDefaultRequestProperties(streamInfo.headers)
         }
 
         val cleanUri = uriToUse.substringBefore('?')
-        val isHls = cleanUri.contains(".m3u8", ignoreCase = true) ||
+        val isHls = streamInfo.protocol == org.lumio.media.network.StreamProtocol.HLS ||
+            cleanUri.contains(".m3u8", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
             item.mimeType == "application/x-mpegURL" ||
             item.mimeType == "application/vnd.apple.mpegurl"
-        val isDash = cleanUri.contains(".mpd", ignoreCase = true) ||
+        val isDash = streamInfo.protocol == org.lumio.media.network.StreamProtocol.DASH ||
+            cleanUri.contains(".mpd", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_MPD ||
             item.mimeType == "application/dash+xml"
-        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
+        val isRtsp = streamInfo.protocol == org.lumio.media.network.StreamProtocol.RTSP ||
+            uriToUse.startsWith("rtsp://", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
             item.mimeType == "application/x-rtsp"
         val isMp4 = cleanUri.contains(".mp4", ignoreCase = true) || cleanUri.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
@@ -820,8 +867,7 @@ class Media3PlaybackEngine @Inject constructor(
             scope.launch { _errors.emit(domainError) }
             return@withContext
         }
-        val isVaulted = item.path.contains(".vault", ignoreCase = true) || item.uri.contains(".vault", ignoreCase = true)
-        val artBytes = if (isVaulted) null else withContext(ioDispatcher) {
+        val artBytes = withContext(ioDispatcher) {
             extractArtworkBytes(effectiveUri)
         }
 
@@ -909,6 +955,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun play() {
+        registerNoisyReceiver()
         ensurePlaybackServiceStarted()
         checkAndUpdateAudioAttributesForCall()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
@@ -922,6 +969,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun pause() {
+        unregisterNoisyReceiver()
         player.pause()
     }
 
@@ -1118,6 +1166,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun stop() {
+        unregisterNoisyReceiver()
         loadJob?.cancel()
         loadJob = null
         isNewMediaLoadedWithPosition = false
@@ -1305,6 +1354,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun release() {
+        unregisterNoisyReceiver()
         loadJob?.cancel()
         loadJob = null
         stopPositionTicker()
