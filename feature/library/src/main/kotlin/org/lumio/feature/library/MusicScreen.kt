@@ -173,6 +173,10 @@ class MusicViewModel @Inject constructor(
         }.toSet()
         folders.filter { folder ->
             folder.path in audioFolderPaths || songs.any { it.path.startsWith(folder.path) }
+        }.map { folder ->
+            val previews = songs.filter { it.folderId == folder.id || it.path.startsWith(folder.path) }
+                .take(3).map { it.uri.ifBlank { it.path } }
+            folder.copy(previewUris = previews)
         }
     }.stateIn(
         scope = viewModelScope,
