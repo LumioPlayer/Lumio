@@ -1,6 +1,7 @@
 package org.lumio.player.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -75,8 +76,8 @@ import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
 import org.lumio.player.MainViewModel
 
-private const val SCREEN_ENTER_DURATION_MS = 220
-private const val SCREEN_EXIT_DURATION_MS = 180
+private const val SCREEN_ENTER_DURATION_MS = 250
+private const val SCREEN_EXIT_DURATION_MS = 220
 private const val PLAYER_ENTER_DURATION_MS = 340
 private const val PLAYER_EXIT_DURATION_MS = 300
 
@@ -96,27 +97,43 @@ private fun decodeMediaId(encodedId: String): String =
 
 private fun childScreenEnter(): EnterTransition =
     slideInHorizontally(
-        initialOffsetX = { (it * 0.25f).toInt() },
+        initialOffsetX = { it },
         animationSpec = tween(SCREEN_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
     ) + fadeIn(animationSpec = tween(SCREEN_ENTER_DURATION_MS))
 
 private fun childScreenExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { -(it * 0.15f).toInt() },
+        targetOffsetX = { -(it * 0.25f).toInt() },
         animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutLinearInEasing),
     ) + fadeOut(animationSpec = tween(SCREEN_EXIT_DURATION_MS))
 
 private fun childScreenPopEnter(): EnterTransition =
     slideInHorizontally(
-        initialOffsetX = { -(it * 0.15f).toInt() },
+        initialOffsetX = { -(it * 0.25f).toInt() },
         animationSpec = tween(SCREEN_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
     ) + fadeIn(animationSpec = tween(SCREEN_ENTER_DURATION_MS))
 
 private fun childScreenPopExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { (it * 0.25f).toInt() },
-        animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutLinearInEasing),
+        targetOffsetX = { it },
+        animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutSlowInEasing),
     ) + fadeOut(animationSpec = tween(SCREEN_EXIT_DURATION_MS))
+
+private fun rootScreenExit(targetRoute: String?): ExitTransition {
+    return if (targetRoute?.contains("Player") == true) {
+        fadeOut(animationSpec = tween(PLAYER_ENTER_DURATION_MS))
+    } else {
+        childScreenExit()
+    }
+}
+
+private fun rootScreenPopEnter(initialRoute: String?): EnterTransition {
+    return if (initialRoute?.contains("Player") == true) {
+        fadeIn(animationSpec = tween(PLAYER_EXIT_DURATION_MS, easing = FastOutSlowInEasing))
+    } else {
+        childScreenPopEnter()
+    }
+}
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -243,53 +260,73 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Home> {
+            composable<Route.Home>(
+                exitTransition = { rootScreenExit(targetState.destination.route) },
+                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
+            ) {
                 MainTabsScreen(
                     navController = navController,
                     viewModel = viewModel,
                     initialTab = 0,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     onQueueClick = { showMiniPlayerQueue = true },
+                    isPlayerActive = isPlayerScreen,
                 )
             }
 
-            composable<Route.Videos> {
+            composable<Route.Videos>(
+                exitTransition = { rootScreenExit(targetState.destination.route) },
+                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
+            ) {
                 MainTabsScreen(
                     navController = navController,
                     viewModel = viewModel,
                     initialTab = 1,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     onQueueClick = { showMiniPlayerQueue = true },
+                    isPlayerActive = isPlayerScreen,
                 )
             }
 
-            composable<Route.Audio> {
+            composable<Route.Audio>(
+                exitTransition = { rootScreenExit(targetState.destination.route) },
+                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
+            ) {
                 MainTabsScreen(
                     navController = navController,
                     viewModel = viewModel,
                     initialTab = 2,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     onQueueClick = { showMiniPlayerQueue = true },
+                    isPlayerActive = isPlayerScreen,
                 )
             }
 
-            composable<Route.Music> {
+            composable<Route.Music>(
+                exitTransition = { rootScreenExit(targetState.destination.route) },
+                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
+            ) {
                 MainTabsScreen(
                     navController = navController,
                     viewModel = viewModel,
                     initialTab = 2,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     onQueueClick = { showMiniPlayerQueue = true },
+                    isPlayerActive = isPlayerScreen,
                 )
             }
 
-            composable<Route.Folders> {
+            composable<Route.Folders>(
+                exitTransition = { rootScreenExit(targetState.destination.route) },
+                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
+            ) {
                 MainTabsScreen(
                     navController = navController,
                     viewModel = viewModel,
                     initialTab = 3,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     onQueueClick = { showMiniPlayerQueue = true },
+                    isPlayerActive = isPlayerScreen,
                 )
             }
 
@@ -464,7 +501,12 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Diagnostics> {
+            composable<Route.Diagnostics>(
+                enterTransition = { childScreenEnter() },
+                exitTransition = { childScreenExit() },
+                popEnterTransition = { childScreenPopEnter() },
+                popExitTransition = { childScreenPopExit() },
+            ) {
                 val route = it.toRoute<Route.Diagnostics>()
                 DiagnosticsRoute(
                     mediaItemId = route.mediaItemId,
@@ -503,6 +545,7 @@ private fun MainTabsScreen(
     initialTab: Int = 0,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onQueueClick: () -> Unit,
+    isPlayerActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val tabs = remember {
@@ -529,7 +572,7 @@ private fun MainTabsScreen(
 
     val isImeVisible = WindowInsets.isImeVisible
     val showBottomBar = !isImeVisible && !isSelectionModeActive
-    val showMiniPlayer = !isImeVisible && !isSelectionModeActive && currentMedia != null && currentMedia?.isAudio == true
+    val showMiniPlayer = !isImeVisible && !isSelectionModeActive && currentMedia != null && currentMedia?.isAudio == true && !isPlayerActive
 
     Box(
         modifier = modifier
@@ -608,7 +651,17 @@ private fun MainTabsScreen(
                         } else Modifier
                     ),
             ) {
-                if (showMiniPlayer) {
+                AnimatedVisibility(
+                    visible = showMiniPlayer,
+                    enter = slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = tween(PLAYER_EXIT_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(PLAYER_EXIT_DURATION_MS)),
+                    exit = slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = tween(PLAYER_ENTER_DURATION_MS, easing = FastOutLinearInEasing),
+                    ) + fadeOut(animationSpec = tween(PLAYER_ENTER_DURATION_MS)),
+                ) {
                     LumioMiniPlayer(
                         mediaItem = currentMedia,
                         isPlaying = isPlaying,
