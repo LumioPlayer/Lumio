@@ -17,6 +17,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
     fun getAllPlaylists(): Flow<List<PlaylistEntity>>
 
+    @Query("SELECT * FROM playlists WHERE title LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC LIMIT :limit")
+    fun searchPlaylists(query: String, limit: Int = 10): Flow<List<PlaylistEntity>>
+
     @Query("SELECT * FROM playlists WHERE id = :id")
     fun getPlaylist(id: String): Flow<PlaylistEntity?>
 
