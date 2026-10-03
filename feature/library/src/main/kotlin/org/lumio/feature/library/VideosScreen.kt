@@ -139,7 +139,9 @@ class VideosViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
 ) : ViewModel() {
 
-    private val _isLoading = MutableStateFlow(true)
+    private val initialVideos = mediaRepository.getCachedMedia().filter { it.isVideo }
+
+    private val _isLoading = MutableStateFlow(initialVideos.isEmpty())
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     private val _selectedCategory = MutableStateFlow("All")
@@ -153,7 +155,7 @@ class VideosViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = initialVideos,
         )
 
     val positions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
@@ -234,7 +236,7 @@ class VideosViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
+        initialValue = initialVideos,
     )
 
     fun selectCategory(category: String) {
@@ -286,12 +288,6 @@ class VideosViewModel @Inject constructor(
         viewModelScope.launch {
             val playlistId = mediaRepository.createPlaylist(title)
             mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
-        }
-    }
-
-    fun moveToVault(id: String) {
-        viewModelScope.launch {
-            mediaRepository.moveToVault(id)
         }
     }
 
@@ -388,7 +384,6 @@ fun VideosRoute(
             items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
         },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
-        onMoveToVault = viewModel::moveToVault,
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -436,7 +431,6 @@ fun VideosScreen(
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
-    onMoveToVault: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -614,10 +608,6 @@ fun VideosScreen(
                 },
                 onAddToPlaylist = {
                     batchPlaylistTargetItems = videos.filter { it.id in selectedItemIds }
-                },
-                onMoveToVault = {
-                    selectedItemIds.forEach { onMoveToVault(it) }
-                    selectedItemIds = emptySet()
                 },
                 onDelete = {
                     val selected = videos.filter { it.id in selectedItemIds }
@@ -895,10 +885,6 @@ fun VideosScreen(
             },
             onAddToPlaylist = {
                 batchPlaylistTargetItems = videos.filter { it.id in selectedItemIds }
-            },
-            onMoveToVault = {
-                selectedItemIds.forEach { onMoveToVault(it) }
-                selectedItemIds = emptySet()
             },
             onDelete = {
                 val selected = videos.filter { it.id in selectedItemIds }
