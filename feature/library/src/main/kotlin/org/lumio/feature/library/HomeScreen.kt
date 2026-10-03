@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import org.lumio.core.platform.util.findActivity
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -107,7 +106,6 @@ fun HomeRoute(
     onCategoryClick: (String) -> Unit = {},
     onPlaylistsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
-    onVaultClick: () -> Unit = {},
     onPlayAsAudio: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -159,7 +157,6 @@ fun HomeRoute(
     LaunchedEffect(Unit) {
         if (PermissionUtils.hasMediaPermission(context)) {
             hasPermission = true
-            viewModel.rescan()
         }
     }
 
@@ -207,7 +204,6 @@ fun HomeRoute(
         onCategoryClick = onCategoryClick,
         onPlaylistsClick = onPlaylistsClick,
         onFavoritesClick = onFavoritesClick,
-        onVaultClick = onVaultClick,
         onPlayAsAudio = onPlayAsAudio,
         onQueueItemClick = viewModel::playQueueIndex,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
@@ -217,10 +213,6 @@ fun HomeRoute(
         onMoveToTrash = { item ->
             viewModel.moveToTrash(item)
             android.widget.Toast.makeText(context, "Moved to Trash (safe for 7 days)", android.widget.Toast.LENGTH_SHORT).show()
-        },
-        onMoveToVault = { item ->
-            viewModel.moveToVault(item)
-            android.widget.Toast.makeText(context, "Moved to Private Vault", android.widget.Toast.LENGTH_SHORT).show()
         },
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
@@ -245,7 +237,6 @@ fun HomeScreen(
     onCategoryClick: (String) -> Unit = {},
     onPlaylistsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
-    onVaultClick: () -> Unit = {},
     onPlayAsAudio: (MediaItem) -> Unit = {},
     onQueueItemClick: (Int) -> Unit = {},
     onDismissContinueWatching: (MediaItem) -> Unit = {},
@@ -253,20 +244,13 @@ fun HomeScreen(
     onAddToPlaylist: (org.lumio.core.model.playlist.Playlist, MediaItem) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
     onMoveToTrash: (MediaItem) -> Unit = {},
-    onMoveToVault: (MediaItem) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val fragmentActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var dragOffset by remember { mutableStateOf(0f) }
-
-    val openVault = {
-        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        onVaultClick()
-    }
 
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -281,7 +265,6 @@ fun HomeScreen(
         LumioTopBar(
             title = "Lumio",
             showLogo = true,
-            onTitleLongClick = openVault,
             actions = {
                 IconButton(onClick = onSearchClick) {
                     Icon(
@@ -321,20 +304,6 @@ fun HomeScreen(
                             onClick = {
                                 showTopBarMenu = false
                                 showStreamDialog = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Private Vault") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.onSurface,
-                                )
-                            },
-                            onClick = {
-                                showTopBarMenu = false
-                                openVault()
                             },
                         )
                         DropdownMenuItem(
@@ -421,7 +390,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        // 0. Quick Access Actions Shelf (Favorites, Playlists, History, Vault)
+                        // 0. Quick Access Actions Shelf (Favorites, Playlists, History)
                         item(key = "quick_actions_shelf") {
                             Row(
                                 modifier = Modifier
@@ -447,12 +416,6 @@ fun HomeScreen(
                                     title = "History",
                                     icon = Icons.Default.History,
                                     onClick = onHistoryClick,
-                                    iconTint = LumioTheme.colors.onSurfaceVariant,
-                                )
-                                QuickActionChip(
-                                    title = "Vault",
-                                    icon = Icons.Default.Lock,
-                                    onClick = openVault,
                                     iconTint = LumioTheme.colors.onSurfaceVariant,
                                 )
                             }
@@ -628,7 +591,6 @@ fun HomeScreen(
             onDelete = { onDeleteMedia(item) },
             onAddToPlaylist = { addToPlaylistItem = item },
             onMoveToTrash = { onMoveToTrash(item) },
-            onMoveToVault = { onMoveToVault(item) },
         )
     }
 
