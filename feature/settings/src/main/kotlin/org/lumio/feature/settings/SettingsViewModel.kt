@@ -36,12 +36,6 @@ class SettingsViewModel @Inject constructor(
         initialValue = emptyList(),
     )
 
-    val vaultItems: StateFlow<List<MediaItem>> = mediaRepository.getVaultItems().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
-
     private val _storageAudit = MutableStateFlow<StorageAuditResult?>(null)
     val storageAudit: StateFlow<StorageAuditResult?> = _storageAudit.asStateFlow()
 
@@ -204,13 +198,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             mediaRepository.emptyTrash()
             _actionFeedback.value = "Trash emptied permanently"
-        }
-    }
-
-    fun restoreFromVault(item: MediaItem) {
-        viewModelScope.launch {
-            mediaRepository.restoreFromVault(item.id)
-            _actionFeedback.value = "Restored '${item.title}' from Private Vault"
         }
     }
 
