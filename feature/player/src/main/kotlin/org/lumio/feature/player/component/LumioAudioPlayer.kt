@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import org.lumio.core.designsystem.component.player.PlayPauseMorphIcon
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
@@ -239,6 +240,7 @@ fun LumioAudioPlayer(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(LumioTheme.colors.background)
             .background(
                 Brush.verticalGradient(
                     colors = gradientColors,
@@ -255,7 +257,26 @@ fun LumioAudioPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .pointerInput(Unit) {
+                        var totalTopBarDragY = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalTopBarDragY = 0f },
+                            onDragEnd = {
+                                if (totalTopBarDragY > 50f) {
+                                    onBackClick()
+                                }
+                                totalTopBarDragY = 0f
+                            },
+                            onDragCancel = { totalTopBarDragY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                if (dragAmount > 0f) {
+                                    change.consume()
+                                }
+                                totalTopBarDragY += dragAmount
+                            },
+                        )
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -745,11 +766,10 @@ fun LumioAudioPlayer(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                        PlayPauseMorphIcon(
+                            isPlaying = uiState.isPlaying,
                             tint = LumioTheme.colors.onPrimary,
-                            modifier = Modifier.size(38.dp),
+                            iconSize = 38.dp,
                         )
                     }
 
