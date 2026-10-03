@@ -55,12 +55,28 @@ class PlayerViewModel @Inject constructor(
     private val offlineLyricsStore: OfflineLyricsStore? = null,
     private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val subtitleParser: org.lumio.media.subtitles.SubtitleParser = org.lumio.media.subtitles.SubtitleParser(),
+    private val openSubtitlesService: org.lumio.media.subtitles.OpenSubtitlesService = org.lumio.media.subtitles.OpenSubtitlesService(),
     private val savedStateHandle: SavedStateHandle,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     @ApplicationContext private val context: Context? = null,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(
+        PlayerUiState(
+            mediaItem = playbackEngine.currentMedia.value,
+            playbackState = playbackEngine.state.value,
+            playWhenReady = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true,
+            currentPosition = playbackEngine.position.value,
+            duration = playbackEngine.duration.value,
+            bufferedPosition = playbackEngine.bufferedPosition.value,
+            queue = playbackEngine.queue.value,
+            currentIndex = playbackEngine.currentIndex.value,
+            repeatMode = playbackEngine.repeatMode.value,
+            isShuffleEnabled = playbackEngine.isShuffleEnabled.value,
+            isRepeatOneEnabled = playbackEngine.isRepeatOneEnabled.value,
+            tracksState = playbackEngine.tracks.value,
+        ),
+    )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var _externalSubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
@@ -108,7 +124,18 @@ class PlayerViewModel @Inject constructor(
                     } else {
                         tracks.selectedSubtitleTrackId
                     }
+                    val hasVideoTracks = tracks.videoTracks.isNotEmpty()
+                    val updatedMedia = if (hasVideoTracks && current.mediaItem != null && current.mediaItem.isAudio) {
+                        val firstVideo = tracks.videoTracks.firstOrNull()
+                        current.mediaItem.copy(
+                            mimeType = if (current.mediaItem.mimeType.startsWith("audio/")) "video/*" else current.mediaItem.mimeType,
+                            width = current.mediaItem.width ?: firstVideo?.width,
+                            height = current.mediaItem.height ?: firstVideo?.height,
+                        )
+                    } else current.mediaItem
+
                     current.copy(
+                        mediaItem = updatedMedia,
                         tracksState = tracks.copy(
                             subtitleTracks = combinedSubtitles,
                             selectedSubtitleTrackId = selectedSubId,
@@ -330,9 +357,9 @@ class PlayerViewModel @Inject constructor(
 
     fun loadMedia(
         mediaItemId: String,
-        isVault: Boolean = false,
         startOver: Boolean = false,
         suppressResumePrompt: Boolean = false,
+        callerMimeType: String? = null,
     ) {
         currentTargetMediaId = mediaItemId
         _uiState.update { it.copy(error = null) }
@@ -341,7 +368,7 @@ class PlayerViewModel @Inject constructor(
             val current = playbackEngine.currentMedia.value
             if (current != null && (current.id == mediaItemId || current.uri == mediaItemId || current.path == mediaItemId)) {
                 currentMediaItem = current
-                _uiState.update { it.copy(mediaItem = current, isVault = isVault) }
+                _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
                 if (startOver) {
                     _uiState.update { it.copy(resumePromptPositionMs = null) }
@@ -365,7 +392,7 @@ class PlayerViewModel @Inject constructor(
             if (activeQueueIdx >= 0 && activeQueue.isNotEmpty()) {
                 val targetItem = activeQueue[activeQueueIdx]
                 currentMediaItem = targetItem
-                _uiState.update { it.copy(mediaItem = targetItem, isVault = isVault) }
+                _uiState.update { it.copy(mediaItem = targetItem) }
                 loadLyricsFor(targetItem)
                 playbackEngine.playQueueIndex(activeQueueIdx)
                 if (startOver) {
@@ -388,7 +415,6 @@ class PlayerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     mediaItem = null,
-                    isVault = isVault,
                     error = null,
                     isExternalSubtitleActive = false,
                     activeExternalSubtitleUri = null,
@@ -420,7 +446,7 @@ class PlayerViewModel @Inject constructor(
             }
             _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed, zoomResetTrigger = it.zoomResetTrigger + 1L) }
 
-            val allMedia = if (isVault) mediaRepository.getVaultItems().first() else mediaRepository.getAllMedia().first()
+            val allMedia = mediaRepository.getAllMedia().first()
             val item = mediaRepository.getMediaItem(mediaItemId).first()
                 ?: allMedia.firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId }
 
@@ -470,7 +496,7 @@ class PlayerViewModel @Inject constructor(
                     }
                     resumePromptJob?.cancel()
                     resumePromptJob = viewModelScope.launch {
-                        delay(6000L)
+                        delay(2500L)
                         _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
                 } else {
@@ -517,10 +543,7 @@ class PlayerViewModel @Inject constructor(
                     else -> sameFolderMedia.sortedBy { it.title.lowercase() }
                 }
 
-                val queueToLoad = if (isVault) {
-                    val vaultTyped = allMedia.filter { if (item.isAudio) it.isAudio else it.isVideo }
-                    if (vaultTyped.none { it.id == item.id }) vaultTyped + item else vaultTyped
-                } else if (sortedSameFolder.isNotEmpty()) {
+                val queueToLoad = if (sortedSameFolder.isNotEmpty()) {
                     if (sortedSameFolder.none { it.id == item.id }) {
                         sortedSameFolder + item
                     } else {
@@ -533,7 +556,6 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         mediaItem = item,
-                        isVault = isVault,
                         forceAudioMode = if (item.isAudio) it.forceAudioMode else false,
                     )
                 }
@@ -547,32 +569,38 @@ class PlayerViewModel @Inject constructor(
             }
 
             if (isDirectUri || isDirectPath) {
-                val effectiveUri = if (isDirectPath) "file://$mediaItemId" else mediaItemId
-                val localPath = if (isDirectPath) mediaItemId else if (effectiveUri.startsWith("file://")) effectiveUri.removePrefix("file://") else null
-                val fileName = try {
-                    android.net.Uri.parse(effectiveUri).lastPathSegment
-                        ?.substringAfterLast('/')
-                } catch (e: Exception) {
-                    null
-                } ?: (localPath?.substringAfterLast('/') ?: "Media")
+                val resolved = if (context != null) {
+                    org.lumio.core.platform.util.UriMetadataResolver.resolve(context, mediaItemId, callerMimeType)
+                } else null
 
-                val displayName = fileName.substringBeforeLast('.')
-                val isAudioGuess = isAudioFileName(fileName)
-                val cleanEffectiveUri = effectiveUri.substringBefore('?')
-                val detectedMime = when {
-                    cleanEffectiveUri.endsWith(".m3u8", ignoreCase = true) || effectiveUri.contains(".m3u8") -> "application/x-mpegURL"
-                    cleanEffectiveUri.endsWith(".mpd", ignoreCase = true) || effectiveUri.contains(".mpd") -> "application/dash+xml"
-                    cleanEffectiveUri.startsWith("rtsp://", ignoreCase = true) -> "application/x-rtsp"
-                    isAudioGuess -> "audio/*"
-                    else -> "video/*"
+                val directItem = resolved?.mediaItem ?: run {
+                    val effectiveUri = if (isDirectPath) "file://$mediaItemId" else mediaItemId
+                    val localPath = if (isDirectPath) mediaItemId else if (effectiveUri.startsWith("file://")) effectiveUri.removePrefix("file://") else null
+                    val fileName = try {
+                        android.net.Uri.parse(effectiveUri).lastPathSegment
+                            ?.substringAfterLast('/')
+                    } catch (e: Exception) {
+                        null
+                    } ?: (localPath?.substringAfterLast('/') ?: "Media")
+
+                    val displayName = fileName.substringBeforeLast('.')
+                    val isAudioGuess = isAudioFileName(fileName)
+                    val cleanEffectiveUri = effectiveUri.substringBefore('?')
+                    val detectedMime = when {
+                        cleanEffectiveUri.endsWith(".m3u8", ignoreCase = true) || effectiveUri.contains(".m3u8") -> "application/x-mpegURL"
+                        cleanEffectiveUri.endsWith(".mpd", ignoreCase = true) || effectiveUri.contains(".mpd") -> "application/dash+xml"
+                        cleanEffectiveUri.startsWith("rtsp://", ignoreCase = true) -> "application/x-rtsp"
+                        isAudioGuess -> "audio/*"
+                        else -> "video/*"
+                    }
+                    MediaItem(
+                        id = mediaItemId,
+                        title = if (displayName.isNotBlank()) displayName else fileName,
+                        uri = effectiveUri,
+                        path = localPath ?: "",
+                        mimeType = detectedMime,
+                    )
                 }
-                val directItem = MediaItem(
-                    id = mediaItemId,
-                    title = if (displayName.isNotBlank()) displayName else fileName,
-                    uri = effectiveUri,
-                    path = localPath ?: "",
-                    mimeType = detectedMime,
-                )
 
                 val savedPos = if (directItem.isAudio) null else {
                     mediaRepository.getPlaybackPosition(directItem.id).first()
@@ -604,51 +632,14 @@ class PlayerViewModel @Inject constructor(
                     }
                     resumePromptJob?.cancel()
                     resumePromptJob = viewModelScope.launch {
-                        delay(6000L)
+                        delay(2500L)
                         _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
                 } else {
                     _uiState.update { it.copy(resumePromptPositionMs = null) }
                 }
 
-                val siblingQueue = if (localPath != null) {
-                    withContext(ioDispatcher) {
-                        try {
-                            val parentFile = java.io.File(localPath).parentFile
-                            if (parentFile != null && parentFile.isDirectory) {
-                                parentFile.listFiles { file ->
-                                    file.isFile && !file.name.startsWith(".") &&
-                                        (if (isAudioGuess) isAudioFileName(file.name) else isVideoFileName(file.name))
-                                }?.sortedBy { it.name.lowercase() }?.map { f ->
-                                    MediaItem(
-                                        id = f.absolutePath,
-                                        title = f.nameWithoutExtension,
-                                        uri = "file://${f.absolutePath}",
-                                        path = f.absolutePath,
-                                        folderName = parentFile.name,
-                                        mimeType = if (isAudioGuess) "audio/*" else "video/*",
-                                    )
-                                } ?: emptyList()
-                            } else {
-                                emptyList()
-                            }
-                        } catch (e: Exception) {
-                            emptyList()
-                        }
-                    }
-                } else {
-                    emptyList()
-                }
-
-                val directQueue = if (siblingQueue.isNotEmpty()) {
-                    if (siblingQueue.none { it.id == directItem.id || it.path == directItem.path || it.uri == directItem.uri }) {
-                        siblingQueue + directItem
-                    } else {
-                        siblingQueue
-                    }
-                } else {
-                    listOf(directItem)
-                }
+                val directQueue = resolved?.siblingQueue?.takeIf { it.isNotEmpty() } ?: listOf(directItem)
 
                 currentMediaItem = directItem
                 _uiState.update {
@@ -659,7 +650,13 @@ class PlayerViewModel @Inject constructor(
                 }
                 loadLyricsFor(directItem)
                 if (!directItem.isAudio) {
-                    autoDetectExternalSubtitles(directItem.path.ifBlank { directItem.uri })
+                    if (resolved != null && resolved.potentialSubtitlePaths.isNotEmpty()) {
+                        resolved.potentialSubtitlePaths.forEach { subPath ->
+                            autoDetectExternalSubtitles(subPath)
+                        }
+                    } else {
+                        autoDetectExternalSubtitles(directItem.path.ifBlank { directItem.uri })
+                    }
                 }
                 playbackEngine.load(directItem, directQueue, startPos)
                 playbackEngine.play()
@@ -907,6 +904,70 @@ class PlayerViewModel @Inject constructor(
                     it.copy(subtitleNotificationMessage = "Failed to load subtitle: ${e.message}")
                 }
             }
+        }
+    }
+
+    fun searchOnlineSubtitles(query: String? = null, language: String = "en") {
+        viewModelScope.launch(ioDispatcher) {
+            _uiState.update { it.copy(isSearchingOnlineSubtitles = true, onlineSubtitlesError = null) }
+            val mediaItem = _uiState.value.mediaItem
+            val searchQuery = query?.ifBlank { null } ?: mediaItem?.title
+            val localPath = mediaItem?.path
+            val movieHash = if (!localPath.isNullOrBlank()) {
+                val file = java.io.File(localPath)
+                if (file.exists()) org.lumio.media.subtitles.OpenSubtitlesHasher.computeHash(file) else null
+            } else null
+
+            val result = openSubtitlesService.search(
+                query = searchQuery,
+                movieHash = movieHash,
+                language = language,
+            )
+
+            result.fold(
+                onSuccess = { items ->
+                    _uiState.update {
+                        it.copy(
+                            isSearchingOnlineSubtitles = false,
+                            onlineSubtitles = items,
+                            onlineSubtitlesError = if (items.isEmpty()) "No subtitles found for \"$searchQuery\"." else null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSearchingOnlineSubtitles = false,
+                            onlineSubtitles = emptyList(),
+                            onlineSubtitlesError = err.localizedMessage ?: "Failed to query OpenSubtitles",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun downloadAndApplySubtitle(
+        context: android.content.Context,
+        subtitle: org.lumio.media.subtitles.RemoteSubtitle,
+    ) {
+        viewModelScope.launch(ioDispatcher) {
+            _uiState.update { it.copy(subtitleNotificationMessage = "Downloading subtitle: ${subtitle.release}...") }
+            val cacheDir = java.io.File(context.cacheDir, "online_subtitles")
+            val targetFile = java.io.File(cacheDir, "${subtitle.id}.${subtitle.format}")
+            val downloadResult = openSubtitlesService.downloadSubtitle(subtitle.downloadUrl, targetFile)
+
+            downloadResult.fold(
+                onSuccess = { downloadedFile ->
+                    val uri = android.net.Uri.fromFile(downloadedFile)
+                    loadExternalSubtitle(context, uri)
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(subtitleNotificationMessage = "Download failed: ${err.localizedMessage}")
+                    }
+                },
+            )
         }
     }
 
@@ -1199,6 +1260,15 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun cycleDecoderPriority() {
+        val next = if (_uiState.value.decoderPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+            org.lumio.core.model.playback.DecoderPriority.AUTO
+        } else {
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+        }
+        setDecoderPriority(next)
+    }
+
     fun toggleControlsVisibility() {
         if (_uiState.value.isLocked || _uiState.value.isInPipMode) return
         val newVisibility = !_uiState.value.isControlsVisible
@@ -1280,9 +1350,14 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    companion object {
+        var lastSessionBrightness: Float? = null
+    }
+
     fun onBrightnessChanged(percent: Float?) {
         if (percent != null) {
-            val clamped = percent.coerceIn(0.01f, 1.0f)
+            val clamped = percent.coerceIn(-0.50f, 1.0f)
+            lastSessionBrightness = clamped
             _uiState.update { it.copy(brightnessPercent = clamped, currentBrightness = clamped) }
         } else {
             _uiState.update { it.copy(brightnessPercent = null) }
