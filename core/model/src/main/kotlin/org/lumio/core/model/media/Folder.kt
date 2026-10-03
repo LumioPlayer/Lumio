@@ -11,4 +11,5 @@ data class Folder(
     val parentId: String? = null,
     val itemCount: Int = 0,
     val totalSizeBytes: Long = 0L,
+    val previewUris: List<String> = emptyList(),
 )
