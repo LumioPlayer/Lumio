@@ -59,18 +59,23 @@ enum class LumioNavDestination(
 ) {
     HOME("Home", Icons.Default.Home, "Navigate to Home"),
     VIDEOS("Videos", Icons.Default.VideoLibrary, "Navigate to Videos"),
-    MUSIC("Music", Icons.Default.MusicNote, "Navigate to Music"),
+    AUDIO("Audio", Icons.Default.MusicNote, "Navigate to Audio"),
     FOLDERS("Files", Icons.Default.Folder, "Navigate to Files"),
     LIBRARY("Library", Icons.Default.VideoLibrary, "Navigate to Library"),
     SEARCH("Search", Icons.Default.Search, "Search Media"),
     FAVORITES("Favorites", Icons.Default.Favorite, "Navigate to Favorites"),
-    SETTINGS("Settings", Icons.Default.Settings, "Navigate to Settings"),
+    SETTINGS("Settings", Icons.Default.Settings, "Navigate to Settings");
+
+    companion object {
+        @Deprecated("Use AUDIO instead", ReplaceWith("AUDIO"))
+        val MUSIC get() = AUDIO
+    }
 }
 
 val DefaultBottomNavDestinations = listOf(
     LumioNavDestination.HOME,
     LumioNavDestination.VIDEOS,
-    LumioNavDestination.MUSIC,
+    LumioNavDestination.AUDIO,
     LumioNavDestination.FOLDERS,
 )
 
@@ -83,7 +88,7 @@ fun LumioBottomNavigation(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = LumioTheme.colors.surfaceContainerLow.copy(alpha = 0.96f),
+        color = LumioTheme.colors.surfaceContainerLow,
         tonalElevation = 0.dp,
     ) {
         Column(
@@ -108,20 +113,14 @@ fun LumioBottomNavigation(
                     val isPressed by interactionSource.collectIsPressedAsState()
 
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.10f else if (isPressed) 0.92f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
+                        targetValue = if (selected) 1.08f else if (isPressed) 0.94f else 1.0f,
+                        animationSpec = tween(180),
                         label = "bottomNavIconScale",
                     )
 
                     val indicatorWidth by animateDpAsState(
                         targetValue = if (selected) 54.dp else 0.dp,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
+                        animationSpec = tween(180),
                         label = "bottomNavIndicatorWidth",
                     )
 
