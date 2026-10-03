@@ -96,6 +96,13 @@ class Media3PlaybackEngine @Inject constructor(
         .setReadTimeoutMs(30_000)
         .setAllowCrossProtocolRedirects(true)
         .setKeepPostFor302Redirects(true)
+        .setDefaultRequestProperties(
+            mapOf(
+                "Accept" to "*/*",
+                "Accept-Language" to "en-US,en;q=0.9",
+                "Accept-Encoding" to "identity",
+            ),
+        )
 
     private val audioDelayProcessor = AudioDelayProcessor()
     @Volatile
@@ -818,9 +825,9 @@ class Media3PlaybackEngine @Inject constructor(
             uriToUse.startsWith("rtsp://", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
             item.mimeType == "application/x-rtsp"
-        val isMp4 = cleanUri.contains(".mp4", ignoreCase = true) || cleanUri.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
-        val isWebm = cleanUri.contains(".webm", ignoreCase = true) || item.mimeType == "video/webm"
-        val isMkv = cleanUri.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
+        val isMp4 = !isHls && !isDash && !isRtsp && (cleanUri.endsWith(".mp4", ignoreCase = true) || cleanUri.endsWith(".m4v", ignoreCase = true) || item.mimeType == "video/mp4")
+        val isWebm = !isHls && !isDash && !isRtsp && (cleanUri.endsWith(".webm", ignoreCase = true) || item.mimeType == "video/webm")
+        val isMkv = !isHls && !isDash && !isRtsp && (cleanUri.endsWith(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska")
 
         val exoMediaItemBuilder = ExoMediaItem.Builder()
             .setMediaId(item.id)
