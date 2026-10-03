@@ -194,12 +194,6 @@ class FoldersViewModel @Inject constructor(
         }
     }
 
-    fun moveToVault(id: String) {
-        viewModelScope.launch {
-            mediaRepository.moveToVault(id)
-        }
-    }
-
     fun deleteMediaItem(
         item: MediaItem,
         context: Context,
@@ -283,6 +277,54 @@ class FoldersViewModel @Inject constructor(
         private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, FolderContents>()
     }
 
+    private fun getPreloadedFolderContents(
+        normalizedCurrent: String,
+        breadcrumbs: List<Breadcrumb>,
+        isAtRoot: Boolean,
+        mode: FolderDisplayMode,
+    ): FolderContents {
+        val cachedMedia = mediaRepository.getCachedMedia()
+        if (cachedMedia.isNotEmpty() && isAtRoot && mode == FolderDisplayMode.MEDIA_FOLDERS) {
+            val subfolderMap = mutableMapOf<String, Folder>()
+            for (item in cachedMedia) {
+                val itemPath = item.path.ifBlank { item.uri }
+                val parentFile = if (itemPath.startsWith("/")) File(itemPath).parentFile else null
+                val subfolderPath = parentFile?.absolutePath ?: item.folderId.ifBlank { "Media" }
+                val subfolderName = parentFile?.name ?: item.folderName.ifBlank { "Media" }
+                val existing = subfolderMap[subfolderPath]
+                if (existing == null) {
+                    subfolderMap[subfolderPath] = Folder(
+                        id = subfolderPath,
+                        name = subfolderName,
+                        path = subfolderPath,
+                        uri = if (subfolderPath.startsWith("/")) "file://$subfolderPath" else subfolderPath,
+                        itemCount = 1,
+                        totalSizeBytes = item.sizeBytes,
+                    )
+                } else {
+                    subfolderMap[subfolderPath] = existing.copy(
+                        itemCount = existing.itemCount + 1,
+                        totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
+                    )
+                }
+            }
+            return FolderContents(
+                currentPath = normalizedCurrent,
+                breadcrumbs = breadcrumbs,
+                subfolders = subfolderMap.values.sortedBy { it.name.lowercase() },
+                mediaFiles = emptyList(),
+                isLoading = false,
+            )
+        }
+        return FolderContents(
+            currentPath = normalizedCurrent,
+            breadcrumbs = breadcrumbs,
+            subfolders = emptyList(),
+            mediaFiles = emptyList(),
+            isLoading = cachedMedia.isEmpty(),
+        )
+    }
+
     val folderContents: StateFlow<FolderContents> = combine(
         currentPathFlow,
         displayMode,
@@ -298,15 +340,8 @@ class FoldersViewModel @Inject constructor(
                 if (cached != null) {
                     emit(cached.copy(breadcrumbs = breadcrumbs, isLoading = false))
                 } else {
-                    emit(
-                        FolderContents(
-                            currentPath = normalizedCurrent,
-                            breadcrumbs = breadcrumbs,
-                            subfolders = emptyList(),
-                            mediaFiles = emptyList(),
-                            isLoading = true,
-                        )
-                    )
+                    val preloaded = getPreloadedFolderContents(normalizedCurrent, breadcrumbs, isAtRoot, mode)
+                    emit(preloaded)
                 }
 
                 combine(
@@ -450,13 +485,13 @@ class FoldersViewModel @Inject constructor(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = memoryCache["$defaultRootPath:${FolderDisplayMode.MEDIA_FOLDERS.name}:${FolderMediaFilter.ALL.name}"]?.copy(isLoading = false) ?: FolderContents(
-                currentPath = defaultRootPath,
-                breadcrumbs = listOf(Breadcrumb("Media Folders", defaultRootPath)),
-                subfolders = emptyList(),
-                mediaFiles = emptyList(),
-                isLoading = true,
-            ),
+            initialValue = memoryCache["$defaultRootPath:${FolderDisplayMode.MEDIA_FOLDERS.name}:${FolderMediaFilter.ALL.name}"]?.copy(isLoading = false)
+                ?: getPreloadedFolderContents(
+                    normalizedCurrent = defaultRootPath,
+                    breadcrumbs = listOf(Breadcrumb("Media Folders", defaultRootPath)),
+                    isAtRoot = true,
+                    mode = FolderDisplayMode.MEDIA_FOLDERS,
+                ),
         )
 
     private val navigationStack = mutableListOf<String>()
@@ -606,7 +641,6 @@ fun FoldersRoute(
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, items -> items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) } },
         onCreatePlaylistAndAdd = { name, item -> viewModel.createPlaylistAndAddMedia(name, item.id) },
-        onMoveToVault = viewModel::moveToVault,
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -657,7 +691,6 @@ fun FoldersScreen(
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
-    onMoveToVault: (String) -> Unit = {},
     onDeleteMediaItem: (MediaItem) -> Unit = {},
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -940,11 +973,6 @@ fun FoldersScreen(
                 activeBottomSheetItem = null
                 playlistTargetItem = target
             },
-            onMoveToVault = {
-                val target = activeBottomSheetItem
-                activeBottomSheetItem = null
-                if (target != null) onMoveToVault(target.id)
-            },
             onDetails = { },
             onDelete = {
                 val target = activeBottomSheetItem
@@ -1082,10 +1110,6 @@ fun FoldersScreen(
                     },
                     onAddToPlaylist = {
                         batchPlaylistTargetItems = contents.mediaFiles.filter { it.id in selectedItemIds }
-                    },
-                    onMoveToVault = {
-                        selectedItemIds.forEach { onMoveToVault(it) }
-                        selectedItemIds = emptySet()
                     },
                     onDelete = {
                         val selected = contents.mediaFiles.filter { it.id in selectedItemIds }
@@ -1391,10 +1415,6 @@ fun FoldersScreen(
             },
             onAddToPlaylist = {
                 batchPlaylistTargetItems = contents.mediaFiles.filter { it.id in selectedItemIds }
-            },
-            onMoveToVault = {
-                selectedItemIds.forEach { onMoveToVault(it) }
-                selectedItemIds = emptySet()
             },
             onDelete = {
                 val selected = contents.mediaFiles.filter { it.id in selectedItemIds }
