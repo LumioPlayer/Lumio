@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
@@ -66,7 +65,6 @@ import org.lumio.core.common.util.TimeFormatter
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -315,50 +313,22 @@ fun MediaInfoSheet(
                 }
             }
 
-            Row(
+            Button(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(mediaInfoText))
+                    copied = true
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = LumioTheme.spacing.marginMobile),
-                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LumioTheme.colors.surfaceContainerHigh,
+                    contentColor = LumioTheme.colors.primary,
+                ),
             ) {
-                Button(
-                    onClick = {
-                        clipboardManager.setText(AnnotatedString(mediaInfoText))
-                        copied = true
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.surfaceContainerHigh,
-                        contentColor = LumioTheme.colors.primary,
-                    ),
-                ) {
-                    Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
-                    Text(text = if (copied) "Copied!" else "Copy Info")
-                }
-
-                if (onDeleteClick != null) {
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onDeleteClick()
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = LumioTheme.colors.error,
-                        ),
-                        border = BorderStroke(1.dp, LumioTheme.colors.error.copy(alpha = 0.5f)),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = LumioTheme.colors.error,
-                        )
-                        Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
-                        Text(text = "Delete File", color = LumioTheme.colors.error)
-                    }
-                }
+                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
+                Text(text = if (copied) "Copied!" else "Copy Info")
             }
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
