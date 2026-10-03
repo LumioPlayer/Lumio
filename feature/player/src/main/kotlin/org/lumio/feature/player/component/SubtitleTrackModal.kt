@@ -382,7 +382,7 @@ fun SubtitleTrackModal(
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Surface(
@@ -394,7 +394,20 @@ fun SubtitleTrackModal(
                                     text = "-250ms",
                                     style = LumioTheme.typography.labelSmall,
                                     color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            }
+
+                            Surface(
+                                onClick = { onAdjustDelay(-50L) },
+                                shape = RoundedCornerShape(6.dp),
+                                color = LumioTheme.colors.surfaceContainerHighest,
+                            ) {
+                                Text(
+                                    text = "-50ms",
+                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LumioTheme.colors.primary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                                 )
                             }
 
@@ -410,9 +423,22 @@ fun SubtitleTrackModal(
                                             color = LumioTheme.colors.primary,
                                             fontWeight = FontWeight.Bold,
                                         ),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                                     )
                                 }
+                            }
+
+                            Surface(
+                                onClick = { onAdjustDelay(50L) },
+                                shape = RoundedCornerShape(6.dp),
+                                color = LumioTheme.colors.surfaceContainerHighest,
+                            ) {
+                                Text(
+                                    text = "+50ms",
+                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LumioTheme.colors.primary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
                             }
 
                             Surface(
@@ -424,7 +450,7 @@ fun SubtitleTrackModal(
                                     text = "+250ms",
                                     style = LumioTheme.typography.labelSmall,
                                     color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                                 )
                             }
                         }
