@@ -127,7 +127,31 @@ class HomeViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = HomeUiState.Loading,
+        initialValue = run {
+            val cached = mediaRepository.getCachedMedia()
+            if (cached.isNotEmpty()) {
+                val audio = cached.filter { it.isAudio }
+                val video = cached.filter { it.isVideo }
+                HomeUiState.Success(
+                    heroItem = null,
+                    heroPosition = null,
+                    continueWatching = emptyList(),
+                    recentlyAdded = cached.take(10),
+                    audioTracks = audio,
+                    videoTracks = video,
+                    folders = emptyList(),
+                    allVideos = cached,
+                    positions = emptyMap(),
+                    isScanning = false,
+                    searchQuery = "",
+                    upNextQueue = emptyList(),
+                    currentPlayingIndex = -1,
+                    isPlaying = false,
+                )
+            } else {
+                HomeUiState.Loading
+            }
+        },
     )
 
     fun dismissContinueWatching(mediaItem: org.lumio.core.model.media.MediaItem) {
@@ -199,15 +223,6 @@ class HomeViewModel @Inject constructor(
                 playbackEngine.stop()
             }
             mediaRepository.moveToTrash(item.id)
-        }
-    }
-
-    fun moveToVault(item: org.lumio.core.model.media.MediaItem) {
-        viewModelScope.launch {
-            if (playbackEngine?.currentMedia?.value?.id == item.id) {
-                playbackEngine.stop()
-            }
-            mediaRepository.moveToVault(item.id)
         }
     }
 
