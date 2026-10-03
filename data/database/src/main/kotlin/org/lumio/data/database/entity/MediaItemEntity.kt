@@ -11,6 +11,9 @@ import org.lumio.core.model.media.MediaItem
         Index(value = ["folderId"]),
         Index(value = ["addedAt"]),
         Index(value = ["lastPlayedAt"]),
+        Index(value = ["title"]),
+        Index(value = ["artist"]),
+        Index(value = ["album"]),
     ],
 )
 data class MediaItemEntity(
