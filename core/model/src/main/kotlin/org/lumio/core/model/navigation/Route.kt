@@ -17,6 +17,9 @@ sealed interface Route {
     data object Videos : Route
 
     @Serializable
+    data object Audio : Route
+
+    @Serializable
     data object Music : Route
 
     @Serializable
@@ -29,13 +32,10 @@ sealed interface Route {
     data class Player(
         val mediaItemId: String,
         val isAudio: Boolean? = null,
-        val isVault: Boolean = false,
         val startOver: Boolean = false,
         val suppressResumePrompt: Boolean = false,
+        val isExternal: Boolean = false,
     ) : Route
-
-    @Serializable
-    data object Vault : Route
 
     @Serializable
     data class Playlist(val playlistId: String) : Route
