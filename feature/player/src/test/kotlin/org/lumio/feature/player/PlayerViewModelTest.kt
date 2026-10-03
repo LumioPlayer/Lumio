@@ -80,12 +80,19 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun restoreFromTrash(mediaItemId: String) {}
     override suspend fun emptyTrash() {}
     override suspend fun purgeOldTrash(retentionDays: Int) {}
-    override fun getVaultItems(): Flow<List<MediaItem>> = flowOf(emptyList())
-    override suspend fun moveToVault(mediaItemId: String) {}
-    override suspend fun restoreFromVault(mediaItemId: String) {}
     override suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult =
         org.lumio.core.model.storage.StorageAuditResult()
     override suspend fun cleanGhosts() {}
+    override fun searchMedia(query: String, limit: Int): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun searchArtists(query: String, limit: Int): Flow<List<Pair<String, Int>>> = flowOf(emptyList())
+    override fun searchAlbums(query: String, limit: Int): Flow<List<Triple<String, String?, Int>>> = flowOf(emptyList())
+    override fun searchFolders(query: String, limit: Int): Flow<List<Folder>> = flowOf(emptyList())
+    override fun searchPlaylists(query: String, limit: Int): Flow<List<Playlist>> = flowOf(emptyList())
+    override fun searchMediaInFolder(folderId: String, query: String): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun getRecentSearches(limit: Int): Flow<List<String>> = flowOf(emptyList())
+    override suspend fun saveSearchQuery(query: String) {}
+    override suspend fun deleteSearchQuery(query: String) {}
+    override suspend fun clearSearchHistory() {}
 }
 
 private class FakeUserDataRepository : UserDataRepository {
