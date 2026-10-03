@@ -149,6 +149,8 @@ fun SubtitleTrackSheet(
     onSetSubtitleDelay: (Long) -> Unit = {},
     onResetDelay: () -> Unit = {},
     onSetSubtitleSpeed: (Float) -> Unit = {},
+    onSearchOnlineSubtitles: (String?, String) -> Unit = { _, _ -> },
+    onDownloadOnlineSubtitle: (org.lumio.media.subtitles.RemoteSubtitle) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(initialTab) }
@@ -249,7 +251,7 @@ fun SubtitleTrackSheet(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    listOf("Tracks", "Style", "Sync & Position").forEachIndexed { index, title ->
+                    listOf("Tracks", "Online", "Style", "Sync").forEachIndexed { index, title ->
                         val isTabSelected = selectedTab == index
                         Surface(
                             onClick = { selectedTab = index },
@@ -549,10 +551,242 @@ fun SubtitleTrackSheet(
                                 )
                             }
                         }
+
+                        // Search Online Subtitles Button
+                        Surface(
+                            onClick = {
+                                selectedTab = 1
+                                onSearchOnlineSubtitles(uiState.mediaItem?.title, "en")
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
+                            border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Search online subtitles (OpenSubtitles)",
+                                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = LumioTheme.colors.primary,
+                                )
+                            }
+                        }
                     }
                 }
 
                 1 -> {
+                    // ONLINE SUBTITLES TAB (OpenSubtitles v2)
+                    var onlineQuery by remember { mutableStateOf(uiState.mediaItem?.title ?: "") }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
+                    ) {
+                        // Search bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = LumioTheme.colors.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    androidx.compose.foundation.text.BasicTextField(
+                                        value = onlineQuery,
+                                        onValueChange = { onlineQuery = it },
+                                        textStyle = LumioTheme.typography.bodySmall.copy(color = LumioTheme.colors.onSurface),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = { onSearchOnlineSubtitles(onlineQuery, "en") },
+                                shape = RoundedCornerShape(10.dp),
+                                color = LumioTheme.colors.primary,
+                            ) {
+                                Text(
+                                    text = "Search",
+                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = LumioTheme.colors.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+
+                        // Hash / Provider info
+                        Text(
+                            text = "Powered by OpenSubtitles v2 • Auto 64-bit checksum matching",
+                            style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+
+                        // Status / Results
+                        when {
+                            uiState.isSearchingOnlineSubtitles -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = LumioTheme.colors.primary,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+                            }
+                            uiState.onlineSubtitlesError != null -> {
+                                Text(
+                                    text = uiState.onlineSubtitlesError ?: "",
+                                    style = LumioTheme.typography.bodySmall,
+                                    color = LumioTheme.colors.error,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                            uiState.onlineSubtitles.isEmpty() -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(160.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Search OpenSubtitles for subtitles matching your movie or anime.",
+                                        style = LumioTheme.typography.bodySmall,
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(16.dp),
+                                    )
+                                }
+                            }
+                            else -> {
+                                uiState.onlineSubtitles.forEach { sub ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f),
+                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = LumioTheme.colors.primary.copy(alpha = 0.2f),
+                                                    ) {
+                                                        Text(
+                                                            text = sub.language.uppercase(),
+                                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                                            color = LumioTheme.colors.primary,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = LumioTheme.colors.surfaceContainerHighest,
+                                                    ) {
+                                                        Text(
+                                                            text = sub.format.uppercase(),
+                                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                                            color = LumioTheme.colors.onSurfaceVariant,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                    if (sub.hearingImpaired) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(4.dp),
+                                                            color = Color(0xFFFFB300).copy(alpha = 0.2f),
+                                                        ) {
+                                                            Text(
+                                                                text = "HI",
+                                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                                                color = Color(0xFFFFB300),
+                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = sub.release,
+                                                    style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                    color = LumioTheme.colors.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (sub.downloads > 0) {
+                                                    Text(
+                                                        text = "${sub.downloads} downloads",
+                                                        style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = LumioTheme.colors.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.width(8.dp))
+
+                                            Surface(
+                                                onClick = { onDownloadOnlineSubtitle(sub) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = LumioTheme.colors.primary,
+                                            ) {
+                                                Text(
+                                                    text = "Apply",
+                                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = LumioTheme.colors.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
                     // STYLE TAB
                     Column(
                         modifier = Modifier
@@ -904,7 +1138,7 @@ fun SubtitleTrackSheet(
                     }
                 }
 
-                2 -> {
+                3 -> {
                     // SYNC & POSITION TAB
                     Column(
                         modifier = Modifier
@@ -944,26 +1178,81 @@ fun SubtitleTrackSheet(
 
 
 
+                                // Coarse adjustments
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    listOf(-500L to "-0.5s", -100L to "-0.1s", 0L to "Reset", 100L to "+0.1s", 500L to "+0.5s").forEach { (delta, btnText) ->
+                                    listOf(-500L to "-500ms", -100L to "-100ms", 100L to "+100ms", 500L to "+500ms").forEach { (delta, btnText) ->
                                         Surface(
-                                            onClick = {
-                                                if (delta == 0L) onResetDelay() else onAdjustDelay(delta)
-                                            },
+                                            onClick = { onAdjustDelay(delta) },
                                             shape = RoundedCornerShape(8.dp),
-                                            color = if (delta == 0L && uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.2f) else LumioTheme.colors.surface,
+                                            color = LumioTheme.colors.surface,
                                             border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                            modifier = Modifier.weight(1f),
                                         ) {
                                             Text(
                                                 text = btnText,
-                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                                 color = LumioTheme.colors.onSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 6.dp),
                                             )
                                         }
+                                    }
+                                }
+
+                                // Fine-tuning & Reset row (±50ms)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Surface(
+                                        onClick = { onAdjustDelay(-50L) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = LumioTheme.colors.surfaceContainerHighest,
+                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = "-50ms",
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.primary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 6.dp),
+                                        )
+                                    }
+
+                                    Surface(
+                                        onClick = onResetDelay,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.2f) else LumioTheme.colors.surface,
+                                        border = BorderStroke(1.dp, if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.5f) else LumioTheme.colors.outlineVariant),
+                                        modifier = Modifier.weight(1.2f),
+                                    ) {
+                                        Text(
+                                            text = "Reset (0ms)",
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 6.dp),
+                                        )
+                                    }
+
+                                    Surface(
+                                        onClick = { onAdjustDelay(50L) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = LumioTheme.colors.surfaceContainerHighest,
+                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = "+50ms",
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.primary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 6.dp),
+                                        )
                                     }
                                 }
 
