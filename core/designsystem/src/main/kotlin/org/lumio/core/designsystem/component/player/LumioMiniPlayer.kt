@@ -1,5 +1,14 @@
 package org.lumio.core.designsystem.component.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -203,13 +212,14 @@ private fun LumioMiniPlayerLayout(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(0f) }
     var totalDragY by remember { mutableFloatStateOf(0f) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.98f else 1.0f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "miniPlayerScale",
@@ -219,7 +229,7 @@ private fun LumioMiniPlayerLayout(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+            .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -228,28 +238,32 @@ private fun LumioMiniPlayerLayout(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragEnd = {
-                        if (totalDragY < -40f) {
-                            coroutineScope.launch {
-                                offsetX.animateTo(0f, spring())
-                            }
+                        if (totalDragY < -30f) {
                             onClick()
+                            coroutineScope.launch {
+                                offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
+                                offsetX.snapTo(0f)
+                            }
                         } else if (kotlin.math.abs(offsetX.value) > 110f) {
                             val target = if (offsetX.value > 0) 600f else -600f
                             coroutineScope.launch {
-                                offsetX.animateTo(target, tween(180))
+                                offsetX.animateTo(target, tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                                 onDismissClick?.invoke()
                                 offsetX.snapTo(0f)
+                                offsetY.snapTo(0f)
                             }
                         } else {
                             coroutineScope.launch {
-                                offsetX.animateTo(0f, spring())
+                                offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                                offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
                             }
                         }
                         totalDragY = 0f
                     },
                     onDragCancel = {
                         coroutineScope.launch {
-                            offsetX.animateTo(0f, spring())
+                            offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                            offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
                         }
                         totalDragY = 0f
                     },
@@ -259,6 +273,11 @@ private fun LumioMiniPlayerLayout(
                             offsetX.snapTo(offsetX.value + dragAmount.x)
                         }
                         totalDragY += dragAmount.y
+                        if (totalDragY < 0f) {
+                            coroutineScope.launch {
+                                offsetY.snapTo((totalDragY * 0.35f).coerceAtLeast(-40f))
+                            }
+                        }
                     },
                 )
             }
@@ -347,34 +366,52 @@ private fun LumioMiniPlayerLayout(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 // Title & Artist/Metadata
-                Column(
+                AnimatedContent(
+                    targetState = item,
+                    transitionSpec = {
+                        (slideInHorizontally(
+                            initialOffsetX = { (it * 0.35f).toInt() },
+                            animationSpec = tween(240, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)),
+                        ) + fadeIn(tween(200)))
+                            .togetherWith(
+                                slideOutHorizontally(
+                                    targetOffsetX = { -(it * 0.35f).toInt() },
+                                    animationSpec = tween(200, easing = FastOutLinearInEasing),
+                                ) + fadeOut(tween(160)),
+                            )
+                    },
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = item.title,
-                        style = LumioTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = LumioTheme.colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    val subtitle: String = when {
-                        !item.artist.isNullOrBlank() -> item.artist!!
-                        !item.album.isNullOrBlank() -> item.album!!
-                        item.formattedResolution != null -> "Video • ${item.formattedResolution}"
-                        item.folderName.isNotBlank() -> item.folderName
-                        else -> if (item.isAudio) "Audio Track" else "Video"
+                    contentAlignment = Alignment.CenterStart,
+                    label = "miniPlayerMetadata",
+                ) { currentItem ->
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = currentItem.title,
+                            style = LumioTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val subtitle: String = when {
+                            !currentItem.artist.isNullOrBlank() -> currentItem.artist!!
+                            !currentItem.album.isNullOrBlank() -> currentItem.album!!
+                            currentItem.formattedResolution != null -> "Video • ${currentItem.formattedResolution}"
+                            currentItem.folderName.isNotBlank() -> currentItem.folderName
+                            else -> if (currentItem.isAudio) "Audio Track" else "Video"
+                        }
+                        Text(
+                            text = subtitle,
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        text = subtitle,
-                        style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -387,11 +424,10 @@ private fun LumioMiniPlayerLayout(
                         .clip(CircleShape)
                         .background(LumioTheme.colors.primary),
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
+                    PlayPauseMorphIcon(
+                        isPlaying = isPlaying,
                         tint = LumioTheme.colors.onPrimary,
-                        modifier = Modifier.size(20.dp),
+                        iconSize = 20.dp,
                     )
                 }
 
