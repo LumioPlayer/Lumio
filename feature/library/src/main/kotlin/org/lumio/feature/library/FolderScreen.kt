@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,10 +71,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -165,12 +173,6 @@ class FolderViewModel @Inject constructor(
         }
     }
 
-    fun moveToVault(id: String) {
-        viewModelScope.launch {
-            mediaRepository.moveToVault(id)
-        }
-    }
-
     fun deleteMediaItems(
         items: List<MediaItem>,
         context: Context,
@@ -252,7 +254,6 @@ fun FolderRoute(
             mediaItems.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
         },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
-        onMoveToVault = viewModel::moveToVault,
         onPlayQueue = viewModel::playQueue,
         onDeleteMedia = { item ->
             pendingDeleteItems = listOf(item)
@@ -299,17 +300,36 @@ fun FolderScreen(
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
-    onMoveToVault: (String) -> Unit = {},
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
 
-    BackHandler(enabled = selectedItemIds.isNotEmpty()) {
-        selectedItemIds = emptySet()
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || isSearchActive) {
+        if (selectedItemIds.isNotEmpty()) {
+            selectedItemIds = emptySet()
+        } else if (isSearchActive) {
+            isSearchActive = false
+            searchQuery = ""
+        }
+    }
+
+    val displayedItems = remember(items, searchQuery) {
+        if (searchQuery.isBlank()) {
+            items
+        } else {
+            val q = searchQuery.trim().lowercase()
+            items.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist?.lowercase()?.contains(q) == true ||
+                    it.album?.lowercase()?.contains(q) == true
+            }
+        }
     }
 
     batchPlaylistTargetItems?.let { targetItems ->
@@ -344,7 +364,11 @@ fun FolderScreen(
         )
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LumioTheme.colors.background),
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
         if (selectedItemIds.isNotEmpty()) {
             MultiSelectTopBar(
@@ -362,21 +386,67 @@ fun FolderScreen(
                 onAddToPlaylist = {
                     batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
                 },
-                onMoveToVault = {
-                    selectedItemIds.forEach { onMoveToVault(it) }
-                    selectedItemIds = emptySet()
-                },
                 onDelete = {
                     val selected = items.filter { it.id in selectedItemIds }
                     onDeleteMediaItems(selected)
                     selectedItemIds = emptySet()
                 },
             )
+        } else if (isSearchActive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { isSearchActive = false; searchQuery = "" }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Close search",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search in $folderTitle...", style = LumioTheme.typography.bodyMedium) },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear",
+                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    shape = LumioTheme.customShapes.pill,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LumioTheme.colors.primary,
+                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
+                        focusedContainerColor = LumioTheme.colors.surfaceContainer,
+                        unfocusedContainerColor = LumioTheme.colors.surfaceContainer,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         } else {
             LumioTopBar(
                 title = folderTitle,
                 subtitle = if (isLoading) "Loading..." else "${items.size} items",
                 onBackClick = onBackClick,
+                actions = {
+                    IconButton(onClick = { isSearchActive = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search in folder",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                },
             )
         }
 
@@ -448,6 +518,13 @@ fun FolderScreen(
                 title = "Folder is empty",
                 description = "No playable media files found in this folder.",
             )
+        } else if (displayedItems.isEmpty()) {
+            EmptyState(
+                title = "No matches found",
+                description = "No files match \"$searchQuery\" in this folder.",
+                actionLabel = "Clear Filter",
+                onActionClick = { searchQuery = "" },
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
@@ -460,14 +537,14 @@ fun FolderScreen(
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
             ) {
-                items(items, key = { it.id }, contentType = { "media_card" }) { item ->
+                items(displayedItems, key = { it.id }, contentType = { "media_card" }) { item ->
                     MediaCard(
                         mediaItem = item,
                         onClick = { clickedItem ->
                             if (selectedItemIds.isNotEmpty()) {
                                 selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                             } else {
-                                val sameTypeItems = if (clickedItem.isAudio) items.filter { it.isAudio } else items.filter { it.isVideo }
+                                val sameTypeItems = if (clickedItem.isAudio) displayedItems.filter { it.isAudio } else displayedItems.filter { it.isVideo }
                                 val index = sameTypeItems.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
                                 onPlayQueue(sameTypeItems, index, false)
                                 onMediaClick(clickedItem)
@@ -496,10 +573,6 @@ fun FolderScreen(
             onAddToPlaylist = {
                 batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
             },
-            onMoveToVault = {
-                selectedItemIds.forEach { onMoveToVault(it) }
-                selectedItemIds = emptySet()
-            },
             onDelete = {
                 val selected = items.filter { it.id in selectedItemIds }
                 onDeleteMediaItems(selected)
@@ -527,11 +600,6 @@ fun FolderScreen(
                 val target = actionSheetItem
                 actionSheetItem = null
                 playlistTargetItem = target
-            },
-            onMoveToVault = {
-                val target = actionSheetItem
-                actionSheetItem = null
-                if (target != null) onMoveToVault(target.id)
             },
             onDetails = { },
             onDelete = {
