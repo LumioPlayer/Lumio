@@ -326,7 +326,13 @@ class PlayerViewModel @Inject constructor(
         volumeController?.let { vc ->
             viewModelScope.launch {
                 vc.volumeFraction.collect { vol ->
-                    _uiState.update { it.copy(systemVolume = vol) }
+                    _uiState.update { current ->
+                        if (current.currentVolume <= 1.0f) {
+                            current.copy(systemVolume = vol, currentVolume = vol)
+                        } else {
+                            current.copy(systemVolume = vol)
+                        }
+                    }
                 }
             }
 
@@ -1377,6 +1383,7 @@ class PlayerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     volumePercent = clamped,
+                    currentVolume = clamped,
                     systemVolume = sysVol,
                     isMuted = clamped <= 0.001f,
                 )
@@ -1422,7 +1429,7 @@ class PlayerViewModel @Inject constructor(
 
     fun setSystemVolume(fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
-        _uiState.update { it.copy(systemVolume = clamped, isMuted = clamped <= 0.001f) }
+        _uiState.update { it.copy(systemVolume = clamped, currentVolume = clamped, isMuted = clamped <= 0.001f) }
         volumeController?.setVolume(clamped)
     }
 
@@ -1788,6 +1795,34 @@ class PlayerViewModel @Inject constructor(
                 }
             } else {
                 _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
+            }
+        }
+    }
+
+    fun dismissMedia() {
+        val itemToSave = currentMediaItem
+        val durToSave = _uiState.value.duration
+        val posToSave = _uiState.value.currentPosition
+        try {
+            playbackEngine.pause()
+            playbackEngine.stop()
+        } catch (_: Throwable) {}
+        _uiState.update { it.copy(mediaItem = null, error = null) }
+        if (itemToSave != null) {
+            val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
+            saveScope.launch {
+                try {
+                    savePlaybackPositionInternal(
+                        item = itemToSave,
+                        pos = posToSave,
+                        dur = durToSave,
+                        width = null,
+                        height = null,
+                        speed = 1.0f,
+                        audioDelay = 0L,
+                        subDelay = 0L,
+                    )
+                } catch (_: Throwable) {}
             }
         }
     }
