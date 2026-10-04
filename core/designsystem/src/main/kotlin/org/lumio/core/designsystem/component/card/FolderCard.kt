@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -53,13 +54,18 @@ import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 
+fun getFolderCategoryIcon(folder: Folder): ImageVector {
+    if (folder.isAudioOnly) return Icons.Default.MusicNote
+    return getFolderCategoryIcon(folder.name)
+}
+
 fun getFolderCategoryIcon(folderName: String): ImageVector {
     val lower = folderName.lowercase()
     return when {
         "camera" in lower || "dcim" in lower -> Icons.Default.CameraAlt
         "download" in lower -> Icons.Default.Download
         "movie" in lower || "film" in lower || "cinema" in lower || "video" in lower -> Icons.Default.Movie
-        "music" in lower || "audio" in lower || "song" in lower -> Icons.Default.MusicNote
+        "music" in lower || "audio" in lower || "song" in lower || "podcast" in lower || "album" in lower || "track" in lower || "sound" in lower -> Icons.Default.MusicNote
         "record" in lower || "screen" in lower -> Icons.Default.Videocam
         "picture" in lower || "photo" in lower || "snap" in lower -> Icons.Default.PhotoLibrary
         else -> Icons.Default.Folder
@@ -83,12 +89,21 @@ fun FolderCard(
         label = "folderCardScale",
     )
 
-    val categoryIcon = getFolderCategoryIcon(folder.name)
+    val categoryIcon = getFolderCategoryIcon(folder)
     val hasThumbnails = folder.previewUris.isNotEmpty()
+    val folderPalette = remember(folder.name, folder.path) {
+        getPlaceholderPalette(folder.name.ifBlank { folder.path })
+    }
+    val folderGradient = remember(folderPalette) {
+        Brush.linearGradient(
+            colors = listOf(folderPalette.topColor, folderPalette.bottomColor),
+        )
+    }
+
+    val baseModifier = if (modifier == Modifier) Modifier.width(160.dp) else modifier
 
     Column(
-        modifier = modifier
-            .width(160.dp)
+        modifier = baseModifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -104,133 +119,51 @@ fun FolderCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
                 .clip(LumioTheme.customShapes.mediaCard)
-                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f)),
+                .background(folderGradient),
+            contentAlignment = Alignment.Center,
         ) {
-            when {
-                folder.previewUris.size >= 2 -> {
-                    // Multi-thumbnail Dynamic Mosaic Layout
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        // 62% Primary Preview
-                        Box(
-                            modifier = Modifier
-                                .weight(0.62f)
-                                .fillMaxHeight(),
-                        ) {
-                            AsyncImage(
-                                model = folder.previewUris[0],
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-
-                        Spacer(
-                            modifier = Modifier
-                                .width(1.5.dp)
-                                .fillMaxHeight()
-                                .background(LumioTheme.colors.surface),
-                        )
-
-                        // 38% Secondary Previews
-                        Column(
-                            modifier = Modifier
-                                .weight(0.38f)
-                                .fillMaxHeight(),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                            ) {
-                                AsyncImage(
-                                    model = folder.previewUris[1],
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            if (folder.previewUris.size >= 3) {
-                                Spacer(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.5.dp)
-                                        .background(LumioTheme.colors.surface),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f),
-                                ) {
-                                    AsyncImage(
-                                        model = folder.previewUris[2],
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                folder.previewUris.size == 1 -> {
-                    // Single Full-bleed Cover Thumbnail
-                    AsyncImage(
-                        model = folder.previewUris[0],
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                else -> {
-                    // Modern Material 3 Tonal Card for folders without scanned media yet
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.85f),
-                                        LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.95f),
-                                    ),
-                                ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = LumioTheme.colors.primary.copy(alpha = 0.14f),
-                            modifier = Modifier.size(50.dp),
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = categoryIcon,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom Gradient Scrim when images are displayed
-            if (hasThumbnails) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.70f),
-                                ),
-                            ),
-                        ),
+            // Frosted glass center badge with category icon (always present as vibrant, elegant fallback)
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = categoryIcon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp),
                 )
             }
+
+            // Cover preview image on top if available (e.g. video frame or embedded album art)
+            if (hasThumbnails) {
+                AsyncImage(
+                    model = folder.previewUris[0],
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Subtle Bottom Gradient Scrim
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.55f),
+                            ),
+                        ),
+                    ),
+            )
 
             // Material 3 Expressive Count Badge
             if (folder.itemCount > 0) {
