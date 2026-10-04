@@ -64,6 +64,14 @@ class FrameExtractor @Inject constructor(
                 if (bitmap != null) return@withContext bitmap
             }
 
+            // 3. Check for local folder cover sidecar art (cover.jpg, folder.jpg, albumart.png)
+            val sidecarBitmap = findSidecarArtwork(uri, targetWidth, targetHeight)
+            if (sidecarBitmap != null) return@withContext sidecarBitmap
+
+            // 4. Check MediaStore album art URI if available
+            val mediaStoreArt = findMediaStoreAlbumArt(uri, targetWidth, targetHeight)
+            if (mediaStoreArt != null) return@withContext mediaStoreArt
+
             // Extract video frame at 10% duration
             val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             val durationMs = durationStr?.toLongOrNull() ?: 0L
@@ -107,5 +115,101 @@ class FrameExtractor @Inject constructor(
             }
         }
         return inSampleSize.coerceAtLeast(1)
+    }
+
+    private fun findSidecarArtwork(uri: Uri, targetWidth: Int, targetHeight: Int): Bitmap? {
+        val path = resolveFilePath(uri) ?: return null
+        val file = java.io.File(path)
+        val parent = file.parentFile ?: return null
+        if (!parent.exists() || !parent.isDirectory) return null
+
+        val candidateNames = arrayOf(
+            "cover.jpg", "cover.png", "cover.jpeg", "cover.webp",
+            "folder.jpg", "folder.png", "folder.jpeg", "folder.webp",
+            "albumart.jpg", "albumart.png", "albumart.jpeg",
+            "album.jpg", "album.png",
+            "front.jpg", "front.png", "front.jpeg",
+        )
+
+        for (name in candidateNames) {
+            val candidate = java.io.File(parent, name)
+            if (candidate.exists() && candidate.isFile && candidate.length() > 512) {
+                val decoded = decodeSampledBitmapFromFile(candidate.absolutePath, targetWidth, targetHeight)
+                if (decoded != null) return decoded
+            }
+        }
+        return null
+    }
+
+    private fun resolveFilePath(uri: Uri): String? {
+        if (uri.scheme == "file" || uri.scheme == null) {
+            return uri.path
+        }
+        if (uri.scheme == "content") {
+            try {
+                val projection = arrayOf(android.provider.MediaStore.MediaColumns.DATA)
+                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val colIdx = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+                        if (colIdx != -1) {
+                            return cursor.getString(colIdx)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Ignored
+            }
+        }
+        return null
+    }
+
+    private fun findMediaStoreAlbumArt(uri: Uri, targetWidth: Int, targetHeight: Int): Bitmap? {
+        if (uri.scheme != "content") return null
+        return try {
+            val projection = arrayOf(android.provider.MediaStore.Audio.Media.ALBUM_ID)
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val albumIdIdx = cursor.getColumnIndex(android.provider.MediaStore.Audio.Media.ALBUM_ID)
+                    if (albumIdIdx != -1) {
+                        val albumId = cursor.getLong(albumIdIdx)
+                        if (albumId > 0) {
+                            val albumArtUri = Uri.parse("content://media/external/audio/albumart/$albumId")
+                            context.contentResolver.openInputStream(albumArtUri)?.use { stream ->
+                                val opts = android.graphics.BitmapFactory.Options().apply {
+                                    inJustDecodeBounds = true
+                                }
+                                val bytes = stream.readBytes()
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                                val sampleSize = calculateInSampleSize(opts, targetWidth, targetHeight)
+                                val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+                                    inSampleSize = sampleSize
+                                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                                }
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+                            }
+                        } else null
+                    } else null
+                } else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeSampledBitmapFromFile(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        return try {
+            val options = android.graphics.BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            android.graphics.BitmapFactory.decodeFile(path, options)
+            val sampleSize = calculateInSampleSize(options, reqWidth, reqHeight)
+            val decodeOptions = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            android.graphics.BitmapFactory.decodeFile(path, decodeOptions)
+        } catch (e: Exception) {
+            null
+        }
     }
 }
