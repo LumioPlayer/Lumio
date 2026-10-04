@@ -1,14 +1,18 @@
 package org.lumio.feature.player.component
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -20,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +104,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -157,6 +163,10 @@ fun LumioAudioPlayer(
     onToggleAudioMode: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
     onSearchClick: () -> Unit = {},
+    enableBackHandler: Boolean = true,
+    onDragDown: ((Float) -> Unit)? = null,
+    onDragDownEnd: ((Float) -> Unit)? = null,
+    onDragDownCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -244,12 +254,93 @@ fun LumioAudioPlayer(
         )
     }
 
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+
     val dragOffsetY = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
+
+    val collapsePlayer: () -> Unit = {
+        onBackClick()
+    }
+
+    if (enableBackHandler) {
+        BackHandler {
+            onBackClick()
+        }
+    }
+
+    val dragProgress = (dragOffsetY.value / screenHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val cardScale = if (onDragDown != null) 1f else (1f - (dragProgress * 0.12f)).coerceIn(0.85f, 1f)
+    val cardAlpha = if (onDragDown != null) 1f else (1f - (dragProgress * 0.40f)).coerceIn(0f, 1f)
+    val cornerRadius = if (onDragDown != null) 0.dp else (dragProgress * 32f).dp
+
+    val dragVelocityTracker = remember { VelocityTracker() }
+    val dragToCollapseModifier = Modifier.pointerInput(screenHeightPx, onDragDown) {
+        detectVerticalDragGestures(
+            onDragStart = { dragVelocityTracker.resetTracking() },
+            onDragEnd = {
+                val velocity = dragVelocityTracker.calculateVelocity().y
+                if (onDragDownEnd != null) {
+                    onDragDownEnd(velocity)
+                } else if (dragOffsetY.value > 100f) {
+                    onBackClick()
+                } else {
+                    coroutineScope.launch {
+                        dragOffsetY.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        )
+                    }
+                }
+            },
+            onDragCancel = {
+                if (onDragDownCancel != null) {
+                    onDragDownCancel()
+                } else {
+                    coroutineScope.launch {
+                        dragOffsetY.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        )
+                    }
+                }
+            },
+            onVerticalDrag = { change, dragAmount ->
+                dragVelocityTracker.addPosition(change.uptimeMillis, change.position)
+                if (onDragDown != null) {
+                    if (dragAmount > 0f) {
+                        change.consume()
+                        onDragDown(dragAmount)
+                    }
+                } else if (dragAmount > 0f || dragOffsetY.value > 0f) {
+                    change.consume()
+                    coroutineScope.launch {
+                        dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                    }
+                }
+            },
+        )
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .offset { IntOffset(0, if (onDragDown != null) 0 else dragOffsetY.value.roundToInt()) }
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+                alpha = cardAlpha
+                shape = RoundedCornerShape(cornerRadius)
+                clip = cornerRadius > 0.dp
+            }
             .background(LumioTheme.colors.background)
             .background(
                 Brush.verticalGradient(
@@ -260,7 +351,6 @@ fun LumioAudioPlayer(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -269,50 +359,11 @@ fun LumioAudioPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragStart = { },
-                            onDragEnd = {
-                                if (dragOffsetY.value > 100f) {
-                                    coroutineScope.launch {
-                                        dragOffsetY.animateTo(
-                                            800f,
-                                            tween(180, easing = FastOutLinearInEasing),
-                                        )
-                                        onBackClick()
-                                        dragOffsetY.snapTo(0f)
-                                    }
-                                } else {
-                                    coroutineScope.launch {
-                                        dragOffsetY.animateTo(
-                                            0f,
-                                            spring(stiffness = Spring.StiffnessMedium),
-                                        )
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                coroutineScope.launch {
-                                    dragOffsetY.animateTo(
-                                        0f,
-                                        spring(stiffness = Spring.StiffnessMedium),
-                                    )
-                                }
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                if (dragAmount > 0f || dragOffsetY.value > 0f) {
-                                    change.consume()
-                                    coroutineScope.launch {
-                                        dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
-                                    }
-                                }
-                            },
-                        )
-                    },
+                    .then(dragToCollapseModifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(onClick = onBackClick) {
+                IconButton(onClick = collapsePlayer) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Collapse Player",
@@ -397,16 +448,6 @@ fun LumioAudioPlayer(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.EQUALIZER)
-                            },
-                        )
-                        DropdownMenuItem(
                             text = { Text("Lyrics", color = LumioTheme.colors.onSurface) },
                             leadingIcon = {
                                 Icon(Icons.Default.Mic, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
@@ -468,7 +509,8 @@ fun LumioAudioPlayer(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                        .then(dragToCollapseModifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     var totalArtworkDragX by remember { mutableFloatStateOf(0f) }
@@ -568,6 +610,11 @@ fun LumioAudioPlayer(
                             colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainerHigh),
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer {
+                                    val artScale = (1f - (dragProgress * 0.18f)).coerceIn(0.80f, 1f)
+                                    scaleX = artScale
+                                    scaleY = artScale
+                                }
                                 .shadow(
                                     elevation = 12.dp,
                                     shape = LumioTheme.customShapes.cardLarge,
