@@ -312,6 +312,7 @@ class FoldersViewModel @Inject constructor(
                         itemCount = 1,
                         totalSizeBytes = item.sizeBytes,
                         previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
+                        isAudioOnly = item.isAudio,
                     )
                 } else {
                     val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -323,6 +324,7 @@ class FoldersViewModel @Inject constructor(
                         itemCount = existing.itemCount + 1,
                         totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                         previewUris = updatedPreviews,
+                        isAudioOnly = existing.isAudioOnly && item.isAudio,
                     )
                 }
             }
@@ -395,6 +397,7 @@ class FoldersViewModel @Inject constructor(
                                         itemCount = 1,
                                         totalSizeBytes = item.sizeBytes,
                                         previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
+                                        isAudioOnly = item.isAudio,
                                     )
                                 } else {
                                     val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -406,6 +409,7 @@ class FoldersViewModel @Inject constructor(
                                         itemCount = existing.itemCount + 1,
                                         totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                         previewUris = updatedPreviews,
+                                        isAudioOnly = existing.isAudioOnly && item.isAudio,
                                     )
                                 }
                             }
@@ -439,6 +443,7 @@ class FoldersViewModel @Inject constructor(
                                                 itemCount = 1,
                                                 totalSizeBytes = item.sizeBytes,
                                                 previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
+                                                isAudioOnly = item.isAudio,
                                             )
                                         } else {
                                             val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -450,6 +455,7 @@ class FoldersViewModel @Inject constructor(
                                                 itemCount = existing.itemCount + 1,
                                                 totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                                 previewUris = updatedPreviews,
+                                                isAudioOnly = existing.isAudioOnly && item.isAudio,
                                             )
                                         }
                                     } else if (rel.isNotEmpty()) {
@@ -478,6 +484,7 @@ class FoldersViewModel @Inject constructor(
                                                         itemCount = mediaForSub.size,
                                                         totalSizeBytes = mediaForSub.sumOf { it.sizeBytes },
                                                         previewUris = mediaForSub.take(3).map { it.uri.ifBlank { it.path } },
+                                                        isAudioOnly = mediaForSub.all { it.isAudio },
                                                     )
                                                 }
                                             }
@@ -1574,6 +1581,7 @@ fun FoldersScreen(
                                         FolderCard(
                                             folder = folder,
                                             onClick = { onNavigateTo(it.path) },
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
                                 }
