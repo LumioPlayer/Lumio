@@ -117,7 +117,6 @@ fun MediaCard(
                 .fillMaxWidth()
                 .aspectRatio(format.ratio)
                 .clip(LumioTheme.customShapes.mediaCard)
-                .background(LumioTheme.colors.surfaceContainerHighest)
                 .then(
                     if (isSelected) {
                         Modifier.border(
@@ -130,29 +129,19 @@ fun MediaCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Default Background Icon / Placeholder
-            if (mediaItem.isAudio) {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(48.dp),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.outline.copy(alpha = 0.4f),
-                    modifier = Modifier.size(40.dp),
-                )
-            }
+            // High-aesthetic dynamic gradient & monogram placeholder
+            MediaArtworkPlaceholder(
+                mediaItem = mediaItem,
+                modifier = Modifier.fillMaxSize(),
+                isCompact = false,
+            )
 
             if (effectiveModel != null) {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val imageRequest = remember(effectiveModel) {
                     coil.request.ImageRequest.Builder(context)
                         .data(effectiveModel)
-                        .crossfade(false)
+                        .crossfade(true)
                         .build()
                 }
                 AsyncImage(
