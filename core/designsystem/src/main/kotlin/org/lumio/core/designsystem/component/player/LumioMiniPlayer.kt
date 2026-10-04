@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,13 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
+import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
+import org.lumio.core.designsystem.component.card.getPlaceholderPalette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -86,10 +91,12 @@ fun LumioMiniPlayer(
     onPlayPauseClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPreviousClick: (() -> Unit)? = null,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
     onSeek: ((Duration) -> Unit)? = null,
+    enableContainer: Boolean = true,
 ) {
     if (mediaItem == null || !mediaItem.isAudio) return
 
@@ -118,10 +125,12 @@ fun LumioMiniPlayer(
         onPlayPauseClick = onPlayPauseClick,
         onClick = onClick,
         modifier = modifier,
+        onPreviousClick = onPreviousClick,
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
         onQueueClick = onQueueClick,
         onSeekProgress = onSeekProgress,
+        enableContainer = enableContainer,
     )
 }
 
@@ -134,10 +143,12 @@ fun LumioMiniPlayer(
     onPlayPauseClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPreviousClick: (() -> Unit)? = null,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
     onSeek: ((Duration) -> Unit)? = null,
+    enableContainer: Boolean = true,
 ) {
     if (mediaItem == null) return
 
@@ -161,10 +172,12 @@ fun LumioMiniPlayer(
         onPlayPauseClick = onPlayPauseClick,
         onClick = onClick,
         modifier = modifier,
+        onPreviousClick = onPreviousClick,
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
         onQueueClick = onQueueClick,
         onSeekProgress = onSeekProgress,
+        enableContainer = enableContainer,
     )
 }
 
@@ -176,10 +189,12 @@ fun LumioMiniPlayer(
     onPlayPauseClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPreviousClick: (() -> Unit)? = null,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
     onSeekProgress: ((Float) -> Unit)? = null,
+    enableContainer: Boolean = true,
 ) {
     if (mediaItem == null) return
 
@@ -190,10 +205,12 @@ fun LumioMiniPlayer(
         onPlayPauseClick = onPlayPauseClick,
         onClick = onClick,
         modifier = modifier,
+        onPreviousClick = onPreviousClick,
         onNextClick = onNextClick,
         onDismissClick = onDismissClick,
         onQueueClick = onQueueClick,
         onSeekProgress = onSeekProgress,
+        enableContainer = enableContainer,
     )
 }
 
@@ -205,10 +222,12 @@ private fun LumioMiniPlayerLayout(
     onPlayPauseClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPreviousClick: (() -> Unit)? = null,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
     onQueueClick: (() -> Unit)? = null,
     onSeekProgress: ((Float) -> Unit)? = null,
+    enableContainer: Boolean = true,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
@@ -217,7 +236,7 @@ private fun LumioMiniPlayerLayout(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
+        targetValue = if (isPressed) 0.985f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -225,112 +244,208 @@ private fun LumioMiniPlayerLayout(
         label = "miniPlayerScale",
     )
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = (1f - (kotlin.math.abs(offsetX.value) / 380f)).coerceIn(0.15f, 1f)
-            }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragEnd = {
-                        if (totalDragY < -30f) {
-                            onClick()
-                            coroutineScope.launch {
-                                offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
-                                offsetX.snapTo(0f)
+    if (enableContainer) {
+        val cardShape = RoundedCornerShape(14.dp)
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                    alpha = (1f - (kotlin.math.abs(offsetX.value) / 380f)).coerceIn(0.15f, 1f)
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            if (totalDragY < -30f) {
+                                onClick()
+                                coroutineScope.launch {
+                                    offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
+                                    offsetX.snapTo(0f)
+                                }
+                            } else if (kotlin.math.abs(offsetX.value) > 110f) {
+                                val target = if (offsetX.value > 0) 600f else -600f
+                                coroutineScope.launch {
+                                    offsetX.animateTo(target, tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                    onDismissClick?.invoke()
+                                    offsetX.snapTo(0f)
+                                    offsetY.snapTo(0f)
+                                }
+                            } else {
+                                coroutineScope.launch {
+                                    offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                                    offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                                }
                             }
-                        } else if (kotlin.math.abs(offsetX.value) > 110f) {
-                            val target = if (offsetX.value > 0) 600f else -600f
-                            coroutineScope.launch {
-                                offsetX.animateTo(target, tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                                onDismissClick?.invoke()
-                                offsetX.snapTo(0f)
-                                offsetY.snapTo(0f)
-                            }
-                        } else {
+                            totalDragY = 0f
+                        },
+                        onDragCancel = {
                             coroutineScope.launch {
                                 offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
                                 offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
                             }
+                            totalDragY = 0f
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            coroutineScope.launch {
+                                offsetX.snapTo(offsetX.value + dragAmount.x)
+                            }
+                            totalDragY += dragAmount.y
+                            if (totalDragY < 0f) {
+                                coroutineScope.launch {
+                                    offsetY.snapTo((totalDragY * 0.35f).coerceAtLeast(-40f))
+                                }
+                            }
+                        },
+                    )
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
+            shape = cardShape,
+            color = LumioTheme.colors.surfaceContainerHighest,
+            border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+            shadowElevation = 8.dp,
+            tonalElevation = 2.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape),
+            ) {
+                LumioMiniPlayerContent(
+                    item = item,
+                    isPlaying = isPlaying,
+                    progressProvider = progressProvider,
+                    onPlayPauseClick = onPlayPauseClick,
+                    onPreviousClick = onPreviousClick,
+                    onNextClick = onNextClick,
+                    onQueueClick = onQueueClick,
+                    onSeekProgress = onSeekProgress,
+                )
+            }
+        }
+    } else {
+        // Embedded mode (inside ExpandableAudioPlayerSheet):
+        // Zero redundant Surface, zero duplicate borders, zero duplicate padding.
+        // Horizontal swipe-to-dismiss without blocking vertical drags!
+        val horizontalSwipeModifier = if (onDismissClick != null) {
+            Modifier.pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (kotlin.math.abs(offsetX.value) > 110f) {
+                            val target = if (offsetX.value > 0) 600f else -600f
+                            coroutineScope.launch {
+                                offsetX.animateTo(target, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                onDismissClick()
+                                offsetX.snapTo(0f)
+                            }
+                        } else {
+                            coroutineScope.launch {
+                                offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                            }
                         }
-                        totalDragY = 0f
                     },
                     onDragCancel = {
                         coroutineScope.launch {
                             offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                            offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
                         }
-                        totalDragY = 0f
                     },
-                    onDrag = { change, dragAmount ->
+                    onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         coroutineScope.launch {
-                            offsetX.snapTo(offsetX.value + dragAmount.x)
-                        }
-                        totalDragY += dragAmount.y
-                        if (totalDragY < 0f) {
-                            coroutineScope.launch {
-                                offsetY.snapTo((totalDragY * 0.35f).coerceAtLeast(-40f))
-                            }
+                            offsetX.snapTo(offsetX.value + dragAmount)
                         }
                     },
                 )
             }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-        shape = RoundedCornerShape(14.dp),
-        color = LumioTheme.colors.surfaceContainerHighest,
-        border = BorderStroke(1.dp, LumioTheme.colors.outline.copy(alpha = 0.22f)),
-        shadowElevation = 8.dp,
-        tonalElevation = 4.dp,
-    ) {
-        Column(
-            modifier = Modifier
+        } else Modifier
+
+        Box(
+            modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp)),
+                .height(64.dp)
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                    alpha = (1f - (kotlin.math.abs(offsetX.value) / 380f)).coerceIn(0.15f, 1f)
+                }
+                .then(horizontalSwipeModifier)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
         ) {
+            LumioMiniPlayerContent(
+                item = item,
+                isPlaying = isPlaying,
+                progressProvider = progressProvider,
+                onPlayPauseClick = onPlayPauseClick,
+                onPreviousClick = onPreviousClick,
+                onNextClick = onNextClick,
+                onQueueClick = onQueueClick,
+                onSeekProgress = onSeekProgress,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LumioMiniPlayerContent(
+    item: MediaItem,
+    isPlaying: Boolean,
+    progressProvider: () -> Float,
+    onPlayPauseClick: () -> Unit,
+    onPreviousClick: (() -> Unit)?,
+    onNextClick: (() -> Unit)?,
+    onQueueClick: (() -> Unit)?,
+    onSeekProgress: ((Float) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    val currentProgress = if (isScrubbing) scrubFraction else progressProvider().coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier.fillMaxWidth(),
+    ) {
+            // Main Content Row (Height 62dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
+                    .height(62.dp)
+                    .padding(start = 8.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
 
-                // Thumbnail: 44x44 with 10.dp corner radius, no artificial borders
+                // Thumbnail: 48x48 square for audio, 54x36 for video
                 if (item.isAudio) {
-                    var audioImageLoaded by remember(uri) { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(LumioTheme.colors.surfaceContainerLow),
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
+                        MediaArtworkPlaceholder(
+                            mediaItem = item,
+                            modifier = Modifier.fillMaxSize(),
+                            isCompact = true,
+                        )
                         if (uri != null) {
                             AsyncImage(
                                 model = uri,
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
-                                onSuccess = { audioImageLoaded = true },
-                                onError = { audioImageLoaded = false },
                                 modifier = Modifier.matchParentSize(),
-                            )
-                        }
-                        if (!audioImageLoaded) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.primary.copy(alpha = 0.8f),
-                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -338,7 +453,7 @@ private fun LumioMiniPlayerLayout(
                     var videoImageLoaded by remember(uri) { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .width(52.dp)
+                            .width(54.dp)
                             .height(36.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(LumioTheme.colors.surfaceContainerLow),
@@ -367,7 +482,7 @@ private fun LumioMiniPlayerLayout(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Title & Artist/Metadata
+                // Title & Artist Metadata
                 AnimatedContent(
                     targetState = item,
                     transitionSpec = {
@@ -408,7 +523,7 @@ private fun LumioMiniPlayerLayout(
                         }
                         Text(
                             text = subtitle,
-                            style = LumioTheme.typography.labelSmall,
+                            style = LumioTheme.typography.bodySmall,
                             color = LumioTheme.colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -416,97 +531,105 @@ private fun LumioMiniPlayerLayout(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
-                // Play/Pause Action
-                IconButton(
-                    onClick = onPlayPauseClick,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(LumioTheme.colors.primary),
+                // Controls Row: [ Previous ] [ Play/Pause Hero 40dp ] [ Next ]
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    PlayPauseMorphIcon(
-                        isPlaying = isPlaying,
-                        tint = LumioTheme.colors.onPrimary,
-                        iconSize = 20.dp,
-                    )
-                }
+                    if (item.isAudio && onPreviousClick != null) {
+                        IconButton(
+                            onClick = onPreviousClick,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipPrevious,
+                                contentDescription = "Previous Track",
+                                tint = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
 
-                // Next Track Action (for Audio)
-                if (item.isAudio && onNextClick != null) {
-                    Spacer(modifier = Modifier.width(4.dp))
+                    // Play/Pause Action Hero Button
                     IconButton(
-                        onClick = onNextClick,
-                        modifier = Modifier.size(36.dp),
+                        onClick = onPlayPauseClick,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(LumioTheme.colors.primary),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Next Track",
-                            tint = LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
+                        PlayPauseMorphIcon(
+                            isPlaying = isPlaying,
+                            tint = LumioTheme.colors.onPrimary,
+                            iconSize = 22.dp,
                         )
+                    }
+
+                    // Next Track Action (for Audio)
+                    if (item.isAudio && onNextClick != null) {
+                        IconButton(
+                            onClick = onNextClick,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "Next Track",
+                                tint = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
 
-            // Interactive Accent Scrubber Bar (Sleek 2dp capsule)
-            var isScrubbing by remember { mutableStateOf(false) }
-            var scrubFraction by remember { mutableFloatStateOf(0f) }
-            val currentProgress = if (isScrubbing) scrubFraction else progressProvider().coerceIn(0f, 1f)
-            val haptic = LocalHapticFeedback.current
-
+            // YouTube Music Signature: Flush 2.5dp Hairline Progress Bar along the bottom edge
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(14.dp)
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-                    .then(
-                        if (onSeekProgress != null) {
-                            Modifier.pointerInput(onSeekProgress) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    down.consume()
-                                    isScrubbing = true
-                                    scrubFraction = (down.position.x / size.width).coerceIn(0f, 1f)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                                    val pointerId = down.id
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                        if (!change.pressed) {
-                                            onSeekProgress(scrubFraction)
-                                            isScrubbing = false
-                                            break
-                                        }
-                                        change.consume()
-                                        scrubFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                    }
-                                }
-                            }
-                        } else Modifier
-                    ),
-                contentAlignment = Alignment.Center,
+                    .height(if (isScrubbing) 4.dp else 2.5.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.22f)),
             ) {
-                // Background Track (Capsule Shape)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(currentProgress)
+                        .fillMaxHeight()
+                        .background(LumioTheme.colors.primary),
+                )
+            }
+
+            // Interactive scrubber hit area at bottom edge (height 14dp)
+            if (onSeekProgress != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (isScrubbing) 3.5.dp else 2.dp)
-                        .clip(CircleShape)
-                        .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.25f))
-                ) {
-                    // Filled Progress Track (Capsule Shape)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(currentProgress)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(LumioTheme.colors.primary)
-                    )
-                }
+                        .height(14.dp)
+                        .align(Alignment.BottomCenter)
+                        .pointerInput(onSeekProgress) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                isScrubbing = true
+                                scrubFraction = (down.position.x / size.width).coerceIn(0f, 1f)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                                val pointerId = down.id
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        onSeekProgress(scrubFraction)
+                                        isScrubbing = false
+                                        break
+                                    }
+                                    change.consume()
+                                    scrubFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                }
+                            }
+                        },
+                )
             }
         }
     }
-}
