@@ -36,7 +36,7 @@ class MainViewModel @Inject constructor(
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            userDataRepository.getCachedPreferences().isOnboardingCompleted,
+            null,
         )
 
     fun togglePlayPause() {
@@ -49,6 +49,10 @@ class MainViewModel @Inject constructor(
 
     fun playNext() {
         playbackEngine.playNext()
+    }
+
+    fun playPrevious() {
+        playbackEngine.playPrevious()
     }
 
     fun playQueueIndex(index: Int) {
