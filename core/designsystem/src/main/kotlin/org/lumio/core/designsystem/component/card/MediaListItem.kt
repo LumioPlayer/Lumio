@@ -130,15 +130,13 @@ fun MediaListItem(
         Surface(
             shape = LumioTheme.customShapes.control,
             border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            color = LumioTheme.colors.surfaceContainerHighest,
             modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(22.dp),
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = true,
                 )
 
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
@@ -277,15 +275,13 @@ fun MediaDetailedListItem(
         Surface(
             shape = LumioTheme.customShapes.control,
             border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            color = LumioTheme.colors.surfaceContainerHighest,
             modifier = Modifier.size(62.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(28.dp),
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = true,
                 )
 
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
