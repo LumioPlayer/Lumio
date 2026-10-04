@@ -97,7 +97,13 @@ fun HeroMedia(
                 onClick = { onResumeClick(mediaItem) },
             ),
     ) {
-        // Background Artwork
+        // Background Artwork Placeholder
+        MediaArtworkPlaceholder(
+            mediaItem = mediaItem,
+            modifier = Modifier.fillMaxSize(),
+            isCompact = false,
+        )
+
         val effectiveModel = thumbnailUrl ?: mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
         if (effectiveModel != null) {
             AsyncImage(
@@ -106,20 +112,6 @@ fun HeroMedia(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(LumioTheme.colors.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.outline.copy(alpha = 0.4f),
-                    modifier = Modifier.size(64.dp),
-                )
-            }
         }
 
         // Cinematic Multi-Stop Gradient Scrim
