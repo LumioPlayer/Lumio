@@ -1,0 +1,461 @@
+package org.lumio.feature.player.component
+
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.lumio.core.designsystem.component.player.LumioMiniPlayer
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.feature.player.ActiveSheet
+import org.lumio.feature.player.PlayerViewModel
+import kotlin.math.roundToInt
+
+@Stable
+class AudioPlayerSheetState(
+    initialExpanded: Boolean = false,
+) {
+    val progress = Animatable(if (initialExpanded) 1f else 0f)
+    var isExpanded by mutableStateOf(initialExpanded)
+        private set
+
+    fun expand(scope: CoroutineScope) {
+        isExpanded = true
+        scope.launch {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+
+    fun collapse(scope: CoroutineScope) {
+        scope.launch {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            isExpanded = false
+        }
+    }
+
+    suspend fun snapTo(fraction: Float) {
+        progress.snapTo(fraction.coerceIn(0f, 1f))
+        isExpanded = progress.value > 0.5f
+    }
+
+    fun settle(velocity: Float = 0f, collapsedDistancePx: Float = 1f, scope: CoroutineScope) {
+        scope.launch {
+            val target = when {
+                velocity < -400f -> 1f
+                velocity > 400f -> 0f
+                progress.value > 0.40f -> 1f
+                else -> 0f
+            }
+            val initialFractionVelocity = if (collapsedDistancePx > 0f) {
+                (-velocity / collapsedDistancePx).coerceIn(-15f, 15f)
+            } else 0f
+            progress.animateTo(
+                targetValue = target,
+                initialVelocity = initialFractionVelocity,
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            isExpanded = (target == 1f)
+        }
+    }
+}
+
+@Composable
+fun rememberAudioPlayerSheetState(
+    initialExpanded: Boolean = false,
+): AudioPlayerSheetState {
+    return remember { AudioPlayerSheetState(initialExpanded) }
+}
+
+/**
+ * YouTube Music-style Expandable Player Overlay.
+ *
+ * Sits at the root of the app hierarchy:
+ * - When collapsed (fraction = 0f): Docked mini player resting cleanly above the navigation bar.
+ * - When expanded (fraction = 1f): Full-screen audio player with full controls and sheets.
+ * - During transition: Continuous 1:1 finger tracking, smooth geometry morphing, and zero navigation route churn.
+ */
+@Composable
+fun ExpandableAudioPlayerSheet(
+    sheetState: AudioPlayerSheetState,
+    viewModel: PlayerViewModel,
+    hasBottomBar: Boolean,
+    modifier: Modifier = Modifier,
+    bottomBarHeight: Dp = 80.dp,
+    onSearchClick: () -> Unit = {},
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val mediaItem = uiState.mediaItem
+    val isAudio = uiState.forceAudioMode || (mediaItem != null && mediaItem.isAudio)
+
+    if (mediaItem == null || !isAudio) return
+
+    val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenHeightDp = configuration.screenHeightDp.dp
+    val screenHeightPx = with(density) { screenHeightDp.toPx() }
+
+    val miniPlayerHeightDp = 64.dp
+    val miniPlayerHeightPx = with(density) { miniPlayerHeightDp.toPx() }
+    val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
+
+    val effectiveBottomOffsetPx = if (hasBottomBar) {
+        with(density) { bottomBarHeight.toPx() }
+    } else {
+        navBarInsetPx + with(density) { 8.dp.toPx() }
+    }
+
+    val collapsedY = (screenHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
+    val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
+    val offsetY = (1f - currentFraction) * collapsedY
+    val currentSheetHeight = miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction
+
+    val cornerRadius = (14 * (1f - currentFraction)).dp
+    val horizontalPadding = (8 * (1f - currentFraction)).dp
+    val containerColor = lerp(
+        LumioTheme.colors.surfaceContainerHighest,
+        LumioTheme.colors.background,
+        currentFraction,
+    )
+    val elevation = (8 * (1f - currentFraction)).dp
+
+    var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            itemPendingConsentDelete?.let { id ->
+                viewModel.onConsentDeleteSuccess(id)
+                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
+                sheetState.collapse(coroutineScope)
+            }
+        } else {
+            viewModel.onConsentDeleteCancelled()
+        }
+        itemPendingConsentDelete = null
+    }
+
+    val executeDelete = {
+        val item = uiState.mediaItem
+        if (item != null) {
+            viewModel.deleteCurrentMedia(
+                context = context,
+                onConsentRequired = { request ->
+                    itemPendingConsentDelete = item.id
+                    deleteConsentLauncher.launch(request)
+                },
+                onDeleted = {
+                    Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
+                    sheetState.collapse(coroutineScope)
+                },
+            )
+        }
+    }
+
+    // Intercept Back button:
+    // 1. If an active sheet is open, dismiss the sheet.
+    // 2. If full audio player is expanded, collapse to mini player.
+    // 3. If already collapsed, let system handle navigation.
+    BackHandler(enabled = currentFraction > 0.01f || uiState.activeSheet != ActiveSheet.NONE) {
+        if (uiState.activeSheet != ActiveSheet.NONE) {
+            viewModel.dismissSheet()
+        } else {
+            sheetState.collapse(coroutineScope)
+        }
+    }
+
+    val velocityTracker = remember { VelocityTracker() }
+    val miniPlayerDragModifier = Modifier.pointerInput(collapsedY) {
+        detectVerticalDragGestures(
+            onDragStart = {
+                velocityTracker.resetTracking()
+            },
+            onDragEnd = {
+                val velocityY = velocityTracker.calculateVelocity().y
+                sheetState.settle(velocityY, collapsedY, coroutineScope)
+            },
+            onDragCancel = {
+                sheetState.settle(0f, collapsedY, coroutineScope)
+            },
+            onVerticalDrag = { change, dragAmount ->
+                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                if (collapsedY > 0f) {
+                    change.consume()
+                    val deltaFraction = -dragAmount / collapsedY
+                    coroutineScope.launch {
+                        sheetState.snapTo(sheetState.progress.value + deltaFraction)
+                    }
+                }
+            },
+        )
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(currentSheetHeight)
+                .padding(horizontal = horizontalPadding)
+                .offset { IntOffset(0, offsetY.roundToInt()) },
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            border = if (currentFraction < 0.15f) {
+                BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f * (1f - currentFraction * 6.6f)))
+            } else null,
+            shadowElevation = elevation,
+            tonalElevation = (2 * (1f - currentFraction)).dp,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Layer 1: Full Audio Player
+                if (currentFraction > 0.03f) {
+                    val fullPlayerAlpha = ((currentFraction - 0.10f) / 0.35f).coerceIn(0f, 1f)
+                    val fullPlayerTranslationY = (1f - currentFraction) * with(density) { 36.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = fullPlayerAlpha
+                                translationY = fullPlayerTranslationY
+                            },
+                    ) {
+                        LumioAudioPlayer(
+                            uiState = uiState,
+                            onBackClick = { sheetState.collapse(coroutineScope) },
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onPlayNext = viewModel::playNext,
+                            onPlayPrevious = viewModel::playPrevious,
+                            onToggleShuffle = viewModel::toggleShuffle,
+                            onToggleRepeat = viewModel::toggleRepeat,
+                            onSeekTo = viewModel::seekTo,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onShowSheet = viewModel::showSheet,
+                            onSetVolume = viewModel::setSystemVolume,
+                            onToggleMute = viewModel::toggleMute,
+                            onToggleAudioMode = viewModel::toggleAudioMode,
+                            onDeleteClick = executeDelete,
+                            onSearchClick = onSearchClick,
+                            enableBackHandler = false,
+                            onDragDown = { dragDelta ->
+                                if (collapsedY > 0f) {
+                                    val deltaFraction = dragDelta / collapsedY
+                                    coroutineScope.launch {
+                                        sheetState.snapTo(sheetState.progress.value - deltaFraction)
+                                    }
+                                }
+                            },
+                            onDragDownEnd = { velocity ->
+                                sheetState.settle(velocity, collapsedY, coroutineScope)
+                            },
+                            onDragDownCancel = {
+                                sheetState.settle(0f, collapsedY, coroutineScope)
+                            },
+                        )
+                    }
+                }
+
+                // Layer 2: Mini Player
+                if (currentFraction < 0.95f) {
+                    val miniPlayerAlpha = (1f - (currentFraction / 0.18f)).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(miniPlayerHeightDp)
+                            .align(Alignment.TopCenter)
+                            .then(miniPlayerDragModifier)
+                            .graphicsLayer {
+                                alpha = miniPlayerAlpha
+                            },
+                    ) {
+                        LumioMiniPlayer(
+                            mediaItem = uiState.mediaItem,
+                            isPlaying = uiState.isPlaying,
+                            positionProvider = { uiState.currentPosition },
+                            durationProvider = { uiState.duration },
+                            onPlayPauseClick = viewModel::togglePlayPause,
+                            onPreviousClick = viewModel::playPrevious,
+                            onNextClick = viewModel::playNext,
+                            onDismissClick = {
+                                viewModel.dismissMedia()
+                                sheetState.collapse(coroutineScope)
+                            },
+                            onQueueClick = { viewModel.showSheet(ActiveSheet.QUEUE) },
+                            onSeek = viewModel::seekTo,
+                            onClick = { sheetState.expand(coroutineScope) },
+                            enableContainer = false,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Active Bottom Sheets (Queue, Lyrics, Equalizer, etc.)
+        if (currentFraction > 0.5f) {
+            when (uiState.activeSheet) {
+                ActiveSheet.AUDIO_TRACKS -> {
+                    AudioTrackSheet(
+                        tracks = uiState.tracksState.audioTracks,
+                        selectedTrackId = uiState.tracksState.selectedAudioTrackId,
+                        audioDelayMs = uiState.audioDelayMs,
+                        onAdjustAudioDelay = viewModel::adjustAudioDelay,
+                        onResetAudioDelay = viewModel::resetAudioDelay,
+                        onTrackSelect = viewModel::selectAudioTrack,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.SPEED -> {
+                    SpeedSheet(
+                        currentSpeed = uiState.playbackSpeed,
+                        onSpeedSelect = viewModel::setSpeed,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.MEDIA_INFO -> {
+                    MediaInfoSheet(
+                        uiState = uiState,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.SLEEP_TIMER -> {
+                    SleepTimerBottomSheet(
+                        remainingMinutes = uiState.sleepTimerRemainingMinutes,
+                        defaultMinutes = uiState.defaultSleepTimerMinutes,
+                        onSetTimer = viewModel::setSleepTimer,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.QUEUE -> {
+                    QueueSheet(
+                        queue = uiState.queue,
+                        currentIndex = uiState.currentIndex,
+                        onTrackSelect = viewModel::playQueueIndex,
+                        onDismiss = viewModel::dismissSheet,
+                        currentMediaItem = uiState.mediaItem,
+                        isPlaying = uiState.isPlaying,
+                        currentPosition = uiState.currentPosition,
+                        duration = uiState.duration,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onPlayNext = viewModel::playNext,
+                        onPlayPrevious = viewModel::playPrevious,
+                        onSeekTo = viewModel::seekTo,
+                        onMoveQueueItem = viewModel::moveQueueItem,
+                        onRemoveQueueItem = viewModel::removeQueueItem,
+                    )
+                }
+                ActiveSheet.LYRICS -> {
+                    LyricsSheet(
+                        uiState = uiState,
+                        onSeekTo = viewModel::seekTo,
+                        onRetry = viewModel::retryLyrics,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.EQUALIZER -> {
+                    EqualizerSheet(
+                        equalizerState = uiState.equalizerState,
+                        onToggleEnabled = viewModel::setEqualizerEnabled,
+                        onBandLevelChange = viewModel::setEqualizerBandLevel,
+                        onSelectPreset = viewModel::selectEqualizerPreset,
+                        onReset = viewModel::resetEqualizer,
+                        onDismiss = viewModel::dismissSheet,
+                        onLoudnessGainChange = viewModel::setLoudnessGain,
+                        onBassBoostChange = viewModel::setBassBoost,
+                        onVirtualizerChange = viewModel::setVirtualizer,
+                        onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
+                        onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
+                    )
+                }
+                ActiveSheet.DECODER -> {
+                    DecoderSheet(
+                        currentPriority = uiState.decoderPriority,
+                        onPrioritySelect = viewModel::setDecoderPriority,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.MORE_OPTIONS -> {
+                    MoreOptionsSheet(
+                        uiState = uiState,
+                        onToggleLock = viewModel::toggleLock,
+                        onSelectDecoder = { viewModel.showSheet(ActiveSheet.DECODER) },
+                        onSelectSleepTimer = { viewModel.showSheet(ActiveSheet.SLEEP_TIMER) },
+                        onSelectMediaInfo = { viewModel.showSheet(ActiveSheet.MEDIA_INFO) },
+                        onToggleStats = viewModel::toggleDebugOverlay,
+                        onTakeScreenshot = { viewModel.captureScreenshot(context) },
+                        onToggleQuickAction = viewModel::toggleQuickAction,
+                        onToggleAudioMode = viewModel::toggleAudioMode,
+                        onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.AUDIO_OUTPUT -> {
+                    AudioOutputSheet(
+                        devices = uiState.audioOutputDevices,
+                        onSelectDevice = viewModel::selectAudioOutputDevice,
+                        onOpenSoundSettings = viewModel::openSoundSettings,
+                        onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+}
