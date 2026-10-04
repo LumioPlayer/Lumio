@@ -12,4 +12,5 @@ data class Folder(
     val itemCount: Int = 0,
     val totalSizeBytes: Long = 0L,
     val previewUris: List<String> = emptyList(),
+    val isAudioOnly: Boolean = false,
 )
