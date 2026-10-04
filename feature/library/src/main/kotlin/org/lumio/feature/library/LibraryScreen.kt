@@ -282,7 +282,7 @@ fun LibraryScreen(
 
     val screenTitle = when {
         isVideoTab -> "Videos"
-        isAudioTab -> "Music"
+        isAudioTab -> "Audio"
         else -> "Library"
     }
 
