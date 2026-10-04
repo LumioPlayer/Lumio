@@ -73,7 +73,7 @@ fun MoreOptionsSheet(
 
     val tiles = listOf(
         OptionTile(
-            label = if (uiState.forceAudioMode) "Video Mode" else "Music Mode",
+            label = if (uiState.forceAudioMode) "Video Mode" else "Audio Mode",
             icon = Icons.Default.Headphones,
             isSelected = uiState.forceAudioMode,
             onClick = {
