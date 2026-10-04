@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -352,15 +353,13 @@ fun PlaylistDetailScreen(
                             Box(
                                 modifier = Modifier
                                     .size(width = 56.dp, height = 40.dp)
-                                    .clip(LumioTheme.customShapes.control)
-                                    .background(LumioTheme.colors.surfaceContainerHighest),
+                                    .clip(LumioTheme.customShapes.control),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(20.dp),
+                                MediaArtworkPlaceholder(
+                                    mediaItem = item,
+                                    modifier = Modifier.fillMaxSize(),
+                                    isCompact = true,
                                 )
                                 AsyncImage(
                                     model = item.uri.ifBlank { item.path },
