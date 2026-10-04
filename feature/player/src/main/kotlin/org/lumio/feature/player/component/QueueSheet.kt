@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -99,6 +100,7 @@ fun MiniPlayingEqualizer(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun QueueSheet(
     queue: List<MediaItem>,
@@ -140,9 +142,14 @@ fun QueueSheet(
     }
 
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { false },
+    )
 
     LumioBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = LumioTheme.colors.surfaceContainer,
         maxHeight = (screenHeightDp * 0.80f).dp,
         dragHandle = null,
@@ -151,8 +158,21 @@ fun QueueSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumioTheme.spacing.marginMobile)
-                .padding(top = 10.dp, bottom = 12.dp),
+                .padding(top = 8.dp, bottom = 12.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(LumioTheme.colors.outline.copy(alpha = 0.35f)),
+                )
+            }
             // YT Music style sleek docked mini player
             if (activeItem != null) {
                 Column(
@@ -168,15 +188,13 @@ fun QueueSheet(
                     ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = LumioTheme.colors.surfaceContainerLow,
                                 modifier = Modifier.size(50.dp),
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.MusicNote,
-                                        contentDescription = null,
-                                        tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
-                                        modifier = Modifier.size(26.dp),
+                                    MediaArtworkPlaceholder(
+                                        mediaItem = activeItem,
+                                        modifier = Modifier.fillMaxSize(),
+                                        isCompact = true,
                                     )
                                     val model = activeItem.uri.ifBlank { activeItem.path }.takeIf { it.isNotBlank() }
                                     if (model != null) {
@@ -208,7 +226,7 @@ fun QueueSheet(
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = activeItem.artist ?: activeItem.album ?: "Lumio Music",
+                                    text = activeItem.artist ?: activeItem.album ?: "Lumio Audio",
                                     style = LumioTheme.typography.bodySmall,
                                     color = LumioTheme.colors.onSurfaceVariant,
                                     maxLines = 1,
@@ -337,15 +355,28 @@ fun QueueSheet(
                     )
                 }
 
-                if (onMoveQueueItem != null || onRemoveQueueItem != null) {
-                    TextButton(
-                        onClick = { isReorderMode = !isReorderMode },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onMoveQueueItem != null || onRemoveQueueItem != null) {
+                        TextButton(
+                            onClick = { isReorderMode = !isReorderMode },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = if (isReorderMode) "Done" else "Edit",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isReorderMode) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(28.dp),
                     ) {
-                        Text(
-                            text = if (isReorderMode) "Done" else "Edit",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isReorderMode) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Queue",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -397,15 +428,13 @@ fun QueueSheet(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = LumioTheme.colors.surfaceContainerHighest,
                                     modifier = Modifier.size(42.dp),
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (item.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary.copy(alpha = 0.7f),
-                                            modifier = Modifier.size(20.dp),
+                                        MediaArtworkPlaceholder(
+                                            mediaItem = item,
+                                            modifier = Modifier.fillMaxSize(),
+                                            isCompact = true,
                                         )
                                         val model = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
                                         if (model != null) {
