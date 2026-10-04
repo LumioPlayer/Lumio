@@ -80,6 +80,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.card.MediaListItem
 import org.lumio.core.designsystem.component.card.MediaCard
+import org.lumio.core.designsystem.component.card.HeroMedia
+import org.lumio.core.designsystem.component.card.FolderCard
 import org.lumio.core.designsystem.component.rail.MediaRail
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.HomeSkeleton
@@ -260,7 +262,6 @@ fun HomeScreen(
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
-    var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
 
     Column(
         modifier = modifier
@@ -301,33 +302,6 @@ fun HomeScreen(
                 }
             },
         )
-
-        // Category Filter Pills: All | Videos | Music
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HomeFilterChip(
-                selected = selectedFilter == HomeFilter.ALL,
-                label = "All",
-                onClick = { selectedFilter = HomeFilter.ALL },
-            )
-            HomeFilterChip(
-                selected = selectedFilter == HomeFilter.VIDEOS,
-                label = "Videos",
-                icon = Icons.Default.Videocam,
-                onClick = { selectedFilter = HomeFilter.VIDEOS },
-            )
-            HomeFilterChip(
-                selected = selectedFilter == HomeFilter.MUSIC,
-                label = "Music",
-                icon = Icons.Default.MusicNote,
-                onClick = { selectedFilter = HomeFilter.MUSIC },
-            )
-        }
 
         when (uiState) {
             HomeUiState.Loading -> {
@@ -394,7 +368,23 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        // 0. Quick Access Actions Shelf (Favorites, Playlists, History)
+                        // 1. Cinematic Hero Banner (if heroItem != null)
+                        uiState.heroItem?.let { hero ->
+                            item(key = "cinematic_hero_banner") {
+                                HeroMedia(
+                                    mediaItem = hero,
+                                    position = uiState.heroPosition,
+                                    onResumeClick = onMediaClick,
+                                    onStartOverClick = onStartOverClick,
+                                    onDetailsClick = onMediaDetailsClick,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = LumioTheme.spacing.marginMobile),
+                                )
+                            }
+                        }
+
+                        // 2. Quick Access Actions Shelf (Favorites, Playlists, History)
                         item(key = "quick_actions_shelf") {
                             Row(
                                 modifier = Modifier
@@ -425,13 +415,13 @@ fun HomeScreen(
                             }
                         }
 
-                        // 1. Jump Back In / Continue Watching Rail
-                        val continueItems = when (selectedFilter) {
-                            HomeFilter.ALL -> uiState.continueWatching
-                            HomeFilter.VIDEOS -> uiState.continueWatching.filter { !it.isAudio }
-                            HomeFilter.MUSIC -> uiState.continueWatching.filter { it.isAudio }
+                        // 3. Jump Back In / Continue Watching Rail
+                        val continueRailItems = if (uiState.heroItem != null) {
+                            uiState.continueWatching.filter { it.id != uiState.heroItem.id }
+                        } else {
+                            uiState.continueWatching
                         }
-                        if (continueItems.isNotEmpty()) {
+                        if (continueRailItems.isNotEmpty()) {
                             item(key = "jump_back_in_rail") {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     HomeSectionHeader(title = "Jump Back In")
@@ -440,7 +430,7 @@ fun HomeScreen(
                                         contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
                                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                                     ) {
-                                        items(continueItems, key = { it.id }) { item ->
+                                        items(continueRailItems, key = { it.id }) { item ->
                                             ContinueWatchingCard(
                                                 mediaItem = item,
                                                 position = uiState.positions[item.id] ?: uiState.positions[item.path],
@@ -453,105 +443,67 @@ fun HomeScreen(
                             }
                         }
 
-                        // 2. Videos Section
-                        if (selectedFilter != HomeFilter.MUSIC) {
-                            val recentVideos = uiState.recentlyAdded.filter { !it.isAudio }.ifEmpty { uiState.videoTracks }.take(12)
-                            if (recentVideos.isNotEmpty()) {
-                                item(key = "recently_added_videos") {
-                                    MediaRail(
-                                        title = if (selectedFilter == HomeFilter.VIDEOS) "Recent Videos" else "Videos",
-                                        items = recentVideos,
-                                        onItemClick = onMediaClick,
-                                        onItemLongClick = { actionSheetItem = it },
-                                        onSeeAllClick = { onCategoryClick("Videos") },
-                                        positions = uiState.positions,
-                                        format = CardFormat.LANDSCAPE,
-                                    )
-                                }
+                        // 4. Recent Videos Section
+                        val recentVideos = uiState.recentlyAdded.filter { !it.isAudio }.ifEmpty { uiState.videoTracks }.take(12)
+                        if (recentVideos.isNotEmpty()) {
+                            item(key = "recently_added_videos") {
+                                MediaRail(
+                                    title = "Recent Videos",
+                                    items = recentVideos,
+                                    onItemClick = onMediaClick,
+                                    onItemLongClick = { actionSheetItem = it },
+                                    onSeeAllClick = { onCategoryClick("Videos") },
+                                    positions = uiState.positions,
+                                    format = CardFormat.LANDSCAPE,
+                                )
                             }
+                        }
 
-                            if (selectedFilter == HomeFilter.VIDEOS && uiState.videoTracks.size > 12) {
-                                item(key = "all_videos_header") {
+                        // 5. Audio Section (Standardized as "Audio", not "Music")
+                        if (uiState.audioTracks.isNotEmpty()) {
+                            item(key = "recent_audio") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     HomeSectionHeader(
-                                        title = "All Videos",
-                                        onSeeAllClick = { onCategoryClick("Videos") },
+                                        title = "Recent Audio",
+                                        onSeeAllClick = { onCategoryClick("Audio") },
                                     )
-                                }
-                                val moreVideos = uiState.videoTracks.drop(12).take(20)
-                                items(moreVideos, key = { "more_vid_${it.id}" }) { video ->
-                                    MediaListItem(
-                                        mediaItem = video,
-                                        onClick = onMediaClick,
-                                        position = uiState.positions[video.id] ?: uiState.positions[video.path],
-                                        onMoreClick = { actionSheetItem = video },
-                                        onLongClick = { actionSheetItem = video },
-                                    )
-                                }
-                            }
-
-                            if (selectedFilter == HomeFilter.VIDEOS && uiState.videoTracks.isEmpty()) {
-                                item(key = "no_videos_empty") {
-                                    EmptyState(
-                                        title = "No videos found",
-                                        description = "Video files on your device will appear here.",
-                                        actionLabel = "Refresh",
-                                        onActionClick = onRefresh,
-                                    )
+                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    ) {
+                                        items(uiState.audioTracks.take(12), key = { it.id }) { item ->
+                                            QuickAudioCard(
+                                                mediaItem = item,
+                                                onClick = onMediaClick,
+                                                onLongClick = { actionSheetItem = item },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        // 3. Audio / Music Section
-                        if (selectedFilter != HomeFilter.VIDEOS) {
-                            if (uiState.audioTracks.isNotEmpty()) {
-                                item(key = "quick_tunes") {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        HomeSectionHeader(
-                                            title = if (selectedFilter == HomeFilter.MUSIC) "Recent Music" else "Music",
-                                            onSeeAllClick = { onCategoryClick("Audio") },
-                                        )
-                                        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-                                        LazyRow(
-                                            contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
-                                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                        ) {
-                                            items(uiState.audioTracks.take(10), key = { it.id }) { item ->
-                                                QuickAudioCard(
-                                                    mediaItem = item,
-                                                    onClick = onMediaClick,
-                                                    onLongClick = { actionSheetItem = item },
-                                                )
-                                            }
+                        // 6. Folders Section
+                        if (uiState.folders.isNotEmpty()) {
+                            item(key = "folders_section") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HomeSectionHeader(
+                                        title = "Folders",
+                                        onSeeAllClick = { onCategoryClick("Files") },
+                                    )
+                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    ) {
+                                        items(uiState.folders.take(8), key = { it.id }) { folder ->
+                                            FolderCard(
+                                                folder = folder,
+                                                onClick = onFolderClick,
+                                            )
                                         }
                                     }
-                                }
-
-                                if (selectedFilter == HomeFilter.MUSIC && uiState.audioTracks.size > 10) {
-                                    item(key = "all_audio_header") {
-                                        HomeSectionHeader(
-                                            title = "All Songs",
-                                            onSeeAllClick = { onCategoryClick("Audio") },
-                                        )
-                                    }
-                                    val moreAudio = uiState.audioTracks.drop(10).take(25)
-                                    items(moreAudio, key = { "more_audio_${it.id}" }) { audio ->
-                                        MediaListItem(
-                                            mediaItem = audio,
-                                            onClick = onMediaClick,
-                                            position = uiState.positions[audio.id] ?: uiState.positions[audio.path],
-                                            onMoreClick = { actionSheetItem = audio },
-                                            onLongClick = { actionSheetItem = audio },
-                                        )
-                                    }
-                                }
-                            } else if (selectedFilter == HomeFilter.MUSIC) {
-                                item(key = "no_music_empty") {
-                                    EmptyState(
-                                        title = "No music found",
-                                        description = "Audio files on your device will appear here.",
-                                        actionLabel = "Refresh",
-                                        onActionClick = onRefresh,
-                                    )
                                 }
                             }
                         }
@@ -599,79 +551,6 @@ fun HomeScreen(
     }
 }
 
-enum class HomeFilter {
-    ALL,
-    VIDEOS,
-    MUSIC,
-}
-
-@Composable
-private fun HomeFilterChip(
-    selected: Boolean,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "filterChipScale",
-    )
-
-    Surface(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(LumioTheme.customShapes.pill)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-            ),
-        shape = LumioTheme.customShapes.pill,
-        color = if (selected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainer,
-        border = if (!selected) BorderStroke(1.dp, LumioTheme.colors.outlineVariant) else null,
-        tonalElevation = if (selected) 2.dp else 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .height(34.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Text(
-                text = label,
-                style = LumioTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (selected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
-            )
-        }
-    }
-}
 
 @Composable
 private fun ContinueWatchingCard(
