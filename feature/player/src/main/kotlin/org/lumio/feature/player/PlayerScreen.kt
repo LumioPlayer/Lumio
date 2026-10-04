@@ -350,7 +350,7 @@ fun PlayerRoute(
                             viewModel.onBrightnessChanged(next)
                         }
                         is PlayerAction.VolumeDrag -> {
-                            val current = uiState.volumePercent ?: uiState.systemVolume
+                            val current = uiState.volumePercent ?: uiState.currentVolume
                             val maxVolume = (uiState.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
                             val next = (current + action.delta).coerceIn(0f, maxVolume)
                             if ((next <= 0.01f && current > 0.01f) ||
