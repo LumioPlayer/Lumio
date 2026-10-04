@@ -126,8 +126,10 @@ data class ArtistItem(
     val coverUri: String?,
 )
 
+typealias MusicViewModel = AudioViewModel
+
 @HiltViewModel
-class MusicViewModel @Inject constructor(
+class AudioViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
     private val playbackEngine: PlaybackEngine,
@@ -327,7 +329,7 @@ class MusicViewModel @Inject constructor(
 }
 
 @Composable
-fun MusicRoute(
+fun AudioRoute(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onSearchClick: () -> Unit,
@@ -335,7 +337,7 @@ fun MusicRoute(
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
-    viewModel: MusicViewModel = hiltViewModel(),
+    viewModel: AudioViewModel = hiltViewModel(),
 ) {
     val songs by viewModel.allSongs.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
@@ -359,7 +361,7 @@ fun MusicRoute(
         pendingDeleteItems = emptyList()
     }
 
-    MusicScreen(
+    AudioScreen(
         songs = songs,
         albums = albums,
         artists = artists,
@@ -406,8 +408,30 @@ fun MusicRoute(
     )
 }
 
+@Deprecated("Use AudioRoute instead", ReplaceWith("AudioRoute(onMediaClick, onFolderClick, onSearchClick, onSettingsClick, onMediaDetailsClick, onSelectionModeActiveChanged, modifier, viewModel)"))
 @Composable
-fun MusicScreen(
+fun MusicRoute(
+    onMediaClick: (MediaItem) -> Unit,
+    onFolderClick: (Folder) -> Unit,
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onMediaDetailsClick: (MediaItem) -> Unit = {},
+    onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier,
+    viewModel: AudioViewModel = hiltViewModel(),
+) = AudioRoute(
+    onMediaClick = onMediaClick,
+    onFolderClick = onFolderClick,
+    onSearchClick = onSearchClick,
+    onSettingsClick = onSettingsClick,
+    onMediaDetailsClick = onMediaDetailsClick,
+    onSelectionModeActiveChanged = onSelectionModeActiveChanged,
+    modifier = modifier,
+    viewModel = viewModel,
+)
+
+@Composable
+fun AudioScreen(
     songs: List<MediaItem>,
     albums: List<AlbumItem>,
     artists: List<ArtistItem>,
