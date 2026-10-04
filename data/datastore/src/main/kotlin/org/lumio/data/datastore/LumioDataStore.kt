@@ -135,11 +135,7 @@ class LumioDataStore @Inject constructor(
     }
 
     @Volatile
-    private var cachedPreferences: UserPreferences = runCatching {
-        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-            context.dataStore.data.first()
-        }
-    }.getOrNull()?.let { mapPreferences(it) } ?: UserPreferences()
+    private var cachedPreferences: UserPreferences = UserPreferences()
 
     val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         val mapped = mapPreferences(prefs)
