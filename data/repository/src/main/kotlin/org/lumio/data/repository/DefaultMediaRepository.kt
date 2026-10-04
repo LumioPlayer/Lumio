@@ -144,7 +144,7 @@ class DefaultMediaRepository @Inject constructor(
         filtered
     }.shareIn(
         scope = repositoryScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5_000),
         replay = 1,
     )
 
