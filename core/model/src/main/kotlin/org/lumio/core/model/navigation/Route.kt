@@ -19,8 +19,6 @@ sealed interface Route {
     @Serializable
     data object Audio : Route
 
-    @Serializable
-    data object Music : Route
 
     @Serializable
     data class Folder(val folderId: String, val title: String) : Route
