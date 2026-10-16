@@ -152,6 +152,7 @@ fun PlayerRoute(
     startOver: Boolean = false,
     suppressResumePrompt: Boolean = false,
     onSearchClick: () -> Unit = {},
+    onAudioModeMinimized: (() -> Unit)? = null,
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -177,10 +178,10 @@ fun PlayerRoute(
 
     val isAudio = if (uiState.forceAudioMode) {
         true
-    } else if (initialIsAudio == false) {
-        false
     } else if (initialIsAudio == true) {
         true
+    } else if (initialIsAudio == false) {
+        false
     } else if (uiState.mediaItem != null) {
         uiState.mediaItem?.isAudio == true
     } else if (mediaItemId.hasVideoExtension) {
@@ -192,8 +193,14 @@ fun PlayerRoute(
     val handleBack = {
         if (!isAudio) {
             viewModel.stopVideo()
+            onBackClick()
+        } else {
+            if (onAudioModeMinimized != null) {
+                onAudioModeMinimized()
+            } else {
+                onBackClick()
+            }
         }
-        onBackClick()
     }
 
     // Top-level BackHandler for both audio and video playback
@@ -400,6 +407,7 @@ fun PlayerRoute(
                         PlayerAction.ResetAudioDelay -> viewModel.resetAudioDelay()
                         is PlayerAction.SetMenuOpen -> viewModel.setMenuOpen(action.isOpen)
                         PlayerAction.CycleDecoderPriority -> viewModel.cycleDecoderPriority()
+                        PlayerAction.ToggleSubtitles -> viewModel.toggleSubtitles()
                     }
                 },
             )
@@ -608,6 +616,7 @@ fun PlayerScreen(
     var zoomIndicatorJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var twoFingerMuteFeedback by remember { mutableStateOf<Boolean?>(null) }
     var twoFingerMuteJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var activePlayerView by remember { mutableStateOf<PlayerView?>(null) }
 
     val animatedZoomScale by animateFloatAsState(
         targetValue = zoomScale,
@@ -813,22 +822,24 @@ fun PlayerScreen(
                 }
 
                 var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
-                var lastSubtitleStyle by remember { mutableStateOf<org.lumio.feature.player.model.SubtitleStyleConfig?>(null) }
-                var lastSubtitleVisible by remember { mutableStateOf<Boolean?>(null) }
 
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             useController = false
                             artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
+                            subtitleView?.visibility = android.view.View.GONE
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
+                            activePlayerView = this
                             onAction(PlayerAction.AttachVideoOutput(this))
                         }
                     },
                     update = { playerView ->
+                        activePlayerView = playerView
+                        playerView.subtitleView?.visibility = android.view.View.GONE
                         if (playerView.player == null) {
                             onAction(PlayerAction.AttachVideoOutput(playerView))
                         }
@@ -868,32 +879,11 @@ fun PlayerScreen(
                             }
                             lastResizeMode = uiState.resizeMode
                         }
-
-                        val shouldShowSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null
-                        playerView.subtitleView?.let { subView ->
-                            if (lastSubtitleVisible != shouldShowSubs) {
-                                subView.visibility = if (shouldShowSubs) android.view.View.VISIBLE else android.view.View.GONE
-                                lastSubtitleVisible = shouldShowSubs
-                            }
-                            if (lastSubtitleStyle != uiState.subtitleStyle) {
-                                val style = CaptionStyleCompat(
-                                    uiState.subtitleStyle.foregroundArgb,
-                                    uiState.subtitleStyle.background.argbColor,
-                                    android.graphics.Color.TRANSPARENT,
-                                    uiState.subtitleStyle.edgeType.media3Type,
-                                    android.graphics.Color.BLACK,
-                                    null,
-                                )
-                                subView.setStyle(style)
-                                subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
-                                subView.setApplyEmbeddedStyles(true)
-                                val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
-                                subView.setBottomPaddingFraction(bottomFraction)
-                                lastSubtitleStyle = uiState.subtitleStyle
-                            }
-                        }
                     },
                     onRelease = { playerView ->
+                        if (activePlayerView == playerView) {
+                            activePlayerView = null
+                        }
                         playerView.player = null
                         onAction(PlayerAction.DetachVideoOutput)
                     },
@@ -1025,6 +1015,47 @@ fun PlayerScreen(
             )
         }
 
+        // Layer 2.4: Decoupled ExoPlayer Embedded SubtitleView (outside pinch-to-zoom container)
+        val shouldShowEmbeddedSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null
+        if (shouldShowEmbeddedSubs && activePlayerView != null) {
+            AndroidView(
+                factory = { ctx ->
+                    androidx.media3.ui.SubtitleView(ctx).apply {
+                        setUserDefaultStyle()
+                        setUserDefaultTextSize()
+                    }
+                },
+                update = { subView ->
+                    val player = activePlayerView?.player
+                    if (player != null) {
+                        try {
+                            subView.setCues(player.currentCues.cues)
+                            val listener = object : androidx.media3.common.Player.Listener {
+                                override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                                    subView.setCues(cueGroup.cues)
+                                }
+                            }
+                            player.addListener(listener)
+                        } catch (_: Throwable) {}
+                    }
+                    val style = CaptionStyleCompat(
+                        uiState.subtitleStyle.foregroundArgb,
+                        uiState.subtitleStyle.background.argbColor,
+                        android.graphics.Color.TRANSPARENT,
+                        uiState.subtitleStyle.edgeType.media3Type,
+                        android.graphics.Color.BLACK,
+                        null,
+                    )
+                    subView.setStyle(style)
+                    subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
+                    subView.setApplyEmbeddedStyles(true)
+                    val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
+                    subView.setBottomPaddingFraction(bottomFraction)
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
         // Layer 2.5: Synchronized Subtitle Overlay (above gestures so horizontal swipe and tap-to-inspect work cleanly)
         SubtitleOverlay(
             uiState = uiState,
@@ -1069,6 +1100,7 @@ fun PlayerScreen(
                 onEnterPip = { onAction(PlayerAction.EnterPip) },
                 onMenuOpenChange = { onAction(PlayerAction.SetMenuOpen(it)) },
                 onCycleDecoderPriority = { onAction(PlayerAction.CycleDecoderPriority) },
+                onToggleSubtitles = { onAction(PlayerAction.ToggleSubtitles) },
             )
         }
 
@@ -1085,7 +1117,7 @@ fun PlayerScreen(
             Surface(
                 shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
+                border = null,
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1121,7 +1153,7 @@ fun PlayerScreen(
             Surface(
                 shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
+                border = null,
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1166,7 +1198,7 @@ fun PlayerScreen(
                 },
                 shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.88f),
-                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.6f)),
+                border = null,
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1199,7 +1231,7 @@ fun PlayerScreen(
             Surface(
                 shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.9f),
-                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
+                border = null,
                 shadowElevation = 12.dp,
             ) {
                 Row(
@@ -1245,7 +1277,7 @@ fun PlayerScreen(
                 onClick = { onAction(PlayerAction.ToggleLock) },
                 shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.7f)),
+                border = null,
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1295,7 +1327,7 @@ fun PlayerScreen(
                 },
                 shape = LumioTheme.customShapes.pill,
                 color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.8f)),
+                border = null,
                 shadowElevation = 8.dp,
             ) {
                 Row(
@@ -1332,7 +1364,7 @@ fun PlayerScreen(
                 Surface(
                     shape = LumioTheme.customShapes.pill,
                     color = Color.Black.copy(alpha = 0.88f),
-                    border = BorderStroke(0.8.dp, if (isBoost) boostColor.copy(alpha = 0.8f) else LumioTheme.colors.outlineVariant),
+                    border = null,
                     shadowElevation = 8.dp,
                 ) {
                     Row(
@@ -1368,7 +1400,7 @@ fun PlayerScreen(
                 Surface(
                     shape = LumioTheme.customShapes.pill,
                     color = Color.Black.copy(alpha = 0.88f),
-                    border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
+                    border = null,
                     shadowElevation = 8.dp,
                 ) {
                     Row(
@@ -1681,6 +1713,7 @@ fun PlayerScreen(
                 PlayerAction.ResetAudioDelay -> onResetAudioDelay()
                 PlayerAction.CycleDecoderPriority -> onCycleDecoderPriority()
                 is PlayerAction.SetMenuOpen -> Unit
+                PlayerAction.ToggleSubtitles -> Unit
             }
         },
         modifier = modifier,
