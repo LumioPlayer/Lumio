@@ -141,6 +141,12 @@ fun LyricsSheet(
         lines.indexOfLast { it.timestampMs <= currentPosMs }
     } else -1
 
+    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val effectiveMaxHeight = (screenHeightDp * 0.82f).dp
+
+    val activeArtUri = uiState.mediaItem?.let { it.uri.ifBlank { it.path } }
+    val palette = rememberArtworkPalette(activeArtUri)
+
     val listState = rememberLazyListState()
 
     LaunchedEffect(activeIndex) {
@@ -149,7 +155,10 @@ fun LyricsSheet(
         }
     }
 
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        maxHeight = effectiveMaxHeight,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -177,23 +186,6 @@ fun LyricsSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                }
-                if (isSynced) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = LumioTheme.colors.primary.copy(alpha = 0.15f),
-                    ) {
-                        Text(
-                            text = "SYNCED",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp,
-                            ),
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
                     }
                 }
             }
@@ -230,30 +222,39 @@ fun LyricsSheet(
                         state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                            .weight(1f, fill = false)
+                            .heightIn(min = 280.dp, max = 500.dp),
+                        contentPadding = PaddingValues(vertical = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         itemsIndexed(lines) { index, line ->
                             val isActive = index == activeIndex
                             val isPast = index < activeIndex
                             val textColor by animateColorAsState(
-                                targetValue = if (isActive) LumioTheme.colors.primary else if (isPast) LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f) else LumioTheme.colors.onSurface.copy(alpha = 0.8f),
+                                targetValue = if (isActive) {
+                                    palette.dominantColor
+                                } else if (isPast) {
+                                    LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.40f)
+                                } else {
+                                    LumioTheme.colors.onSurface.copy(alpha = 0.75f)
+                                },
+                                animationSpec = tween(200),
                                 label = "lyricTextColor",
                             )
 
                             Text(
                                 text = line.text.ifBlank { "♪" },
                                 style = if (isActive) {
-                                    LumioTheme.typography.titleLarge.copy(
+                                    LumioTheme.typography.headlineSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp,
-                                        lineHeight = 26.sp,
+                                        fontSize = 22.sp,
+                                        lineHeight = 30.sp,
                                     )
                                 } else {
-                                    LumioTheme.typography.bodyLarge.copy(
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 16.sp,
-                                        lineHeight = 22.sp,
+                                    LumioTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 17.sp,
+                                        lineHeight = 24.sp,
                                     )
                                 },
                                 color = textColor,
