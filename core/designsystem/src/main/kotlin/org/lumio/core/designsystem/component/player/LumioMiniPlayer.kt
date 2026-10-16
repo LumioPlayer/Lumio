@@ -245,7 +245,7 @@ private fun LumioMiniPlayerLayout(
     )
 
     if (enableContainer) {
-        val cardShape = RoundedCornerShape(14.dp)
+        val cardShape = RoundedCornerShape(16.dp)
         Surface(
             modifier = modifier
                 .fillMaxWidth()
@@ -308,10 +308,10 @@ private fun LumioMiniPlayerLayout(
                     onClick = onClick,
                 ),
             shape = cardShape,
-            color = LumioTheme.colors.surfaceContainerHighest,
-            border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-            shadowElevation = 8.dp,
-            tonalElevation = 2.dp,
+            color = LumioTheme.colors.surfaceContainerHigh,
+            border = null,
+            shadowElevation = 10.dp,
+            tonalElevation = 3.dp,
         ) {
             Box(
                 modifier = Modifier
@@ -332,51 +332,11 @@ private fun LumioMiniPlayerLayout(
         }
     } else {
         // Embedded mode (inside ExpandableAudioPlayerSheet):
-        // Zero redundant Surface, zero duplicate borders, zero duplicate padding.
-        // Horizontal swipe-to-dismiss without blocking vertical drags!
-        val horizontalSwipeModifier = if (onDismissClick != null) {
-            Modifier.pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (kotlin.math.abs(offsetX.value) > 110f) {
-                            val target = if (offsetX.value > 0) 600f else -600f
-                            coroutineScope.launch {
-                                offsetX.animateTo(target, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                                onDismissClick()
-                                offsetX.snapTo(0f)
-                            }
-                        } else {
-                            coroutineScope.launch {
-                                offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        coroutineScope.launch {
-                            offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                        }
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        coroutineScope.launch {
-                            offsetX.snapTo(offsetX.value + dragAmount)
-                        }
-                    },
-                )
-            }
-        } else Modifier
-
+        // Outer ExpandableAudioPlayerSheet controls dismiss and surface geometry so the entire card moves together!
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                    alpha = (1f - (kotlin.math.abs(offsetX.value) / 380f)).coerceIn(0.15f, 1f)
-                }
-                .then(horizontalSwipeModifier)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
