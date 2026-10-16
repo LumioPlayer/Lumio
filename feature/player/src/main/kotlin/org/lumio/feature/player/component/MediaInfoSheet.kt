@@ -177,7 +177,7 @@ fun MediaInfoSheet(
             appendLine("  HDR Format     $hdrFormat")
             appendLine()
         }
-        appendLine("AUDIO & DECODING")
+        appendLine(if (isAudio) "AUDIO SPECIFICATIONS" else "AUDIO")
         appendLine("  Quality Tier   ${qualityInfo.badgeText}")
         appendLine("  Format         ${qualityInfo.formatFormatted}")
         if (qualityInfo.bitDepthFormatted != null) {
@@ -186,14 +186,18 @@ fun MediaInfoSheet(
         appendLine("  Sample rate    $sampleRate")
         appendLine("  Channels       ${qualityInfo.channelLayoutFormatted ?: audioChannels}")
         appendLine("  Bitrate        $audioBitrate")
-        appendLine("  Decoder Engine ${if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform"}")
-        appendLine()
-        appendLine("SUBTITLES")
-        if (subtitles.isEmpty()) {
-            appendLine("  None")
-        } else {
-            subtitles.forEach { sub ->
-                appendLine("  %-14s %s".format(sub.label ?: sub.language ?: "Track ${sub.id}", sub.codec ?: "SRT"))
+        if (isAudio && item.sizeBytes > 0L) {
+            appendLine("  File Size      %.1f MB".format(item.sizeBytes / (1024f * 1024f)))
+        }
+        if (!isAudio) {
+            appendLine()
+            appendLine("SUBTITLES")
+            if (subtitles.isEmpty()) {
+                appendLine("  None")
+            } else {
+                subtitles.forEach { sub ->
+                    appendLine("  %-14s %s".format(sub.label ?: sub.language ?: "Track ${sub.id}", sub.codec ?: "SRT"))
+                }
             }
         }
     }
@@ -259,7 +263,7 @@ fun MediaInfoSheet(
                     }
 
                     // Audio Section
-                    SectionHeader(title = "AUDIO & DECODING")
+                    SectionHeader(title = if (isAudio) "AUDIO SPECIFICATIONS" else "AUDIO")
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         InfoCardTile("Quality Tier", qualityInfo.badgeText, Modifier.weight(1f))
                         InfoCardTile("Format", qualityInfo.formatFormatted, Modifier.weight(1f))
@@ -274,38 +278,43 @@ fun MediaInfoSheet(
                         InfoCardTile("Channels", qualityInfo.channelLayoutFormatted ?: audioChannels, Modifier.weight(1f))
                         InfoCardTile("Bitrate", audioBitrate, Modifier.weight(1f))
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    InfoCardTile(
-                        label = "Decoder Engine",
-                        value = if (qualityInfo.isHiRes || qualityInfo.isLossless) "Android Media3 + Native FFmpeg" else "Android Media3 Platform",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
 
-                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                    if (isAudio && item.sizeBytes > 0L) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoCardTile("File Size", "%.1f MB".format(item.sizeBytes / (1024f * 1024f)), Modifier.weight(1f))
+                            val ext = item.path.substringAfterLast('.', "").uppercase().ifBlank { container }
+                            InfoCardTile("Container", ext, Modifier.weight(1f))
+                        }
+                    }
 
-                    // Subtitles Section
-                    SectionHeader(title = "SUBTITLES")
-                    if (subtitles.isEmpty()) {
-                        InfoCardTile("Embedded", "None", Modifier.fillMaxWidth())
-                    } else {
-                        subtitles.chunked(2).forEach { pair ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                InfoCardTile(
-                                    label = pair[0].label ?: pair[0].language ?: "Track ${pair[0].id}",
-                                    value = pair[0].codec ?: "SRT",
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (pair.size > 1) {
+                    if (!isAudio) {
+                        Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+                        // Subtitles Section (only relevant for video)
+                        SectionHeader(title = "SUBTITLES")
+                        if (subtitles.isEmpty()) {
+                            InfoCardTile("Embedded", "None", Modifier.fillMaxWidth())
+                        } else {
+                            subtitles.chunked(2).forEach { pair ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     InfoCardTile(
-                                        label = pair[1].label ?: pair[1].language ?: "Track ${pair[1].id}",
-                                        value = pair[1].codec ?: "SRT",
+                                        label = pair[0].label ?: pair[0].language ?: "Track ${pair[0].id}",
+                                        value = pair[0].codec ?: "SRT",
                                         modifier = Modifier.weight(1f),
                                     )
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    if (pair.size > 1) {
+                                        InfoCardTile(
+                                            label = pair[1].label ?: pair[1].language ?: "Track ${pair[1].id}",
+                                            value = pair[1].codec ?: "SRT",
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
                         }
                     }
 
