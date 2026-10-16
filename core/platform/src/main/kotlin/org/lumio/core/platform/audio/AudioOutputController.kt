@@ -66,10 +66,25 @@ class AudioOutputController @Inject constructor(
                 audioManager.communicationDevice
             } else null
 
-            val list = rawDevices.map { dev ->
+            // Filter out non-media outputs like Earpiece (telephony call receiver)
+            val filteredRaw = rawDevices.filter { dev ->
+                dev.type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE &&
+                dev.type != AudioDeviceInfo.TYPE_TELEPHONY
+            }
+
+            val hasExternalAudio = filteredRaw.any {
+                it.type in listOf(
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_USB_HEADSET,
+                    AudioDeviceInfo.TYPE_USB_DEVICE,
+                )
+            }
+
+            val list = filteredRaw.map { dev ->
                 val type = when (dev.type) {
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> AudioDeviceType.SPEAKER
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioDeviceType.SPEAKER
 
                     AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
                     AudioDeviceInfo.TYPE_WIRED_HEADSET -> AudioDeviceType.WIRED_HEADPHONES
@@ -97,14 +112,10 @@ class AudioOutputController @Inject constructor(
 
                 val isSelected = if (currentCommunication != null) {
                     dev.id == currentCommunication.id
+                } else if (hasExternalAudio) {
+                    type in listOf(AudioDeviceType.BLUETOOTH, AudioDeviceType.WIRED_HEADPHONES, AudioDeviceType.USB)
                 } else {
-                    rawDevices.any {
-                        it.type in listOf(
-                            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                        )
-                    } && type in listOf(AudioDeviceType.BLUETOOTH, AudioDeviceType.WIRED_HEADPHONES)
+                    type == AudioDeviceType.SPEAKER
                 }
 
                 AudioOutputDevice(
@@ -121,6 +132,13 @@ class AudioOutputController @Inject constructor(
                 AudioOutputDevice(id = 0, name = "Default Speaker", type = AudioDeviceType.SPEAKER, isSelected = true),
             )
         }
+    }
+
+    fun getAudioDeviceInfoById(id: Int): AudioDeviceInfo? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == id }
+        }
+        return null
     }
 
     fun selectDevice(device: AudioOutputDevice): Boolean {
