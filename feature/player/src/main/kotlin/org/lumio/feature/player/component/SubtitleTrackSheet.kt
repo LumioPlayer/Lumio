@@ -167,19 +167,19 @@ fun SubtitleTrackSheet(
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(min = 320.dp, max = 460.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 580.dp)
-                .padding(16.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF18181C).copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                .widthIn(min = 320.dp, max = 440.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 480.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF16161A).copy(alpha = 0.98f),
+            border = null,
             shadowElevation = 16.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(14.dp),
             ) {
                 // Modal Header
                 Row(
@@ -799,14 +799,10 @@ fun SubtitleTrackSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(58.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF020617))
-                                    )
-                                )
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0F172A))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             contentAlignment = when (style.horizontalAlignment) {
                                 SubtitleHorizontalAlignment.LEFT -> Alignment.CenterStart
                                 SubtitleHorizontalAlignment.CENTER -> Alignment.Center
@@ -844,151 +840,97 @@ fun SubtitleTrackSheet(
                             )
                         }
 
-                        // Size Controls (Pills + Stepper)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                        // Font Size & Scale (Compact Side-by-Side Steppers)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            // Font Size
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = LumioTheme.colors.surfaceContainerHighest,
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Text(
-                                    text = "Font Size",
-                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = LumioTheme.colors.onSurface,
-                                )
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Surface(
-                                        onClick = { onSetFontSize((style.fontSizeSp - 2).coerceAtLeast(10)) },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = LumioTheme.colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Remove,
-                                            contentDescription = "Decrease Font Size",
-                                            tint = LumioTheme.colors.onSurface,
-                                            modifier = Modifier.size(24.dp).padding(4.dp),
-                                        )
-                                    }
                                     Text(
-                                        text = "${style.fontSizeSp} sp",
-                                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = LumioTheme.colors.primary,
+                                        text = "Size: ${style.fontSizeSp}sp",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = LumioTheme.colors.onSurface,
                                     )
-                                    Surface(
-                                        onClick = { onSetFontSize((style.fontSizeSp + 2).coerceAtMost(36)) },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = LumioTheme.colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = "Increase Font Size",
-                                            tint = LumioTheme.colors.onSurface,
-                                            modifier = Modifier.size(24.dp).padding(4.dp),
-                                        )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(
+                                            onClick = { onSetFontSize((style.fontSizeSp - 2).coerceAtLeast(10)) },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Remove,
+                                                contentDescription = "Decrease Font Size",
+                                                tint = LumioTheme.colors.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onSetFontSize((style.fontSizeSp + 2).coerceAtMost(36)) },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Increase Font Size",
+                                                tint = LumioTheme.colors.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                listOf(14 to "Small", 18 to "Normal", 22 to "Large", 28 to "Extra").forEach { (sz, label) ->
-                                    val isSelected = style.fontSizeSp == sz
-                                    Surface(
-                                        onClick = { onSetFontSize(sz) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = LumioTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            ),
-                                            color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 7.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
 
-                        // Scale Controls (Pills + Stepper)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            // Scale
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = LumioTheme.colors.surfaceContainerHighest,
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Text(
-                                    text = "Scale",
-                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = LumioTheme.colors.onSurface,
-                                )
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Surface(
-                                        onClick = { onSetScale(((style.scale - 0.1f) * 10).roundToInt() / 10f.coerceAtLeast(0.7f)) },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = LumioTheme.colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Remove,
-                                            contentDescription = "Decrease Scale",
-                                            tint = LumioTheme.colors.onSurface,
-                                            modifier = Modifier.size(24.dp).padding(4.dp),
-                                        )
-                                    }
                                     Text(
-                                        text = "${(style.scale * 100).toInt()}%",
-                                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = LumioTheme.colors.primary,
+                                        text = "Scale: ${(style.scale * 100).toInt()}%",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = LumioTheme.colors.onSurface,
                                     )
-                                    Surface(
-                                        onClick = { onSetScale(((style.scale + 0.1f) * 10).roundToInt() / 10f.coerceAtMost(1.8f)) },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = LumioTheme.colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = "Increase Scale",
-                                            tint = LumioTheme.colors.onSurface,
-                                            modifier = Modifier.size(24.dp).padding(4.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                listOf(0.8f to "80%", 1.0f to "100%", 1.2f to "120%", 1.5f to "150%").forEach { (sc, label) ->
-                                    val isSelected = Math.abs(style.scale - sc) < 0.05f
-                                    Surface(
-                                        onClick = { onSetScale(sc) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = LumioTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            ),
-                                            color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 7.dp),
-                                        )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(
+                                            onClick = { onSetScale(((style.scale - 0.1f) * 10).roundToInt() / 10f.coerceAtLeast(0.7f)) },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Remove,
+                                                contentDescription = "Decrease Scale",
+                                                tint = LumioTheme.colors.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onSetScale(((style.scale + 0.1f) * 10).roundToInt() / 10f.coerceAtMost(1.8f)) },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Increase Scale",
+                                                tint = LumioTheme.colors.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1178,48 +1120,24 @@ fun SubtitleTrackSheet(
 
 
 
-                                // Coarse adjustments
+                                // Stepper adjustments (-100ms, Reset, +100ms)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    listOf(-500L to "-500ms", -100L to "-100ms", 100L to "+100ms", 500L to "+500ms").forEach { (delta, btnText) ->
-                                        Surface(
-                                            onClick = { onAdjustDelay(delta) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = LumioTheme.colors.surface,
-                                            border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text(
-                                                text = btnText,
-                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                                color = LumioTheme.colors.onSurface,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(vertical = 6.dp),
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Fine-tuning & Reset row (±50ms)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Surface(
-                                        onClick = { onAdjustDelay(-50L) },
+                                        onClick = { onAdjustDelay(-100L) },
                                         shape = RoundedCornerShape(8.dp),
-                                        color = LumioTheme.colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                        color = LumioTheme.colors.surface,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
-                                            text = "-50ms",
-                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LumioTheme.colors.primary,
+                                            text = "-100ms",
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
                                             textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp),
+                                            modifier = Modifier.padding(vertical = 8.dp),
                                         )
                                     }
 
@@ -1227,31 +1145,29 @@ fun SubtitleTrackSheet(
                                         onClick = onResetDelay,
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.2f) else LumioTheme.colors.surface,
-                                        border = BorderStroke(1.dp, if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.5f) else LumioTheme.colors.outlineVariant),
                                         modifier = Modifier.weight(1.2f),
                                     ) {
                                         Text(
                                             text = "Reset (0ms)",
-                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                             color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                                             textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp),
+                                            modifier = Modifier.padding(vertical = 8.dp),
                                         )
                                     }
 
                                     Surface(
-                                        onClick = { onAdjustDelay(50L) },
+                                        onClick = { onAdjustDelay(100L) },
                                         shape = RoundedCornerShape(8.dp),
-                                        color = LumioTheme.colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                                        color = LumioTheme.colors.surface,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
-                                            text = "+50ms",
-                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LumioTheme.colors.primary,
+                                            text = "+100ms",
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
                                             textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp),
+                                            modifier = Modifier.padding(vertical = 8.dp),
                                         )
                                     }
                                 }
