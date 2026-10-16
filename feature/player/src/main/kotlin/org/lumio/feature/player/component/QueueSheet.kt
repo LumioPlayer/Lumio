@@ -121,30 +121,13 @@ fun QueueSheet(
     val initialScrollIndex = remember(currentIndex, queue.size) {
         (currentIndex - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
-    var isReorderMode by remember { mutableStateOf(false) }
-
     val activeItem = currentMediaItem ?: queue.getOrNull(currentIndex)
     val activeArtUri = activeItem?.let { it.uri.ifBlank { it.path } }
     val activePalette = rememberArtworkPalette(activeArtUri)
 
-    // Intercept overscroll so swiping up / scrolling within the list doesn't dismiss the sheet
-    val nestedScrollConnection = remember(listState) {
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
-            ): Offset {
-                return Offset(0f, available.y)
-            }
-        }
-    }
-
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { false },
     )
 
     LumioBottomSheet(
@@ -356,18 +339,6 @@ fun QueueSheet(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onMoveQueueItem != null || onRemoveQueueItem != null) {
-                        TextButton(
-                            onClick = { isReorderMode = !isReorderMode },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) {
-                            Text(
-                                text = if (isReorderMode) "Done" else "Edit",
-                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (isReorderMode) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.size(28.dp),
@@ -398,11 +369,11 @@ fun QueueSheet(
                     )
                 }
             } else {
+                val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .weight(1f, fill = true)
-                        .nestedScroll(nestedScrollConnection),
+                    modifier = Modifier.weight(1f, fill = true),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { realIndex, item ->
@@ -503,59 +474,6 @@ fun QueueSheet(
                                         color = LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha * 0.7f),
                                         modifier = Modifier.padding(start = 8.dp),
                                     )
-                                }
-
-                                if (isReorderMode && (onMoveQueueItem != null || onRemoveQueueItem != null)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    ) {
-                                        if (onMoveQueueItem != null) {
-                                            if (realIndex > 0) {
-                                                IconButton(
-                                                    onClick = { onMoveQueueItem(realIndex, realIndex - 1) },
-                                                    modifier = Modifier.size(28.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.KeyboardArrowUp,
-                                                        contentDescription = "Move Up",
-                                                        tint = LumioTheme.colors.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
-                                            } else {
-                                                Spacer(modifier = Modifier.size(28.dp))
-                                            }
-                                            if (realIndex < queue.lastIndex) {
-                                                IconButton(
-                                                    onClick = { onMoveQueueItem(realIndex, realIndex + 1) },
-                                                    modifier = Modifier.size(28.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                                        contentDescription = "Move Down",
-                                                        tint = LumioTheme.colors.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
-                                            } else {
-                                                Spacer(modifier = Modifier.size(28.dp))
-                                            }
-                                        }
-                                        if (onRemoveQueueItem != null && queue.size > 1) {
-                                            IconButton(
-                                                onClick = { onRemoveQueueItem(realIndex) },
-                                                modifier = Modifier.size(28.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Close,
-                                                    contentDescription = "Remove from Queue",
-                                                    tint = LumioTheme.colors.error.copy(alpha = 0.85f),
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
