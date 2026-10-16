@@ -206,10 +206,10 @@ fun LumioApp(
     }
 
     val startDestination: Route = remember {
-        if (initialExternalId != null && initialMediaIsAudio != true) {
+        if (initialExternalId != null) {
             Route.Player(
                 mediaItemId = initialExternalId,
-                isAudio = false,
+                isAudio = initialMediaIsAudio == true,
                 isExternal = true,
             )
         } else if (isOnboardingCompleted == false) {
@@ -227,7 +227,7 @@ fun LumioApp(
                 playerViewModel.loadMedia(initialMediaUri, callerMimeType = initialMediaMimeType)
                 sheetState.expand(coroutineScope)
             } else {
-                if (currentRouteName?.contains("Player") != true || navController.previousBackStackEntry != null) {
+                if (currentRouteName?.contains("Player") != true) {
                     navController.navigate(
                         Route.Player(
                             mediaItemId = encoded,
@@ -367,6 +367,11 @@ fun LumioApp(
                         initialIsAudio = false,
                         startOver = route.startOver,
                         suppressResumePrompt = route.suppressResumePrompt,
+                        viewModel = playerViewModel,
+                        onAudioModeMinimized = {
+                            sheetState.collapse(coroutineScope)
+                            navController.popBackStack()
+                        },
                         onBackClick = {
                             if (route.isExternal) {
                                 onFinishActivity()
@@ -539,6 +544,7 @@ fun LumioApp(
             hasBottomBar = isMainTab,
             bottomBarHeight = 80.dp,
             onSearchClick = {
+                sheetState.collapse(coroutineScope)
                 navController.navigate(Route.Search(filter = "AUDIO"))
             },
         )
@@ -617,7 +623,7 @@ private fun MainTabsScreen(
                     onMediaClick = { item -> onMediaClick(item, false) },
                     onPlayAsAudio = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onSearchClick = { navController.navigate(Route.Search(filter = "VIDEOS")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
@@ -635,6 +641,7 @@ private fun MainTabsScreen(
                     onBackClick = {
                         coroutineScope.launch { pagerState.scrollToPage(0) }
                     },
+                    onSearchClick = { navController.navigate(Route.Search(filter = "FOLDERS")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
                 )
