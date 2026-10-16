@@ -816,6 +816,25 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private var _lastNonOffSubtitleTrackId: String? = null
+
+    fun toggleSubtitles() {
+        val current = _uiState.value.tracksState.selectedSubtitleTrackId
+        if (current != null && current != "off") {
+            _lastNonOffSubtitleTrackId = current
+            selectSubtitleTrack(null)
+        } else {
+            val candidate = _lastNonOffSubtitleTrackId
+                ?: _uiState.value.tracksState.subtitleTracks.firstOrNull()?.id
+                ?: _externalSubtitleTracks.firstOrNull()?.id
+            if (candidate != null) {
+                selectSubtitleTrack(candidate)
+            } else {
+                showSheet(ActiveSheet.SUBTITLE_TRACKS)
+            }
+        }
+    }
+
     fun selectSecondarySubtitleTrack(trackId: String?) {
         if (trackId == null || trackId == "off") {
             _secondarySubtitleCues = emptyList()
@@ -1910,10 +1929,13 @@ class PlayerViewModel @Inject constructor(
 
     fun selectAudioOutputDevice(device: org.lumio.core.platform.audio.AudioOutputDevice) {
         audioOutputController?.selectDevice(device)
+        val rawDevice = audioOutputController?.getAudioDeviceInfoById(device.id)
+        playbackEngine.setPreferredAudioDevice(rawDevice)
     }
 
     fun clearAudioDeviceOverride() {
         audioOutputController?.clearDeviceOverride()
+        playbackEngine.setPreferredAudioDevice(null)
     }
 
     fun openSoundSettings() {
