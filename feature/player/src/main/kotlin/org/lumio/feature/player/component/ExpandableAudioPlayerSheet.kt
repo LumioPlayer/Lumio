@@ -8,7 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -221,6 +223,8 @@ fun ExpandableAudioPlayerSheet(
         }
     }
 
+    val dismissOffsetX = remember { Animatable(0f) }
+
     val velocityTracker = remember { VelocityTracker() }
     val miniPlayerDragModifier = Modifier.pointerInput(collapsedY) {
         detectVerticalDragGestures(
@@ -247,6 +251,41 @@ fun ExpandableAudioPlayerSheet(
         )
     }
 
+    val miniPlayerHorizontalDismissModifier = Modifier.pointerInput(Unit) {
+        detectHorizontalDragGestures(
+            onDragEnd = {
+                if (kotlin.math.abs(dismissOffsetX.value) > 110f) {
+                    val target = if (dismissOffsetX.value > 0) 650f else -650f
+                    coroutineScope.launch {
+                        dismissOffsetX.animateTo(target, tween(200, easing = FastOutSlowInEasing))
+                        viewModel.dismissMedia()
+                        sheetState.collapse(coroutineScope)
+                        dismissOffsetX.snapTo(0f)
+                    }
+                } else {
+                    coroutineScope.launch {
+                        dismissOffsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                    }
+                }
+            },
+            onDragCancel = {
+                coroutineScope.launch {
+                    dismissOffsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                }
+            },
+            onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                coroutineScope.launch {
+                    dismissOffsetX.snapTo(dismissOffsetX.value + dragAmount)
+                }
+            },
+        )
+    }
+
+    val containerAlpha = if (currentFraction < 0.2f) {
+        (1f - (kotlin.math.abs(dismissOffsetX.value) / 380f)).coerceIn(0f, 1f)
+    } else 1f
+
     Box(
         modifier = modifier.fillMaxSize(),
     ) {
@@ -255,26 +294,30 @@ fun ExpandableAudioPlayerSheet(
                 .fillMaxWidth()
                 .height(currentSheetHeight)
                 .padding(horizontal = horizontalPadding)
-                .offset { IntOffset(0, offsetY.roundToInt()) },
+                .offset { IntOffset(dismissOffsetX.value.roundToInt(), offsetY.roundToInt()) }
+                .graphicsLayer {
+                    alpha = containerAlpha
+                },
             shape = RoundedCornerShape(cornerRadius),
             color = containerColor,
-            border = if (currentFraction < 0.15f) {
-                BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f * (1f - currentFraction * 6.6f)))
-            } else null,
+            border = null,
             shadowElevation = elevation,
-            tonalElevation = (2 * (1f - currentFraction)).dp,
+            tonalElevation = (3 * (1f - currentFraction)).dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Layer 1: Full Audio Player
-                if (currentFraction > 0.03f) {
-                    val fullPlayerAlpha = ((currentFraction - 0.10f) / 0.35f).coerceIn(0f, 1f)
-                    val fullPlayerTranslationY = (1f - currentFraction) * with(density) { 36.dp.toPx() }
+                if (currentFraction > 0.05f) {
+                    val fullPlayerAlpha = ((currentFraction - 0.15f) / 0.50f).coerceIn(0f, 1f)
+                    val fullPlayerTranslationY = (1f - currentFraction) * with(density) { 56.dp.toPx() }
+                    val fullPlayerScale = 0.92f + (0.08f * currentFraction)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
                                 alpha = fullPlayerAlpha
                                 translationY = fullPlayerTranslationY
+                                scaleX = fullPlayerScale
+                                scaleY = fullPlayerScale
                             },
                     ) {
                         LumioAudioPlayer(
@@ -313,16 +356,19 @@ fun ExpandableAudioPlayerSheet(
                 }
 
                 // Layer 2: Mini Player
-                if (currentFraction < 0.95f) {
-                    val miniPlayerAlpha = (1f - (currentFraction / 0.18f)).coerceIn(0f, 1f)
+                if (currentFraction < 0.85f) {
+                    val miniPlayerAlpha = (1f - (currentFraction / 0.35f)).coerceIn(0f, 1f)
+                    val miniPlayerTranslationY = -currentFraction * with(density) { 20.dp.toPx() }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(miniPlayerHeightDp)
                             .align(Alignment.TopCenter)
                             .then(miniPlayerDragModifier)
+                            .then(miniPlayerHorizontalDismissModifier)
                             .graphicsLayer {
                                 alpha = miniPlayerAlpha
+                                translationY = miniPlayerTranslationY
                             },
                     ) {
                         LumioMiniPlayer(
