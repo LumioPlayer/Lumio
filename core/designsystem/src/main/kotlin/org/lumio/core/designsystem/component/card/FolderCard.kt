@@ -3,9 +3,7 @@ package org.lumio.core.designsystem.component.card
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,8 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,16 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
@@ -90,15 +82,6 @@ fun FolderCard(
     )
 
     val categoryIcon = getFolderCategoryIcon(folder)
-    val hasThumbnails = folder.previewUris.isNotEmpty()
-    val folderPalette = remember(folder.name, folder.path) {
-        getPlaceholderPalette(folder.name.ifBlank { folder.path })
-    }
-    val folderGradient = remember(folderPalette) {
-        Brush.linearGradient(
-            colors = listOf(folderPalette.topColor, folderPalette.bottomColor),
-        )
-    }
 
     val baseModifier = if (modifier == Modifier) Modifier.width(160.dp) else modifier
 
@@ -119,83 +102,47 @@ fun FolderCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
                 .clip(LumioTheme.customShapes.mediaCard)
-                .background(folderGradient),
+                .background(LumioTheme.colors.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            // Frosted glass center badge with category icon (always present as vibrant, elegant fallback)
+            // Elegant Frosted Glass Center Folder Emblem
             Box(
                 modifier = Modifier
-                    .size(50.dp)
+                    .size(54.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .border(1.5.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(16.dp)),
+                    .background(LumioTheme.colors.primaryContainer.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = categoryIcon,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp),
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(28.dp),
                 )
             }
-
-            // Cover preview image on top if available (e.g. video frame or embedded album art)
-            if (hasThumbnails) {
-                AsyncImage(
-                    model = folder.previewUris[0],
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            // Subtle Bottom Gradient Scrim
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.55f),
-                            ),
-                        ),
-                    ),
-            )
 
             // Material 3 Expressive Count Badge
             if (folder.itemCount > 0) {
                 Surface(
                     shape = LumioTheme.customShapes.pill,
-                    color = if (hasThumbnails) Color.Black.copy(alpha = 0.65f) else LumioTheme.colors.surface.copy(alpha = 0.90f),
-                    border = BorderStroke(
-                        width = 0.5.dp,
-                        color = if (hasThumbnails) Color.White.copy(alpha = 0.25f) else LumioTheme.colors.outlineVariant.copy(alpha = 0.35f),
-                    ),
+                    color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.85f),
+                    border = null,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            imageVector = categoryIcon,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary,
-                            modifier = Modifier.size(11.dp),
-                        )
                         Text(
                             text = if (folder.itemCount == 1) "1 item" else "${folder.itemCount} items",
                             style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.sp,
                             ),
-                            color = if (hasThumbnails) Color.White else LumioTheme.colors.onSurface,
+                            color = LumioTheme.colors.onSurfaceVariant,
                         )
                     }
                 }
