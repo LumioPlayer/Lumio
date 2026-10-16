@@ -280,7 +280,7 @@ fun SearchScreen(
                     selected = isSelected,
                     onClick = { onFilterSelect(filter) },
                     shape = LumioTheme.customShapes.pill,
-                    border = BorderStroke(1.dp, if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant),
+                    border = null,
                     leadingIcon = {
                         when (filter) {
                             SearchFilter.ALL -> null
