@@ -217,8 +217,8 @@ object ArtworkColorExtractor {
         var highestScore = -1f
         var bestBinKey = -1
         var dominantBinKey = -1
-        var maxCount = -1
-
+        var maxAreaWeight = -1f
+        // Pass 1: find overall dominant non-extreme color by pixel mass
         for (binKey in 0 until 32768) {
             val count = histogram[binKey]
             if (count == 0) continue
@@ -235,17 +235,22 @@ object ArtworkColorExtractor {
             val sat = hsv[1]
             val value = hsv[2]
 
-            // Track dominant non-extreme color
-            if (value in 0.12f..0.92f && count > maxCount) {
-                maxCount = count
-                dominantBinKey = binKey
+            // Dominant color: exclude near-black and blown-out white, favor true dominant area
+            if (value in 0.15f..0.92f && sat >= 0.08f) {
+                // Weight slightly towards colorfulness without letting a 2-pixel anomaly win
+                val areaWeight = count.toFloat() * (0.75f + sat * 0.25f)
+                if (areaWeight > maxAreaWeight) {
+                    maxAreaWeight = areaWeight
+                    dominantBinKey = binKey
+                }
             }
 
-            // Saturation scoring: penalize extreme darks/whites and favor vivid mid-tones
-            if (value in 0.20f..0.90f && sat > 0.15f) {
-                val satWeight = sat * sat
-                val valueSweetSpot = 1f - Math.abs(value - 0.55f)
-                val score = count.toFloat() * (0.3f + satWeight * 0.7f) * valueSweetSpot
+            // Vibrant accent: vivid colors that have at least moderate presence (>1% of valid pixels or >20 count)
+            if (value in 0.25f..0.88f && sat in 0.25f..0.95f && count >= 8) {
+                val satWeight = sat * 1.2f
+                val valueSweetSpot = 1f - Math.abs(value - 0.55f) * 0.8f
+                // Area presence is crucial: require logarithmic or proportional mass
+                val score = kotlin.math.ln(count.toFloat() + 1f) * satWeight * valueSweetSpot
                 if (score > highestScore) {
                     highestScore = score
                     bestBinKey = binKey
@@ -253,8 +258,8 @@ object ArtworkColorExtractor {
             }
         }
 
-        val chosenVibrantBin = if (bestBinKey != -1) bestBinKey else dominantBinKey.takeIf { it != -1 } ?: 0
-        val chosenDominantBin = if (dominantBinKey != -1) dominantBinKey else chosenVibrantBin
+        val chosenDominantBin = if (dominantBinKey != -1) dominantBinKey else (bestBinKey.takeIf { it != -1 } ?: 0)
+        val chosenVibrantBin = if (bestBinKey != -1) bestBinKey else chosenDominantBin
 
         val domR5 = (chosenDominantBin ushr 10) and 0x1F
         val domG5 = (chosenDominantBin ushr 5) and 0x1F
