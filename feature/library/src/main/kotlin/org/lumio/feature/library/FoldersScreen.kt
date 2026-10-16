@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.AlertDialog
@@ -641,6 +642,7 @@ class FoldersViewModel @Inject constructor(
 fun FoldersRoute(
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
+    onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -693,6 +695,7 @@ fun FoldersRoute(
         onMediaFilterChange = viewModel::setMediaFilter,
         onMediaClick = onMediaClick,
         onPlayQueue = viewModel::playQueue,
+        onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
@@ -744,6 +747,7 @@ fun FoldersScreen(
     onMediaFilterChange: (FolderMediaFilter) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
+    onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
@@ -1130,6 +1134,43 @@ fun FoldersScreen(
                             }
                         }
                     }
+                    HorizontalDivider(
+                        color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+
+                    Text(
+                        text = "Layout Density",
+                        style = LumioTheme.typography.labelMedium,
+                        color = LumioTheme.colors.primary,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                    listOf("GRID" to "Grid View", "LIST" to "Compact List", "DETAILED" to "Detailed Cards").forEach { (mode, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onViewModeChange(mode)
+                                    showSortDialog = false
+                                }
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                style = LumioTheme.typography.bodyMedium,
+                                color = if (viewMode == mode) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                            )
+                            if (viewMode == mode) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.primary,
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1177,47 +1218,39 @@ fun FoldersScreen(
                     },
                 )
             } else {
+                val folderStatsSubtitle = if (isAtRoot) {
+                    val count = contents.subfolders.size
+                    "$count folders"
+                } else {
+                    "${contents.mediaFiles.size} items"
+                }
                 LumioTopBar(
                     title = topBarTitle,
+                    subtitle = folderStatsSubtitle,
                     onBackClick = if (!isAtRoot) onNavigateUp else null,
                     actions = {
+                        IconButton(onClick = onSearchClick) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search Files",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+
                         // Folder Mode Toggle Button (Media Folders vs Directory Tree)
                         IconButton(onClick = onToggleDisplayMode) {
                             Icon(
                                 imageVector = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) Icons.Default.FolderShared else Icons.Default.Folder,
                                 contentDescription = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Switch to All Folders" else "Switch to Media Folders",
-                                tint = LumioTheme.colors.primary,
+                                tint = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                             )
                         }
 
-                        // View Mode Toggle Button
-                        IconButton(
-                            onClick = {
-                                val nextMode = when (viewMode) {
-                                    "GRID" -> "LIST"
-                                    "LIST" -> "DETAILED"
-                                    else -> "GRID"
-                                }
-                                onViewModeChange(nextMode)
-                            },
-                        ) {
-                            val icon = when (viewMode) {
-                                "LIST" -> Icons.AutoMirrored.Filled.ViewList
-                                "DETAILED" -> Icons.Default.ViewStream
-                                else -> Icons.Default.GridView
-                            }
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = "View Mode",
-                                tint = LumioTheme.colors.onSurface,
-                            )
-                        }
-
-                        // Sort Button
+                        // Consolidated View & Sort Menu
                         IconButton(onClick = { showSortDialog = true }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = "Sort",
+                                contentDescription = "View & Sort Options",
                                 tint = LumioTheme.colors.onSurface,
                             )
                         }
