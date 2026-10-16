@@ -145,6 +145,7 @@ fun PlaybackControls(
     onResetAudioDelay: () -> Unit = {},
     onMenuOpenChange: (Boolean) -> Unit = {},
     onCycleDecoderPriority: () -> Unit = {},
+    onToggleSubtitles: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -203,17 +204,13 @@ fun PlaybackControls(
             ) {
                 IconButton(
                     onClick = onBackClick,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = Color.White,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
 
@@ -245,64 +242,53 @@ fun PlaybackControls(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Lock Screen Action
                     IconButton(
                         onClick = onToggleLock,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.50f))
-                            .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.LockOpen,
                             contentDescription = "Lock Screen",
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
 
                     // Audio Mode Action
                     IconButton(
                         onClick = onToggleAudioMode,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.50f))
-                            .border(
-                                BorderStroke(
-                                    0.6.dp,
-                                    if (uiState.forceAudioMode) VideoOverlayAccent else Color.White.copy(alpha = 0.20f),
-                                ),
-                                CircleShape,
-                            ),
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Headphones,
                             contentDescription = "Audio Mode",
                             tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
+
+                    // Screencast (Google Cast / Miracast)
+                    ScreencastButton(
+                        tint = Color.White,
+                        iconSize = 22.dp,
+                        buttonSize = 36.dp,
+                    )
 
                     // Video Settings / More Options Menu
                     Box {
                         IconButton(
                             onClick = { showMoreMenu = true },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.50f))
-                                .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)), CircleShape),
+                            modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
                                 contentDescription = "More Options",
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
 
@@ -348,6 +334,21 @@ fun PlaybackControls(
                             onClick = {
                                 showMoreMenu = false
                                 onShowSheet(ActiveSheet.SLEEP_TIMER)
+                            },
+                        )
+
+                        DropdownMenuItem(
+                            text = { Text("Subtitle Settings", color = Color.White) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.ClosedCaption,
+                                    contentDescription = null,
+                                    tint = VideoOverlayAccent,
+                                )
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                onShowSheet(ActiveSheet.SUBTITLE_STYLES)
                             },
                         )
 
@@ -820,13 +821,13 @@ fun PlaybackControls(
                                         PlayerQuickAction.SUBTITLES -> {
                                             val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
                                             IconButton(
-                                                onClick = { onShowSheet(ActiveSheet.SUBTITLE_TRACKS) },
+                                                onClick = onToggleSubtitles,
                                                 modifier = Modifier.size(38.dp),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.ClosedCaption,
-                                                    contentDescription = "Subtitles",
-                                                    tint = if (hasSubtitle) VideoOverlayAccent else Color.White,
+                                                    contentDescription = if (hasSubtitle) "Turn Subtitles Off" else "Turn Subtitles On",
+                                                    tint = if (hasSubtitle) VideoOverlayAccent else Color.White.copy(alpha = 0.55f),
                                                     modifier = Modifier.size(20.dp),
                                                 )
                                             }
