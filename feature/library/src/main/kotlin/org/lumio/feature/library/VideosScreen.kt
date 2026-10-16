@@ -5,8 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -622,6 +626,7 @@ fun VideosScreen(
         } else {
             LumioTopBar(
                 title = "Videos",
+                subtitle = "${videos.size} videos",
                 actions = {
                     IconButton(onClick = onSearchClick) {
                         Icon(
@@ -910,65 +915,96 @@ private fun ResumeWatchingBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val progress = position.progressPercentage / 100f
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = LumioTheme.customShapes.mediaCard,
-        color = LumioTheme.colors.surfaceContainer,
+        shape = LumioTheme.customShapes.cardLarge,
+        color = LumioTheme.colors.surfaceContainerHigh,
         tonalElevation = 2.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .size(width = 80.dp, height = 48.dp)
-                    .clip(LumioTheme.customShapes.control),
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsyncImage(
-                    model = mediaItem.uri,
-                    contentDescription = mediaItem.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Surface(
-                    shape = LumioTheme.customShapes.indicator,
-                    color = LumioTheme.colors.scrim.copy(alpha = 0.6f),
-                    modifier = Modifier.align(Alignment.Center).size(24.dp),
+                Box(
+                    modifier = Modifier
+                        .size(width = 84.dp, height = 52.dp)
+                        .clip(LumioTheme.customShapes.control)
+                        .background(LumioTheme.colors.surfaceContainerHighest),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.onPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    AsyncImage(
+                        model = mediaItem.uri.ifBlank { mediaItem.path },
+                        contentDescription = mediaItem.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.3f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = LumioTheme.colors.primary,
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.onPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                     }
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "RESUME WATCHING",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = LumioTheme.colors.primary,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = mediaItem.title,
+                        style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val remainingMs = (position.durationMs - position.positionMs).coerceAtLeast(0L)
+                    val remainingMin = remainingMs / 60_000L
+                    val timeText = if (remainingMin > 0) "$remainingMin min left" else "Almost finished"
+                    Text(
+                        text = timeText,
+                        style = LumioTheme.typography.labelSmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Resume Watching",
-                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            if (progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
                     color = LumioTheme.colors.primary,
-                )
-                Text(
-                    text = mediaItem.title,
-                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val remainingMs = (position.durationMs - position.positionMs).coerceAtLeast(0L)
-                Text(
-                    text = "${TimeFormatter.formatDuration(remainingMs)} left",
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
+                    trackColor = LumioTheme.colors.surfaceContainerHighest,
                 )
             }
         }
