@@ -124,17 +124,30 @@ object AudioQualityResolver {
         val badgeText = when (tier) {
             AudioQualityTier.HI_RES_LOSSLESS -> "Hi-Res Lossless"
             AudioQualityTier.LOSSLESS -> "Lossless"
-            AudioQualityTier.HIGH_QUALITY -> "High Quality"
-            AudioQualityTier.STANDARD -> "Audio"
+            AudioQualityTier.HIGH_QUALITY -> if (format != "Audio") format else "High Quality"
+            AudioQualityTier.STANDARD -> if (format != "Audio") format else "Standard"
         }
 
         val summaryParts = mutableListOf<String>()
-        summaryParts.add(badgeText)
-        if (bitDepthFormatted != null) summaryParts.add(bitDepthFormatted)
-        if (sampleRateFormatted != null) summaryParts.add(sampleRateFormatted)
-        if (format != "Audio") summaryParts.add(format)
+        when (tier) {
+            AudioQualityTier.HI_RES_LOSSLESS, AudioQualityTier.LOSSLESS -> {
+                summaryParts.add(badgeText)
+                if (sampleRateFormatted != null) summaryParts.add(sampleRateFormatted)
+                if (format != "Audio" && format != "Lossless") summaryParts.add(format)
+            }
+            AudioQualityTier.HIGH_QUALITY, AudioQualityTier.STANDARD -> {
+                if (format != "Audio") {
+                    summaryParts.add(format)
+                }
+                if (bitrateFormatted != null) {
+                    summaryParts.add(bitrateFormatted)
+                } else if (sampleRateFormatted != null) {
+                    summaryParts.add(sampleRateFormatted)
+                }
+            }
+        }
 
-        val fullSummary = summaryParts.joinToString(" • ")
+        val fullSummary = if (summaryParts.isNotEmpty()) summaryParts.joinToString(" • ") else badgeText
 
         return AudioQualityInfo(
             tier = tier,
