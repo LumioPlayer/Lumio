@@ -448,10 +448,7 @@ private fun OnboardingPermissionPage(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             color = LumioTheme.colors.surfaceContainerLow,
-            border = BorderStroke(
-                0.5.dp,
-                LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-            ),
+            border = null,
         ) {
             Column(
                 modifier = Modifier
@@ -498,7 +495,7 @@ private fun OnboardingPermissionPage(
                     }
                 }
 
-                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.12f), thickness = 0.5.dp)
 
                 Text(
                     text = "Lumio indexes your files directly on your device. Zero telemetry, zero uploads, and no external tracking.",
@@ -521,10 +518,7 @@ private fun GestureGuideRow(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = LumioTheme.colors.surfaceContainerLow,
-        border = BorderStroke(
-            0.5.dp,
-            LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-        ),
+        border = null,
     ) {
         Row(
             modifier = Modifier
