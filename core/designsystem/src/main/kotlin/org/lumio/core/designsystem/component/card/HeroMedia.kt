@@ -87,10 +87,6 @@ fun HeroMedia(
                 scaleY = scale
             }
             .clip(LumioTheme.customShapes.cardLarge)
-            .border(
-                BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                shape = LumioTheme.customShapes.cardLarge,
-            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
