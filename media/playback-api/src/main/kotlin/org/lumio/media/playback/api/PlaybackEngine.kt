@@ -61,6 +61,7 @@ interface PlaybackEngine {
     fun setSubtitleDelay(delayMs: Long)
     fun setAudioDelay(delayMs: Long)
     fun setSleepTimer(minutes: Int?)
+    fun setPreferredAudioDevice(deviceInfo: Any?) {}
 
     fun attachVideoOutput(output: Any)
     fun detachVideoOutput()
