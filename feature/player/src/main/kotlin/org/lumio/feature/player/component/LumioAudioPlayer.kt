@@ -344,10 +344,19 @@ fun LumioAudioPlayer(
             .background(LumioTheme.colors.background)
             .background(
                 Brush.verticalGradient(
-                    colors = gradientColors,
+                    0.0f to animatedDominant.copy(alpha = if (isDark) 0.50f else 0.22f),
+                    0.35f to animatedSecondary.copy(alpha = if (isDark) 0.28f else 0.12f),
+                    0.68f to animatedDarkBase.copy(alpha = if (isDark) 0.88f else 0.50f),
+                    1.0f to LumioTheme.colors.background,
                 ),
             ),
     ) {
+        // Metallic Particle Shimmer Layer (ultra-lightweight, 0% CPU on low-end)
+        MetallicParticlesBackground(
+            dominantColor = animatedDominant,
+            modifier = Modifier.fillMaxSize(),
+            particleCount = 28,
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -418,6 +427,12 @@ fun LumioAudioPlayer(
                         )
                     }
 
+                    ScreencastButton(
+                        tint = LumioTheme.colors.onSurface,
+                        iconSize = 24.dp,
+                        buttonSize = 40.dp,
+                    )
+
                     Box {
                         IconButton(onClick = { showActionMenu = true }) {
                             Icon(
@@ -455,6 +470,21 @@ fun LumioAudioPlayer(
                             onClick = {
                                 showActionMenu = false
                                 onShowSheet(ActiveSheet.LYRICS)
+                            },
+                        )
+
+                        DropdownMenuItem(
+                            text = { Text("Audio Output", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                )
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.AUDIO_OUTPUT)
                             },
                         )
 
@@ -520,7 +550,8 @@ fun LumioAudioPlayer(
                     // Artwork Container with Ambient Glow & Gesture Zone
                     Box(
                         modifier = Modifier
-                            .sizeIn(maxWidth = 280.dp, maxHeight = 280.dp)
+                            .fillMaxWidth(0.85f)
+                            .widthIn(max = 330.dp)
                             .aspectRatio(1f)
                             .pointerInput(Unit) {
                                 detectDragGestures(
