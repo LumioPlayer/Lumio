@@ -751,11 +751,8 @@ private fun ThemePickerDialog(
                             onThemeSelected(option.theme)
                         },
                         shape = LumioTheme.customShapes.control,
-                        color = if (isSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
-                        ),
+                        color = if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                        border = null,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -770,7 +767,6 @@ private fun ThemePickerDialog(
                                 modifier = Modifier
                                     .clip(LumioTheme.customShapes.pill)
                                     .background(option.background)
-                                    .border(BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)), LumioTheme.customShapes.pill)
                                     .padding(horizontal = 6.dp, vertical = 5.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
