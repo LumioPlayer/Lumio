@@ -1360,6 +1360,16 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    override fun setPreferredAudioDevice(deviceInfo: Any?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                player.setPreferredAudioDevice(deviceInfo as? android.media.AudioDeviceInfo)
+            } catch (e: Exception) {
+                LumioLog.w("Media3PlaybackEngine", "Failed to setPreferredAudioDevice: ${e.message}")
+            }
+        }
+    }
+
     override fun release() {
         unregisterNoisyReceiver()
         loadJob?.cancel()
