@@ -39,42 +39,39 @@ fun AudioQualityBadge(
 ) {
     val haptic = LocalHapticFeedback.current
 
-    val (badgeBg, borderStroke, contentColor, icon) = when (qualityInfo.tier) {
+    val (badgeBg, contentColor, icon) = when (qualityInfo.tier) {
         AudioQualityTier.HI_RES_LOSSLESS -> {
             val bg = Brush.horizontalGradient(
                 colors = listOf(
-                    Color(0xFFF59E0B).copy(alpha = 0.22f),
-                    Color(0xFFD97706).copy(alpha = 0.16f),
+                    Color(0xFFF59E0B).copy(alpha = 0.20f),
+                    Color(0xFFD97706).copy(alpha = 0.15f),
                 ),
             )
-            val stroke = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f))
             val textCol = Color(0xFFFBBF24)
             val ic = Icons.Default.AutoAwesome
-            Quadruple(bg, stroke, textCol, ic)
+            Triple(bg, textCol, ic)
         }
         AudioQualityTier.LOSSLESS -> {
             val bg = Brush.horizontalGradient(
                 colors = listOf(
-                    Color(0xFF06B6D4).copy(alpha = 0.20f),
+                    Color(0xFF06B6D4).copy(alpha = 0.18f),
                     Color(0xFF0891B2).copy(alpha = 0.14f),
                 ),
             )
-            val stroke = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.50f))
             val textCol = Color(0xFF22D3EE)
             val ic = Icons.Default.GraphicEq
-            Quadruple(bg, stroke, textCol, ic)
+            Triple(bg, textCol, ic)
         }
         AudioQualityTier.HIGH_QUALITY -> {
             val bg = Brush.horizontalGradient(
                 colors = listOf(
-                    LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.85f),
-                    LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.85f),
+                    LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.75f),
+                    LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.75f),
                 ),
             )
-            val stroke = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
-            val textCol = LumioTheme.colors.onSurfaceVariant
+            val textCol = LumioTheme.colors.onSurface
             val ic = Icons.Default.HighQuality
-            Quadruple(bg, stroke, textCol, ic)
+            Triple(bg, textCol, ic)
         }
         AudioQualityTier.STANDARD -> {
             val bg = Brush.horizontalGradient(
@@ -83,16 +80,15 @@ fun AudioQualityBadge(
                     LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.70f),
                 ),
             )
-            val stroke = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.25f))
-            val textCol = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f)
+            val textCol = LumioTheme.colors.onSurfaceVariant
             val ic = Icons.Default.GraphicEq
-            Quadruple(bg, stroke, textCol, ic)
+            Triple(bg, textCol, ic)
         }
     }
 
     Surface(
         shape = LumioTheme.customShapes.pill,
-        border = borderStroke,
+        border = null,
         color = Color.Transparent,
         modifier = modifier
             .clip(LumioTheme.customShapes.pill)
