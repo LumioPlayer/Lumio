@@ -883,6 +883,7 @@ fun AudioScreen(
         } else {
             LumioTopBar(
                 title = "Audio",
+                subtitle = "${songs.size} tracks",
                 actions = {
                     IconButton(onClick = onSearchClick) {
                         Icon(
