@@ -128,16 +128,20 @@ fun MediaArtworkPlaceholder(
         lower.contains("flac") || lower.contains("wav") || lower.contains("alac") || lower.contains("aiff")
     }
 
+    val containerHigh = LumioTheme.colors.surfaceContainerHigh
+    val surfaceContainer = LumioTheme.colors.surfaceContainer
+    val themeGradient = remember(containerHigh, surfaceContainer) {
+        Brush.linearGradient(
+            colors = listOf(containerHigh, surfaceContainer),
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(palette.topColor, palette.bottomColor),
-                    start = Offset.Zero,
-                    end = Offset.Infinite,
-                ),
-            ),
+            .background(themeGradient),
         contentAlignment = Alignment.Center,
     ) {
         if (isCompact) {
