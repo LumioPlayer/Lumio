@@ -249,7 +249,6 @@ fun PlaylistDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = LumioTheme.customShapes.cardLarge,
                         color = LumioTheme.colors.surfaceContainer,
-                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
                     ) {
                         Column(
                             modifier = Modifier
@@ -263,7 +262,7 @@ fun PlaylistDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${items.size} tracks • ${TimeFormatter.formatDuration(totalDurationMs)}",
+                                text = "${items.size} ${if (items.size == 1) "track" else "tracks"} • ${TimeFormatter.formatDuration(totalDurationMs)}",
                                 style = LumioTheme.typography.bodyMedium,
                                 color = LumioTheme.colors.onSurfaceVariant,
                             )
@@ -299,9 +298,9 @@ fun PlaylistDetailScreen(
                                             .weight(1f)
                                             .height(44.dp),
                                         shape = LumioTheme.customShapes.pill,
-                                        border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.6f)),
+                                        border = null,
                                         colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.5f),
+                                            containerColor = LumioTheme.colors.surfaceContainerHigh,
                                             contentColor = LumioTheme.colors.onSurface,
                                         ),
                                     ) {
@@ -337,8 +336,7 @@ fun PlaylistDetailScreen(
                                 .fillMaxWidth()
                                 .clip(LumioTheme.customShapes.mediaCard)
                                 .clickable { onMediaClick(item) }
-                                .background(LumioTheme.colors.surfaceContainer.copy(alpha = 0.6f))
-                                .border(BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)), LumioTheme.customShapes.mediaCard)
+                                .background(LumioTheme.colors.surfaceContainer)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
