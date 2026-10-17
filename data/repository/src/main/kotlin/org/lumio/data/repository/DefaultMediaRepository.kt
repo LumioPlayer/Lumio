@@ -38,10 +38,14 @@ import android.content.Context
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.lumio.core.platform.storage.FileDeletionHelper
+import org.lumio.core.platform.storage.DeletionResult
+import org.lumio.core.logging.LumioLog
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+
+private const val TAG = "DefaultMediaRepository"
 
 @Singleton
 class DefaultMediaRepository @Inject constructor(
@@ -242,19 +246,15 @@ class DefaultMediaRepository @Inject constructor(
             try {
                 val entity = mediaDao.getMediaItem(id).first()
                 if (entity != null) {
-                    if (entity.path.isNotBlank()) {
-                        val file = File(entity.path)
-                        if (file.exists() && file.isFile) {
-                            file.delete()
-                        }
-                    }
-                    if (entity.uri.isNotBlank() && entity.uri.startsWith("content://")) {
-                        try {
-                            context.contentResolver.delete(Uri.parse(entity.uri), null, null)
-                        } catch (_: Exception) {}
+                    val result = FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
+                    if (result is DeletionResult.RequiresConsent) {
+                        LumioLog.w(TAG, "deleteMediaItem requires user consent for $id; postponing entity removal")
+                        return@withContext
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "Error deleting file for $id: ${e.message}")
+            }
         }
         mediaDao.deleteMediaItem(id)
         playbackPositionDao.deletePosition(id)

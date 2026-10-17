@@ -30,6 +30,19 @@ object FileDeletionHelper {
         // If URI is file scheme or missing, or not a content URI, try finding MediaStore content URI
         val effectivePath = path?.removePrefix("file://") ?: if (uri?.scheme == "file") uri?.path else null
 
+        // If the physical file is already gone from disk, clean up any stale MediaStore entry and return Success
+        if (!effectivePath.isNullOrBlank() && effectivePath.startsWith("/")) {
+            val fileObj = File(effectivePath)
+            if (!fileObj.exists()) {
+                if (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (_: Exception) {}
+                }
+                return DeletionResult.Success
+            }
+        }
+
         if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
             if (!effectivePath.isNullOrBlank()) {
                 val mediaStoreUri = findMediaStoreUri(context, effectivePath)
