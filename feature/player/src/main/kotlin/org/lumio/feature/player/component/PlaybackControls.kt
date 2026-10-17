@@ -35,13 +35,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
@@ -62,9 +67,11 @@ import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,6 +126,15 @@ private val VideoOverlayAccent: Color
         return if (primary.luminance() > 0.35f) primary else Color.White
     }
 
+private enum class SettingsSubmenu {
+    AUDIO_OUTPUT,
+    PLAYBACK_SPEED,
+    AUDIO_TRACK,
+    SUBTITLE_TRACK,
+    ASPECT_RATIO,
+    SLEEP_TIMER,
+}
+
 @Composable
 fun PlaybackControls(
     uiState: PlayerUiState,
@@ -140,7 +156,14 @@ fun PlaybackControls(
     onTakeScreenshot: () -> Unit = {},
     onRecordGif: () -> Unit = {},
     onSelectResizeMode: (VideoResizeMode) -> Unit = {},
+    onCycleResizeMode: () -> Unit = {},
     onSelectAudioTrack: (String) -> Unit = {},
+    onSelectSubtitleTrack: (String?) -> Unit = {},
+    onSelectAudioOutput: (org.lumio.core.platform.audio.AudioOutputDevice) -> Unit = {},
+    onSetPlaybackSpeed: (Float) -> Unit = {},
+    onSetSleepTimer: (Int?) -> Unit = {},
+    onToggleRemainingTime: () -> Unit = {},
+    onSeekPreview: (Duration?) -> Unit = {},
     onAdjustAudioDelay: (Long) -> Unit = {},
     onResetAudioDelay: () -> Unit = {},
     onMenuOpenChange: (Boolean) -> Unit = {},
@@ -149,6 +172,7 @@ fun PlaybackControls(
     modifier: Modifier = Modifier,
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
+    var settingsSubmenu by remember { mutableStateOf<SettingsSubmenu?>(null) }
     var isAudioTrackMenuOpen by remember { mutableStateOf(false) }
     var isAspectRatioMenuOpen by remember { mutableStateOf(false) }
 
@@ -294,144 +318,524 @@ fun PlaybackControls(
 
                         DropdownMenu(
                             expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
+                            onDismissRequest = {
+                                showMoreMenu = false
+                                settingsSubmenu = null
+                            },
                             modifier = Modifier
                                 .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-                            .heightIn(max = 260.dp),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Take Screenshot", color = Color.White) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.CameraAlt,
-                                    contentDescription = null,
-                                    tint = Color.White,
+                                .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                                .heightIn(max = 300.dp)
+                                .widthIn(min = 220.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            if (settingsSubmenu != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Back",
+                                                tint = VideoOverlayAccent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Text(
+                                                text = when (settingsSubmenu) {
+                                                    SettingsSubmenu.AUDIO_OUTPUT -> "Audio Output"
+                                                    SettingsSubmenu.PLAYBACK_SPEED -> "Playback Speed"
+                                                    SettingsSubmenu.AUDIO_TRACK -> "Audio Track"
+                                                    SettingsSubmenu.SUBTITLE_TRACK -> "Subtitle Track"
+                                                    SettingsSubmenu.ASPECT_RATIO -> "Aspect Ratio"
+                                                    SettingsSubmenu.SLEEP_TIMER -> "Sleep Timer"
+                                                    null -> ""
+                                                },
+                                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = VideoOverlayAccent,
+                                            )
+                                        }
+                                    },
+                                    onClick = { settingsSubmenu = null },
                                 )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onTakeScreenshot()
-                            },
-                        )
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.8.dp)
+                            }
 
-                        val isSleepActive = uiState.sleepTimerRemainingMinutes != null
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (isSleepActive) "Sleep Timer (${uiState.sleepTimerRemainingMinutes}m)" else "Sleep Timer",
-                                    color = if (isSleepActive) VideoOverlayAccent else Color.White,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Timer,
-                                    contentDescription = null,
-                                    tint = if (isSleepActive) VideoOverlayAccent else Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.SLEEP_TIMER)
-                            },
-                        )
+                            when (settingsSubmenu) {
+                                null -> {
+                                    val isSleepActive = uiState.sleepTimerRemainingMinutes != null
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (isSleepActive) "Sleep Timer (${uiState.sleepTimerRemainingMinutes}m)" else "Sleep Timer",
+                                                color = if (isSleepActive) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Timer,
+                                                contentDescription = null,
+                                                tint = if (isSleepActive) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        },
+                                        onClick = { settingsSubmenu = SettingsSubmenu.SLEEP_TIMER },
+                                    )
 
-                        DropdownMenuItem(
-                            text = { Text("Subtitle Settings", color = Color.White) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.ClosedCaption,
-                                    contentDescription = null,
-                                    tint = VideoOverlayAccent,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.SUBTITLE_STYLES)
-                            },
-                        )
+                                    DropdownMenuItem(
+                                        text = { Text("Audio Output", color = Color.White) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        },
+                                        onClick = { settingsSubmenu = SettingsSubmenu.AUDIO_OUTPUT },
+                                    )
 
-                        DropdownMenuItem(
-                            text = { Text("Decoder Settings", color = Color.White) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.DECODER)
-                            },
-                        )
+                                    DropdownMenuItem(
+                                        text = { Text("Audio Track", color = Color.White) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Audiotrack,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        },
+                                        onClick = { settingsSubmenu = SettingsSubmenu.AUDIO_TRACK },
+                                    )
 
-                        DropdownMenuItem(
-                            text = { Text("Audio Output", color = Color.White) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.AUDIO_OUTPUT)
-                            },
-                        )
+                                    DropdownMenuItem(
+                                        text = { Text("Subtitles", color = Color.White) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.ClosedCaption,
+                                                contentDescription = null,
+                                                tint = VideoOverlayAccent,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        },
+                                        onClick = { settingsSubmenu = SettingsSubmenu.SUBTITLE_TRACK },
+                                    )
 
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Stats Overlay",
-                                    color = if (uiState.debugOverlayEnabled) VideoOverlayAccent else Color.White,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.BugReport,
-                                    contentDescription = null,
-                                    tint = if (uiState.debugOverlayEnabled) VideoOverlayAccent else Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onToggleDebugOverlay()
-                            },
-                        )
+                                    val isCustomSpeed = uiState.playbackSpeed != 1.0f
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Playback Speed (${uiState.playbackSpeed}x)",
+                                                color = if (isCustomSpeed) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Speed,
+                                                contentDescription = null,
+                                                tint = if (isCustomSpeed) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        },
+                                        onClick = { settingsSubmenu = SettingsSubmenu.PLAYBACK_SPEED },
+                                    )
 
-                        DropdownMenuItem(
-                            text = { Text("Media Info", color = Color.White) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.MEDIA_INFO)
-                            },
-                        )
+                                    val isNonDefaultRatio = uiState.resizeMode != VideoResizeMode.FIT
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Aspect Ratio (${uiState.resizeMode.label})",
+                                                color = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.AspectRatio,
+                                                contentDescription = null,
+                                                tint = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        },
+                                        onClick = { settingsSubmenu = SettingsSubmenu.ASPECT_RATIO },
+                                    )
 
-                        DropdownMenuItem(
-                            text = { Text("Customize Player Bar...", color = Color.White.copy(alpha = 0.8f)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.8f),
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShowSheet(ActiveSheet.MORE_OPTIONS)
-                            },
-                        )
-                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Subtitle Styling...", color = Color.White) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.85f),
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                            onShowSheet(ActiveSheet.SUBTITLE_STYLES)
+                                        },
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = { Text("Take Screenshot", color = Color.White) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.CameraAlt,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                            onTakeScreenshot()
+                                        },
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Stats Overlay",
+                                                color = if (uiState.debugOverlayEnabled) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.BugReport,
+                                                contentDescription = null,
+                                                tint = if (uiState.debugOverlayEnabled) VideoOverlayAccent else Color.White,
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                            onToggleDebugOverlay()
+                                        },
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = { Text("Media Info", color = Color.White) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Info,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                            onShowSheet(ActiveSheet.MEDIA_INFO)
+                                        },
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = { Text("Customize Player Bar...", color = Color.White.copy(alpha = 0.8f)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.8f),
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                            onShowSheet(ActiveSheet.MORE_OPTIONS)
+                                        },
+                                    )
+                                }
+                                SettingsSubmenu.AUDIO_OUTPUT -> {
+                                    if (uiState.audioOutputDevices.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Default Speaker", color = Color.White) },
+                                            leadingIcon = {
+                                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = VideoOverlayAccent)
+                                            },
+                                            trailingIcon = {
+                                                Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                            },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
+                                    } else {
+                                        uiState.audioOutputDevices.forEach { device ->
+                                            val icon = when (device.type) {
+                                                org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> Icons.AutoMirrored.Filled.VolumeUp
+                                                org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> Icons.Default.Headphones
+                                                org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> Icons.Default.Bluetooth
+                                                org.lumio.core.platform.audio.AudioDeviceType.USB -> Icons.Default.Usb
+                                                else -> Icons.Default.Speaker
+                                            }
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        device.name,
+                                                        color = if (device.isSelected) VideoOverlayAccent else Color.White,
+                                                        fontWeight = if (device.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = null,
+                                                        tint = if (device.isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    if (device.isSelected) {
+                                                        Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    onSelectAudioOutput(device)
+                                                    showMoreMenu = false
+                                                    settingsSubmenu = null
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                SettingsSubmenu.PLAYBACK_SPEED -> {
+                                    val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                                    speeds.forEach { spd ->
+                                        val isSelected = kotlin.math.abs(uiState.playbackSpeed - spd) < 0.04f
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    "${spd}x",
+                                                    color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (isSelected) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                                }
+                                            },
+                                            onClick = {
+                                                onSetPlaybackSpeed(spd)
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
+                                    }
+                                }
+                                SettingsSubmenu.AUDIO_TRACK -> {
+                                    val tracks = uiState.tracksState.audioTracks
+                                    if (tracks.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Default Audio Track", color = Color.White) },
+                                            leadingIcon = { Icon(Icons.Default.Audiotrack, contentDescription = null, tint = VideoOverlayAccent) },
+                                            trailingIcon = { Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
+                                    } else {
+                                        tracks.forEach { track ->
+                                            val isSelected = track.id == uiState.tracksState.selectedAudioTrackId
+                                            DropdownMenuItem(
+                                                text = {
+                                                    val labelText = buildString {
+                                                        append(track.label?.ifBlank { null } ?: track.language ?: "Audio Track")
+                                                        track.channels?.let { append(" ($it ch)") }
+                                                    }
+                                                    Text(
+                                                        labelText,
+                                                        color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.Audiotrack,
+                                                        contentDescription = null,
+                                                        tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    if (isSelected) {
+                                                        Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    onSelectAudioTrack(track.id)
+                                                    showMoreMenu = false
+                                                    settingsSubmenu = null
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                SettingsSubmenu.SUBTITLE_TRACK -> {
+                                    val tracks = uiState.tracksState.subtitleTracks
+                                    val selectedId = uiState.tracksState.selectedSubtitleTrackId
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Off",
+                                                color = if (selectedId == null) VideoOverlayAccent else Color.White,
+                                                fontWeight = if (selectedId == null) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (selectedId == null) {
+                                                Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                            }
+                                        },
+                                        onClick = {
+                                            onSelectSubtitleTrack(null)
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                        },
+                                    )
+                                    tracks.forEach { track ->
+                                        val isSelected = track.id == selectedId
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    track.label?.ifBlank { null } ?: track.language ?: "Track",
+                                                    color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (isSelected) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                                }
+                                            },
+                                            onClick = {
+                                                onSelectSubtitleTrack(track.id)
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
+                                    }
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.8.dp)
+                                    DropdownMenuItem(
+                                        text = { Text("More Subtitle Settings...", color = VideoOverlayAccent) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Tune, contentDescription = null, tint = VideoOverlayAccent)
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                            onShowSheet(ActiveSheet.SUBTITLE_STYLES)
+                                        },
+                                    )
+                                }
+                                SettingsSubmenu.ASPECT_RATIO -> {
+                                    val modes = listOf(
+                                        VideoResizeMode.FIT to "Fit to Screen",
+                                        VideoResizeMode.CROP to "Zoom (Crop to Fill)",
+                                        VideoResizeMode.FILL to "Stretch (Fill Screen)",
+                                        VideoResizeMode.RATIO_16_9 to "16:9 Widescreen",
+                                        VideoResizeMode.RATIO_4_3 to "4:3 Standard",
+                                        VideoResizeMode.ORIGINAL to "Original (100%)",
+                                    )
+                                    modes.forEach { (mode, label) ->
+                                        val isSelected = uiState.resizeMode == mode
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    label,
+                                                    color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (isSelected) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                                }
+                                            },
+                                            onClick = {
+                                                onSelectResizeMode(mode)
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
+                                    }
+                                }
+                                SettingsSubmenu.SLEEP_TIMER -> {
+                                    val options = listOf(
+                                        null to "Off",
+                                        15 to "15 minutes",
+                                        30 to "30 minutes",
+                                        45 to "45 minutes",
+                                        60 to "60 minutes",
+                                        -1 to "End of Video",
+                                    )
+                                    options.forEach { (min, label) ->
+                                        val isSelected = uiState.sleepTimerRemainingMinutes == min
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    label,
+                                                    color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (isSelected) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                                }
+                                            },
+                                            onClick = {
+                                                onSetSleepTimer(min)
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                 }
             }
         }
@@ -606,67 +1010,43 @@ fun PlaybackControls(
                         exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.9f),
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
-                        val media = uiState.mediaItem
-                        val mediaUri = media?.uri?.ifBlank { media.path } ?: media?.path
                         val targetMs = seekSliderValue.toLong()
                         val diffMs = targetMs - uiState.currentPosition.inWholeMilliseconds
                         val diffSec = diffMs / 1000L
 
                         androidx.compose.material3.Surface(
-                            shape = LumioTheme.customShapes.mediaCard,
-                            color = Color.Black.copy(alpha = 0.9f),
+                            shape = LumioTheme.customShapes.pill,
+                            color = Color.Black.copy(alpha = 0.88f),
                             border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
+                            shadowElevation = 8.dp,
                             modifier = Modifier.padding(bottom = 6.dp),
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(4.dp),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (media != null && !media.isAudio && !mediaUri.isNullOrBlank()) {
-                                    val context = androidx.compose.ui.platform.LocalContext.current
-                                    val imageRequest = remember(mediaUri, (targetMs / 1000L)) {
-                                        coil.request.ImageRequest.Builder(context)
-                                            .data(mediaUri)
-                                            .setParameter("coil#video_frame_millis", targetMs, targetMs.toString())
-                                            .crossfade(true)
-                                            .build()
-                                    }
-                                    coil.compose.AsyncImage(
-                                        model = imageRequest,
-                                        contentDescription = "Seek Frame Preview",
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                        modifier = Modifier
-                                            .width(128.dp)
-                                            .height(72.dp)
-                                            .clip(LumioTheme.customShapes.control)
-                                            .background(Color.Black),
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                }
-
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
+                                Text(
+                                    text = TimeFormatter.formatDuration(targetMs),
+                                    style = LumioTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = Color.White,
+                                )
+                                if (diffSec != 0L) {
                                     Text(
-                                        text = TimeFormatter.formatDuration(targetMs),
-                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
+                                        text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                        ),
+                                        color = VideoOverlayAccent,
                                     )
-                                    if (diffSec != 0L) {
-                                        Text(
-                                            text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
-                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = VideoOverlayAccent,
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
-
-                    var showRemainingTime by remember { mutableStateOf(false) }
 
                     // Timeline Slider & Timestamps
                     Row(
@@ -696,6 +1076,7 @@ fun PlaybackControls(
                             onValueChange = { value ->
                                 isUserSeeking = true
                                 seekSliderValue = value
+                                onSeekPreview(value.toLong().milliseconds)
                                 val tick10s = (value / 10_000f).toLong()
                                 if (tick10s != lastSeekbarTickSec) {
                                     lastSeekbarTickSec = tick10s
@@ -710,6 +1091,7 @@ fun PlaybackControls(
                             },
                             onValueChangeFinished = {
                                 onSeekTo(seekSliderValue.toLong().milliseconds)
+                                onSeekPreview(null)
                                 isUserSeeking = false
                             },
                             valueRange = 0f..durationMs,
@@ -728,10 +1110,10 @@ fun PlaybackControls(
                             shape = LumioTheme.customShapes.pill,
                             color = Color.Black.copy(alpha = 0.50f),
                             border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-                            modifier = Modifier.clickable { showRemainingTime = !showRemainingTime },
+                            modifier = Modifier.clickable { onToggleRemainingTime() },
                         ) {
                             Text(
-                                text = if (showRemainingTime) {
+                                text = if (uiState.showRemainingTime) {
                                     "-${TimeFormatter.formatDuration(remainingMs)}"
                                 } else {
                                     TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
@@ -740,7 +1122,7 @@ fun PlaybackControls(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace,
                                 ),
-                                color = if (showRemainingTime) VideoOverlayAccent else Color.White,
+                                color = if (uiState.showRemainingTime) VideoOverlayAccent else Color.White,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -1054,6 +1436,7 @@ fun PlaybackControls(
                                             AspectRatioMenuButton(
                                                 currentMode = uiState.resizeMode,
                                                 onSelectMode = onSelectResizeMode,
+                                                onCycleMode = onCycleResizeMode,
                                                 onMenuOpenChange = { isAspectRatioMenuOpen = it },
                                             )
                                         }
@@ -1107,6 +1490,7 @@ fun PlaybackControls(
                                 AspectRatioMenuButton(
                                     currentMode = uiState.resizeMode,
                                     onSelectMode = onSelectResizeMode,
+                                    onCycleMode = onCycleResizeMode,
                                     onMenuOpenChange = { isAspectRatioMenuOpen = it },
                                 )
 
@@ -1179,10 +1563,12 @@ fun PlaybackControls(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AspectRatioMenuButton(
     currentMode: VideoResizeMode,
     onSelectMode: (VideoResizeMode) -> Unit,
+    onCycleMode: () -> Unit = {},
     modifier: Modifier = Modifier,
     onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
@@ -1192,17 +1578,44 @@ private fun AspectRatioMenuButton(
     }
     val isNonDefaultRatio = currentMode != VideoResizeMode.FIT
 
+    val badgeLabel = when (currentMode) {
+        VideoResizeMode.FIT -> "Fit"
+        VideoResizeMode.CROP -> "Zoom"
+        VideoResizeMode.FILL -> "Stretch"
+        VideoResizeMode.RATIO_16_9 -> "16:9"
+        VideoResizeMode.RATIO_4_3 -> "4:3"
+        VideoResizeMode.ORIGINAL -> "1:1"
+    }
+
     Box(modifier = modifier) {
-        IconButton(
-            onClick = { showMenu = true },
-            modifier = Modifier.size(38.dp),
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (isNonDefaultRatio) VideoOverlayAccent.copy(alpha = 0.22f) else Color.Transparent,
+            border = if (isNonDefaultRatio) BorderStroke(0.6.dp, VideoOverlayAccent.copy(alpha = 0.6f)) else null,
+            modifier = Modifier
+                .height(36.dp)
+                .combinedClickable(
+                    onClick = { onCycleMode() },
+                    onLongClick = { showMenu = true },
+                ),
         ) {
-            Icon(
-                imageVector = Icons.Default.AspectRatio,
-                contentDescription = "Aspect Ratio",
-                tint = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
-                modifier = Modifier.size(20.dp),
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AspectRatio,
+                    contentDescription = "Aspect Ratio",
+                    tint = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = badgeLabel,
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
+                )
+            }
         }
 
         DropdownMenu(
