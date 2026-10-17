@@ -178,7 +178,8 @@ class PlayerViewModelTest {
         runCurrent()
 
         assertThat(mockEngine.lastLoadedUri).isEqualTo("item-101")
-        assertThat(mockEngine.position.value).isEqualTo(15.seconds)
+        // Resumes with 3-second smart context rewind (15s - 3s = 12s)
+        assertThat(mockEngine.position.value).isEqualTo(12.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(testItem)
     }
 
@@ -222,6 +223,39 @@ class PlayerViewModelTest {
         val initialTrigger = viewModel.uiState.value.zoomResetTrigger
         viewModel.resetZoom()
         assertThat(viewModel.uiState.value.zoomResetTrigger).isEqualTo(initialTrigger + 1L)
+    }
+
+    @Test
+    fun toggleRemainingTime_togglesFlagInUiState() {
+        assertThat(viewModel.uiState.value.showRemainingTime).isFalse()
+        viewModel.toggleRemainingTime()
+        assertThat(viewModel.uiState.value.showRemainingTime).isTrue()
+        viewModel.toggleRemainingTime()
+        assertThat(viewModel.uiState.value.showRemainingTime).isFalse()
+    }
+
+    @Test
+    fun cycleResizeMode_cyclesThroughAllModesSequentially() {
+        val initialMode = viewModel.uiState.value.resizeMode
+        assertThat(initialMode).isEqualTo(VideoResizeMode.FIT)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FILL)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.CROP)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_16_9)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_4_3)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.ORIGINAL)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FIT)
     }
 
     @Test
@@ -356,8 +390,8 @@ class PlayerViewModelTest {
         viewModel.loadMedia("vid-1")
         runCurrent()
 
-        // Video resumes from saved position
-        assertThat(mockEngine.position.value).isEqualTo(45.seconds)
+        // Video resumes from saved position with 3-second smart context rewind (45s - 3s = 42s)
+        assertThat(mockEngine.position.value).isEqualTo(42.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
     }
 
@@ -388,8 +422,8 @@ class PlayerViewModelTest {
         viewModel.loadMedia("vid-resume", suppressResumePrompt = true)
         runCurrent()
 
-        // Video resumes from saved position, but prompt is suppressed
-        assertThat(mockEngine.position.value).isEqualTo(45.seconds)
+        // Video resumes from saved position with 3-second context rewind (45s - 3s = 42s), prompt is suppressed
+        assertThat(mockEngine.position.value).isEqualTo(42.seconds)
         assertThat(viewModel.uiState.value.resumePromptPositionMs).isNull()
     }
 

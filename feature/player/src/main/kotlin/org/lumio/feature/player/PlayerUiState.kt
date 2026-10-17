@@ -1,5 +1,6 @@
 package org.lumio.feature.player
 
+import androidx.compose.runtime.Immutable
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackError
 import org.lumio.media.playback.api.PlaybackState
@@ -32,6 +33,7 @@ enum class ActiveSheet {
     AUDIO_OUTPUT,
 }
 
+@Immutable
 data class PlayerUiState(
     val mediaItem: MediaItem? = null,
     val playbackState: PlaybackState = PlaybackState.Idle,
@@ -95,6 +97,8 @@ data class PlayerUiState(
     val chapterFractions: List<Float> = emptyList(),
     val resumePromptPositionMs: Long? = null,
     val isInPipMode: Boolean = false,
+    val showRemainingTime: Boolean = false,
+    val hudMessage: String? = null,
     val screenshotFeedback: String? = null,
     val quickActions: List<PlayerQuickAction> = listOf(
         PlayerQuickAction.SUBTITLES,

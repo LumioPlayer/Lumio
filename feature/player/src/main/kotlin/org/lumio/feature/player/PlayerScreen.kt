@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.CameraAlt
@@ -402,6 +403,12 @@ fun PlayerRoute(
                         PlayerAction.SeekToPreviousSubtitleCue -> viewModel.seekToPreviousSubtitleCue()
                         PlayerAction.SeekToNextSubtitleCue -> viewModel.seekToNextSubtitleCue()
                         is PlayerAction.SelectResizeMode -> viewModel.setResizeMode(action.mode)
+                        PlayerAction.CycleResizeMode -> viewModel.cycleResizeMode()
+                        PlayerAction.ToggleRemainingTime -> viewModel.toggleRemainingTime()
+                        is PlayerAction.SeekPreview -> viewModel.onSeekPreview(action.position, action.deltaMs, liveFrame = true)
+                        is PlayerAction.SelectSubtitleTrack -> viewModel.selectSubtitleTrack(action.trackId)
+                        is PlayerAction.SelectAudioOutputDevice -> viewModel.selectAudioOutputDevice(action.device)
+                        is PlayerAction.SetSleepTimer -> viewModel.setSleepTimer(action.minutes)
                         is PlayerAction.SelectAudioTrack -> viewModel.selectAudioTrack(action.trackId)
                         is PlayerAction.AdjustAudioDelay -> viewModel.adjustAudioDelay(action.deltaMs)
                         PlayerAction.ResetAudioDelay -> viewModel.resetAudioDelay()
@@ -645,7 +652,7 @@ fun PlayerScreen(
         }
     }
 
-    // Auto orientation detection based on video dimensions and rotation metadata
+    // Dynamic orientation management with physical sensor auto-recovery
     var lastOrientedMediaId by remember { mutableStateOf<String?>(null) }
     val rawW = uiState.videoWidth?.takeIf { it > 0 } ?: uiState.mediaItem?.width ?: 0
     val rawH = uiState.videoHeight?.takeIf { it > 0 } ?: uiState.mediaItem?.height ?: 0
@@ -653,32 +660,45 @@ fun PlayerScreen(
     val (effW, effH) = if (rotation == 90 || rotation == 270) (rawH to rawW) else (rawW to rawH)
     val currentMediaId = uiState.mediaItem?.id
 
-    var showOrientationOverridePill by remember { mutableStateOf(false) }
-    var orientationPillJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val orientationEventListener = remember(context) {
+        object : android.view.OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val isDeviceLandscape = (orientation in 60..120) || (orientation in 240..300)
+                val isDevicePortrait = (orientation in 0..30) || (orientation in 330..359) || (orientation in 150..210)
+
+                val currentRequested = activity?.requestedOrientation ?: return
+                // When user manually toggles orientation, reset requestedOrientation to UNSPECIFIED
+                // once the physical device matches or aligns, allowing free sensor rotation.
+                if (currentRequested != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
+                    currentRequested != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER) {
+                    if ((isDeviceLandscape && currentRequested == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) ||
+                        (isDevicePortrait && currentRequested == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)) {
+                        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }
+            }
+        }
+    }
+
+    DisposableEffect(orientationEventListener) {
+        if (orientationEventListener.canDetectOrientation()) {
+            orientationEventListener.enable()
+        }
+        onDispose {
+            orientationEventListener.disable()
+        }
+    }
 
     LaunchedEffect(currentMediaId, effW, effH) {
         if (uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
             lastOrientedMediaId = currentMediaId
-            val ratio = effW.toFloat() / effH.toFloat()
             try {
                 if (!isInPip && activity?.isInPictureInPictureMode != true) {
-                    activity?.requestedOrientation = when {
-                        ratio > 1.2f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        ratio < 0.83f -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                        else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
-                    }
+                    // Respect the user's sensor and system settings without hostile orientation locks
+                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             } catch (_: Throwable) {}
-
-            val isPortrait = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
-            if (ratio > 1.2f && isPortrait) {
-                showOrientationOverridePill = true
-                orientationPillJob?.cancel()
-                orientationPillJob = coroutineScope.launch {
-                    delay(3500L)
-                    showOrientationOverridePill = false
-                }
-            }
         }
     }
 
@@ -1015,29 +1035,40 @@ fun PlayerScreen(
             )
         }
 
-        // Layer 2.4: Decoupled ExoPlayer Embedded SubtitleView (outside pinch-to-zoom container)
-        val shouldShowEmbeddedSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null
+        // Layer 2.4: Decoupled ExoPlayer Embedded SubtitleView (fallback for bitmap subtitles or when Compose overlay is inactive)
+        val shouldShowEmbeddedSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null && uiState.activeSubtitleCueText == null
         if (shouldShowEmbeddedSubs && activePlayerView != null) {
+            var embeddedSubView by remember { mutableStateOf<androidx.media3.ui.SubtitleView?>(null) }
+            val currentPlayer = activePlayerView?.player
+
+            DisposableEffect(currentPlayer, embeddedSubView) {
+                if (currentPlayer == null || embeddedSubView == null) return@DisposableEffect onDispose {}
+                try {
+                    embeddedSubView?.setCues(currentPlayer.currentCues.cues)
+                } catch (_: Throwable) {}
+                val listener = object : androidx.media3.common.Player.Listener {
+                    override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                        embeddedSubView?.setCues(cueGroup.cues)
+                    }
+                }
+                currentPlayer.addListener(listener)
+                onDispose {
+                    try {
+                        currentPlayer.removeListener(listener)
+                    } catch (_: Throwable) {}
+                }
+            }
+
             AndroidView(
                 factory = { ctx ->
                     androidx.media3.ui.SubtitleView(ctx).apply {
                         setUserDefaultStyle()
                         setUserDefaultTextSize()
+                        embeddedSubView = this
                     }
                 },
                 update = { subView ->
-                    val player = activePlayerView?.player
-                    if (player != null) {
-                        try {
-                            subView.setCues(player.currentCues.cues)
-                            val listener = object : androidx.media3.common.Player.Listener {
-                                override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
-                                    subView.setCues(cueGroup.cues)
-                                }
-                            }
-                            player.addListener(listener)
-                        } catch (_: Throwable) {}
-                    }
+                    embeddedSubView = subView
                     val style = CaptionStyleCompat(
                         uiState.subtitleStyle.foregroundArgb,
                         uiState.subtitleStyle.background.argbColor,
@@ -1051,6 +1082,9 @@ fun PlayerScreen(
                     subView.setApplyEmbeddedStyles(true)
                     val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
                     subView.setBottomPaddingFraction(bottomFraction)
+                },
+                onRelease = {
+                    embeddedSubView = null
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1084,7 +1118,14 @@ fun PlayerScreen(
                 onTakeScreenshot = { onAction(PlayerAction.TakeScreenshot) },
                 onRecordGif = { onAction(PlayerAction.RecordGif) },
                 onSelectResizeMode = { onAction(PlayerAction.SelectResizeMode(it)) },
+                onCycleResizeMode = { onAction(PlayerAction.CycleResizeMode) },
                 onSelectAudioTrack = { onAction(PlayerAction.SelectAudioTrack(it)) },
+                onSelectSubtitleTrack = { onAction(PlayerAction.SelectSubtitleTrack(it)) },
+                onSelectAudioOutput = { onAction(PlayerAction.SelectAudioOutputDevice(it)) },
+                onSetPlaybackSpeed = { onAction(PlayerAction.SetSpeed(it)) },
+                onSetSleepTimer = { onAction(PlayerAction.SetSleepTimer(it)) },
+                onToggleRemainingTime = { onAction(PlayerAction.ToggleRemainingTime) },
+                onSeekPreview = { onAction(PlayerAction.SeekPreview(it)) },
                 onAdjustAudioDelay = { onAction(PlayerAction.AdjustAudioDelay(it)) },
                 onResetAudioDelay = { onAction(PlayerAction.ResetAudioDelay) },
                 onToggleOrientation = {
@@ -1140,9 +1181,10 @@ fun PlayerScreen(
             }
         }
 
-        // Layer 3.45: Screenshot Feedback Pill
+        // Layer 3.45: Screenshot / HUD Feedback Pill
+        val activeFeedbackMessage = uiState.hudMessage ?: uiState.screenshotFeedback
         AnimatedVisibility(
-            visible = uiState.screenshotFeedback != null && !isInPip,
+            visible = activeFeedbackMessage != null && !isInPip,
             enter = fadeIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = 0.90f),
             exit = fadeOut(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleOut(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing), targetScale = 0.90f),
             modifier = Modifier
@@ -1162,13 +1204,13 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CameraAlt,
+                        imageVector = if (uiState.hudMessage != null) Icons.Default.AspectRatio else Icons.Default.CameraAlt,
                         contentDescription = null,
                         tint = VideoOverlayAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = uiState.screenshotFeedback ?: "",
+                        text = activeFeedbackMessage ?: "",
                         style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                     )
@@ -1294,56 +1336,6 @@ fun PlayerScreen(
                     Text(
                         text = "Unlock",
                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                    )
-                }
-            }
-        }
-
-        // Layer 3.6: Contextual Orientation Override Pill
-        AnimatedVisibility(
-            visible = showOrientationOverridePill && !isInPip && !uiState.isLocked,
-            enter = slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = spring(
-                    dampingRatio = 0.75f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + fadeIn(tween(200)),
-            exit = slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutLinearInEasing),
-            ) + fadeOut(tween(180)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 24.dp, bottom = 96.dp),
-        ) {
-            Surface(
-                onClick = {
-                    try {
-                        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    } catch (_: Throwable) {}
-                    showOrientationOverridePill = false
-                },
-                shape = LumioTheme.customShapes.pill,
-                color = Color.Black.copy(alpha = 0.85f),
-                border = null,
-                shadowElevation = 8.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ScreenRotation,
-                        contentDescription = "Rotate to Landscape",
-                        tint = VideoOverlayAccent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Rotate Landscape",
-                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )
                 }
@@ -1708,6 +1700,12 @@ fun PlayerScreen(
                 PlayerAction.SeekToPreviousSubtitleCue -> onSeekToPreviousSubtitleCue()
                 PlayerAction.SeekToNextSubtitleCue -> onSeekToNextSubtitleCue()
                 is PlayerAction.SelectResizeMode -> onSetResizeMode(action.mode)
+                PlayerAction.CycleResizeMode -> Unit
+                PlayerAction.ToggleRemainingTime -> Unit
+                is PlayerAction.SeekPreview -> Unit
+                is PlayerAction.SelectSubtitleTrack -> onSelectSubtitleTrack(action.trackId)
+                is PlayerAction.SelectAudioOutputDevice -> Unit
+                is PlayerAction.SetSleepTimer -> onSetSleepTimer(action.minutes)
                 is PlayerAction.SelectAudioTrack -> onSelectAudioTrack(action.trackId)
                 is PlayerAction.AdjustAudioDelay -> onAdjustAudioDelay(action.deltaMs)
                 PlayerAction.ResetAudioDelay -> onResetAudioDelay()

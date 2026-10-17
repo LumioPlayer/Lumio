@@ -202,6 +202,16 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            playbackEngine.currentCuesText.collect { embeddedText ->
+                if (!_uiState.value.isExternalSubtitleActive && _uiState.value.tracksState.selectedSubtitleTrackId != null) {
+                    if (_uiState.value.activeSubtitleCueText != embeddedText) {
+                        _uiState.update { it.copy(activeSubtitleCueText = embeddedText) }
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
             userDataRepository.userPreferences.collect { prefs ->
                 val subPrefs = prefs.subtitles
                 val styleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(
@@ -483,8 +493,10 @@ class PlayerViewModel @Inject constructor(
                 val qualifiesForResume = shouldRememberPosition(item, effectiveDur) || suppressResumePrompt
                 val startPos = if (startOver) {
                     Duration.ZERO
-                } else if (qualifiesForResume) {
-                    savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+                } else if (qualifiesForResume && savedPos != null) {
+                    // Smart Context Rewind (3 seconds) to smoothly restore comprehension without mid-syllable abrupt cuts
+                    val rewindTargetMs = (savedPos.positionMs - 3_000L).coerceAtLeast(0L)
+                    rewindTargetMs.milliseconds
                 } else {
                     Duration.ZERO
                 }
@@ -502,7 +514,7 @@ class PlayerViewModel @Inject constructor(
                     }
                     resumePromptJob?.cancel()
                     resumePromptJob = viewModelScope.launch {
-                        delay(2500L)
+                        delay(5000L)
                         _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
                 } else {
@@ -618,8 +630,10 @@ class PlayerViewModel @Inject constructor(
                 val qualifiesForResume = shouldRememberPosition(directItem, effectiveDur)
                 val startPos = if (startOver) {
                     Duration.ZERO
-                } else if (qualifiesForResume) {
-                    savedPos?.positionMs?.milliseconds ?: Duration.ZERO
+                } else if (qualifiesForResume && savedPos != null) {
+                    // Smart Context Rewind (3 seconds) to smoothly restore comprehension without mid-syllable abrupt cuts
+                    val rewindTargetMs = (savedPos.positionMs - 3_000L).coerceAtLeast(0L)
+                    rewindTargetMs.milliseconds
                 } else {
                     Duration.ZERO
                 }
@@ -638,7 +652,7 @@ class PlayerViewModel @Inject constructor(
                     }
                     resumePromptJob?.cancel()
                     resumePromptJob = viewModelScope.launch {
-                        delay(2500L)
+                        delay(5000L)
                         _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
                 } else {
@@ -809,7 +823,7 @@ class PlayerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isExternalSubtitleActive = false,
-                    activeSubtitleCueText = null,
+                    activeSubtitleCueText = playbackEngine.currentCuesText.value,
                     tracksState = it.tracksState.copy(selectedSubtitleTrackId = trackId),
                 )
             }
@@ -1338,6 +1352,36 @@ class PlayerViewModel @Inject constructor(
         _uiState.update { it.copy(isLocked = newLocked, isControlsVisible = !newLocked) }
     }
 
+    fun toggleRemainingTime() {
+        _uiState.update { it.copy(showRemainingTime = !it.showRemainingTime) }
+    }
+
+    private var hudMessageJob: kotlinx.coroutines.Job? = null
+    fun showHudMessage(message: String) {
+        hudMessageJob?.cancel()
+        hudMessageJob = viewModelScope.launch {
+            _uiState.update { it.copy(hudMessage = message) }
+            delay(1800L)
+            _uiState.update { it.copy(hudMessage = null) }
+        }
+    }
+
+    fun cycleResizeMode() {
+        val modes = VideoResizeMode.entries
+        val currentIdx = modes.indexOf(_uiState.value.resizeMode).coerceAtLeast(0)
+        val nextMode = modes[(currentIdx + 1) % modes.size]
+        setResizeMode(nextMode)
+        val modeLabel = when (nextMode) {
+            VideoResizeMode.FIT -> "Fit to Screen"
+            VideoResizeMode.CROP -> "Zoom (Crop to Fill)"
+            VideoResizeMode.FILL -> "Stretch (Fill Screen)"
+            VideoResizeMode.RATIO_16_9 -> "16:9 Widescreen"
+            VideoResizeMode.RATIO_4_3 -> "4:3 Standard"
+            VideoResizeMode.ORIGINAL -> "Original (100%)"
+        }
+        showHudMessage("Aspect Ratio: $modeLabel")
+    }
+
     fun setResizeMode(mode: VideoResizeMode) {
         _uiState.update {
             it.copy(
@@ -1416,7 +1460,15 @@ class PlayerViewModel @Inject constructor(
 
     fun seekToPreviousSubtitleCue() {
         val cues = _externalSubtitleCues
-        if (cues.isEmpty()) return
+        if (cues.isEmpty()) {
+            seekBy(-5000L.milliseconds)
+            _uiState.update { it.copy(subtitleNotificationMessage = "Prev: -5s") }
+            viewModelScope.launch {
+                delay(1500L)
+                _uiState.update { it.copy(subtitleNotificationMessage = null) }
+            }
+            return
+        }
         val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
         val targetCue = cues.lastOrNull { it.startTimeMs < currentMs - 1200L } ?: cues.firstOrNull()
         if (targetCue != null) {
@@ -1432,7 +1484,15 @@ class PlayerViewModel @Inject constructor(
 
     fun seekToNextSubtitleCue() {
         val cues = _externalSubtitleCues
-        if (cues.isEmpty()) return
+        if (cues.isEmpty()) {
+            seekBy(5000L.milliseconds)
+            _uiState.update { it.copy(subtitleNotificationMessage = "Next: +5s") }
+            viewModelScope.launch {
+                delay(1500L)
+                _uiState.update { it.copy(subtitleNotificationMessage = null) }
+            }
+            return
+        }
         val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
         val targetCue = cues.firstOrNull { it.startTimeMs > currentMs + 400L }
         if (targetCue != null) {

@@ -38,6 +38,12 @@ sealed interface PlayerAction {
     data object SeekToPreviousSubtitleCue : PlayerAction
     data object SeekToNextSubtitleCue : PlayerAction
     data class SelectResizeMode(val mode: VideoResizeMode) : PlayerAction
+    data object CycleResizeMode : PlayerAction
+    data object ToggleRemainingTime : PlayerAction
+    data class SeekPreview(val position: Duration?, val deltaMs: Long? = null) : PlayerAction
+    data class SelectSubtitleTrack(val trackId: String?) : PlayerAction
+    data class SelectAudioOutputDevice(val device: org.lumio.core.platform.audio.AudioOutputDevice) : PlayerAction
+    data class SetSleepTimer(val minutes: Int?) : PlayerAction
     data class SelectAudioTrack(val trackId: String) : PlayerAction
     data class AdjustAudioDelay(val deltaMs: Long) : PlayerAction
     data object ResetAudioDelay : PlayerAction
