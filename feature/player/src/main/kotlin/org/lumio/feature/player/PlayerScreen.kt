@@ -660,33 +660,11 @@ fun PlayerScreen(
     val (effW, effH) = if (rotation == 90 || rotation == 270) (rawH to rawW) else (rawW to rawH)
     val currentMediaId = uiState.mediaItem?.id
 
-    val orientationEventListener = remember(context) {
-        object : android.view.OrientationEventListener(context) {
-            override fun onOrientationChanged(orientation: Int) {
-                if (orientation == ORIENTATION_UNKNOWN) return
-                val isDeviceLandscape = (orientation in 60..120) || (orientation in 240..300)
-                val isDevicePortrait = (orientation in 0..30) || (orientation in 330..359) || (orientation in 150..210)
-
-                val currentRequested = activity?.requestedOrientation ?: return
-                // When user manually toggles orientation, reset requestedOrientation to UNSPECIFIED
-                // once the physical device matches or aligns, allowing free sensor rotation.
-                if (currentRequested != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
-                    currentRequested != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER) {
-                    if ((isDeviceLandscape && currentRequested == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) ||
-                        (isDevicePortrait && currentRequested == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)) {
-                        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    }
-                }
-            }
-        }
-    }
-
-    DisposableEffect(orientationEventListener) {
-        if (orientationEventListener.canDetectOrientation()) {
-            orientationEventListener.enable()
-        }
+    DisposableEffect(Unit) {
         onDispose {
-            orientationEventListener.disable()
+            try {
+                activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1132,7 +1110,7 @@ fun PlayerScreen(
                     try {
                         val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                         activity?.requestedOrientation = if (isLandscape) {
-                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         } else {
                             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         }
@@ -1506,9 +1484,9 @@ fun PlayerScreen(
             }
         }
 
-        // Horizontal Seek Drag HUD
+        // Horizontal Seek Drag HUD (shown only during gesture swipes when controls are hidden)
         AnimatedVisibility(
-            visible = uiState.seekPreviewPosition != null && !isInPip,
+            visible = uiState.seekPreviewPosition != null && uiState.seekPreviewDeltaMs != null && !uiState.isControlsVisible && !isInPip,
             enter = fadeIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = 0.92f),
             exit = fadeOut(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleOut(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), targetScale = 0.92f),
             modifier = Modifier.align(Alignment.Center),

@@ -1590,8 +1590,8 @@ private fun AspectRatioMenuButton(
     Box(modifier = modifier) {
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = if (isNonDefaultRatio) VideoOverlayAccent.copy(alpha = 0.22f) else Color.Transparent,
-            border = if (isNonDefaultRatio) BorderStroke(0.6.dp, VideoOverlayAccent.copy(alpha = 0.6f)) else null,
+            color = Color.Transparent,
+            border = null,
             modifier = Modifier
                 .height(36.dp)
                 .combinedClickable(
