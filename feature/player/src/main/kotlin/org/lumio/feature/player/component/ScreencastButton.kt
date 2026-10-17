@@ -103,12 +103,13 @@ fun ScreencastButton(
         }
     }
 
+    var mediaRouteButtonRef by remember { mutableStateOf<MediaRouteButton?>(null) }
+
     Box(
         modifier = modifier.size(buttonSize),
         contentAlignment = Alignment.Center,
     ) {
         if (isCastAvailable) {
-            // AndroidView rendering MediaRouteButton so Google Cast dialog handles device pairing
             AndroidView(
                 modifier = Modifier
                     .size(buttonSize)
@@ -118,7 +119,11 @@ fun ScreencastButton(
                         try {
                             CastButtonFactory.setUpMediaRouteButton(ctx, this)
                         } catch (_: Throwable) {}
+                        mediaRouteButtonRef = this
                     }
+                },
+                update = { button ->
+                    mediaRouteButtonRef = button
                 },
             )
         }
@@ -126,7 +131,15 @@ fun ScreencastButton(
         // Visible icon matching Lumio's sleek player UI
         IconButton(
             onClick = {
-                if (!isCastAvailable) {
+                val opened = if (isCastAvailable && mediaRouteButtonRef != null) {
+                    try {
+                        mediaRouteButtonRef?.showDialog() == true || mediaRouteButtonRef?.performClick() == true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                } else false
+
+                if (!opened) {
                     if (onClickFallback != null) {
                         onClickFallback()
                     } else {
@@ -136,10 +149,12 @@ fun ScreencastButton(
                             }
                             context.startActivity(intent)
                         } catch (_: Throwable) {
-                            val alt = Intent(Settings.ACTION_SETTINGS).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(alt)
+                            try {
+                                val alt = Intent(Settings.ACTION_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(alt)
+                            } catch (_: Throwable) {}
                         }
                     }
                 }
