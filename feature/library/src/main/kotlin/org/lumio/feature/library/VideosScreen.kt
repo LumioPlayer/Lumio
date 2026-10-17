@@ -193,12 +193,15 @@ class VideosViewModel @Inject constructor(
     val resumeVideo: StateFlow<Pair<MediaItem, PlaybackPosition>?> = combine(
         allVideos,
         positions,
-    ) { videos, posMap ->
+        userDataRepository.userPreferences,
+    ) { videos, posMap, prefs ->
         val videoMap = videos.associateBy { it.id }
+        val minRatio = prefs.playback.resumeMinPercent / 100f
+        val maxRatio = prefs.playback.resumeMaxPercent / 100f
         posMap.values
             .filter { pos ->
                 val total = pos.durationMs
-                total > 0 && (pos.positionMs.toFloat() / total.toFloat()) in 0.03f..0.92f
+                total > 0 && (pos.positionMs.toFloat() / total.toFloat()) in minRatio..maxRatio
             }
             .maxByOrNull { it.updatedAt }
             ?.let { pos ->

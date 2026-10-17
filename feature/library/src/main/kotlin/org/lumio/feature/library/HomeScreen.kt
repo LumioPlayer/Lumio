@@ -286,13 +286,6 @@ fun HomeScreen(
                         tint = LumioTheme.colors.onSurface,
                     )
                 }
-                IconButton(onClick = onHistoryClick) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = "History",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
                 IconButton(onClick = onSettingsClick) {
                     Icon(
                         imageVector = Icons.Default.Settings,
@@ -368,19 +361,26 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        // 1. Cinematic Hero Banner (if heroItem != null)
-                        uiState.heroItem?.let { hero ->
-                            item(key = "cinematic_hero_banner") {
-                                HeroMedia(
-                                    mediaItem = hero,
-                                    position = uiState.heroPosition,
-                                    onResumeClick = onMediaClick,
-                                    onStartOverClick = onStartOverClick,
-                                    onDetailsClick = onMediaDetailsClick,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = LumioTheme.spacing.marginMobile),
-                                )
+                        // 1. Continue Watching Section (Clean unified horizontal rail)
+                        if (uiState.continueWatching.isNotEmpty()) {
+                            item(key = "continue_watching_rail") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HomeSectionHeader(title = "Continue Watching")
+                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
+                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    ) {
+                                        items(uiState.continueWatching, key = { it.id }) { item ->
+                                            ContinueWatchingCard(
+                                                mediaItem = item,
+                                                position = uiState.positions[item.id] ?: uiState.positions[item.path],
+                                                onClick = onMediaClick,
+                                                onDismiss = onDismissContinueWatching,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -412,34 +412,6 @@ fun HomeScreen(
                                     onClick = onHistoryClick,
                                     iconTint = LumioTheme.colors.onSurfaceVariant,
                                 )
-                            }
-                        }
-
-                        // 3. Jump Back In / Continue Watching Rail
-                        val continueRailItems = if (uiState.heroItem != null) {
-                            uiState.continueWatching.filter { it.id != uiState.heroItem.id }
-                        } else {
-                            uiState.continueWatching
-                        }
-                        if (continueRailItems.isNotEmpty()) {
-                            item(key = "jump_back_in_rail") {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    HomeSectionHeader(title = "Jump Back In")
-                                    Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
-                                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    ) {
-                                        items(continueRailItems, key = { it.id }) { item ->
-                                            ContinueWatchingCard(
-                                                mediaItem = item,
-                                                position = uiState.positions[item.id] ?: uiState.positions[item.path],
-                                                onClick = onMediaClick,
-                                                onDismiss = onDismissContinueWatching,
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
 
