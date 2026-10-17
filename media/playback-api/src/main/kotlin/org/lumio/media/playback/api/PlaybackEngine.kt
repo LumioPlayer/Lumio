@@ -32,6 +32,8 @@ interface PlaybackEngine {
     val sleepTimerMinutes: StateFlow<Int?>
     val chapterFractions: StateFlow<List<Float>>
         get() = kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+    val currentCuesText: StateFlow<String?>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(null)
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)

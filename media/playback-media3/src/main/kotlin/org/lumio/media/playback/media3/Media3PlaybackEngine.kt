@@ -59,7 +59,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "Media3PlaybackEngine"
-private const val POSITION_TICK_MS = 50L
+private const val POSITION_TICK_MS = 200L
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
@@ -157,6 +157,9 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val _chapterFractions = MutableStateFlow<List<Float>>(emptyList())
     override val chapterFractions: StateFlow<List<Float>> = _chapterFractions.asStateFlow()
+
+    private val _currentCuesText = MutableStateFlow<String?>(null)
+    override val currentCuesText: StateFlow<String?> = _currentCuesText.asStateFlow()
 
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
@@ -534,6 +537,15 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onTracksChanged(tracks: Tracks) {
             updateTracks(tracks)
+        }
+
+        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+            val text = cueGroup.cues.mapNotNull { it.text?.toString() }
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+                .trim()
+                .ifBlank { null }
+            _currentCuesText.value = text
         }
 
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -1702,8 +1714,26 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
             if (alignedAfter > 0) {
                 val out = replaceOutputBuffer(alignedAfter)
                 val origLimit = inputBuffer.limit()
-                inputBuffer.limit(inputBuffer.position() + alignedAfter)
-                out.put(inputBuffer)
+                val targetEnd = inputBuffer.position() + alignedAfter
+                inputBuffer.limit(targetEnd)
+
+                // Smooth micro fade-in (64 frames = ~1.3ms) to eliminate DC offset pop after sample truncation
+                if (discardNow > 0 && bpf == 4 && inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
+                    val fadeFrames = kotlin.math.min(64, alignedAfter / bpf)
+                    for (i in 0 until fadeFrames) {
+                        val factor = i.toFloat() / fadeFrames
+                        val leftSample = (inputBuffer.short * factor).toInt().toShort()
+                        val rightSample = (inputBuffer.short * factor).toInt().toShort()
+                        out.putShort(leftSample)
+                        out.putShort(rightSample)
+                    }
+                    if (inputBuffer.hasRemaining()) {
+                        out.put(inputBuffer)
+                    }
+                } else {
+                    out.put(inputBuffer)
+                }
+
                 inputBuffer.limit(origLimit)
                 out.flip()
             }

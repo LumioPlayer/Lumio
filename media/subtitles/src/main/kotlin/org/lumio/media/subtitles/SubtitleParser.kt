@@ -15,10 +15,36 @@ data class SubtitleCue(
 class SubtitleParser @Inject constructor() {
 
     fun parse(inputStream: InputStream, extension: String, charset: Charset = Charsets.UTF_8): List<SubtitleCue> {
+        val bytes = inputStream.readBytes()
+        val effectiveCharset = if (charset == Charsets.UTF_8) detectCharset(bytes) else charset
+        val stream = java.io.ByteArrayInputStream(bytes)
         return when (extension.lowercase().removePrefix(".")) {
-            "vtt" -> parseVtt(inputStream, charset)
-            "ass", "ssa" -> parseAss(inputStream, charset)
-            else -> parseSrt(inputStream, charset)
+            "vtt" -> parseVtt(stream, effectiveCharset)
+            "ass", "ssa" -> parseAss(stream, effectiveCharset)
+            else -> parseSrt(stream, effectiveCharset)
+        }
+    }
+
+    private fun detectCharset(bytes: ByteArray): Charset {
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+            return Charsets.UTF_8
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return Charsets.UTF_16BE
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return Charsets.UTF_16LE
+        }
+        return try {
+            val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            decoder.decode(java.nio.ByteBuffer.wrap(bytes))
+            Charsets.UTF_8
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            try {
+                Charset.forName("windows-1252")
+            } catch (_: Throwable) {
+                Charsets.ISO_8859_1
+            }
         }
     }
 
