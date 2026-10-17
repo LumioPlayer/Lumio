@@ -144,9 +144,6 @@ fun LyricsSheet(
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val effectiveMaxHeight = (screenHeightDp * 0.82f).dp
 
-    val activeArtUri = uiState.mediaItem?.let { it.uri.ifBlank { it.path } }
-    val palette = rememberArtworkPalette(activeArtUri)
-
     val listState = rememberLazyListState()
 
     LaunchedEffect(activeIndex) {
@@ -232,13 +229,13 @@ fun LyricsSheet(
                             val isPast = index < activeIndex
                             val textColor by animateColorAsState(
                                 targetValue = if (isActive) {
-                                    palette.dominantColor
+                                    LumioTheme.colors.onSurface
                                 } else if (isPast) {
-                                    LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.40f)
+                                    LumioTheme.colors.onSurface.copy(alpha = 0.35f)
                                 } else {
-                                    LumioTheme.colors.onSurface.copy(alpha = 0.75f)
+                                    LumioTheme.colors.onSurface.copy(alpha = 0.65f)
                                 },
-                                animationSpec = tween(200),
+                                animationSpec = tween(220),
                                 label = "lyricTextColor",
                             )
 
@@ -246,15 +243,15 @@ fun LyricsSheet(
                                 text = line.text.ifBlank { "♪" },
                                 style = if (isActive) {
                                     LumioTheme.typography.headlineSmall.copy(
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         fontSize = 22.sp,
-                                        lineHeight = 30.sp,
+                                        lineHeight = 32.sp,
                                     )
                                 } else {
                                     LumioTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 17.sp,
-                                        lineHeight = 24.sp,
+                                        lineHeight = 26.sp,
                                     )
                                 },
                                 color = textColor,

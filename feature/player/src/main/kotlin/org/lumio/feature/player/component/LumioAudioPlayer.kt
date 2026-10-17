@@ -238,19 +238,21 @@ fun LumioAudioPlayer(
     )
 
     val isDark = LumioTheme.colors.background.luminance() < 0.5f
-    val gradientColors = if (isDark) {
-        listOf(
-            animatedDominant.copy(alpha = 0.35f),
-            animatedSecondary.copy(alpha = 0.18f),
-            animatedDarkBase.copy(alpha = 0.85f),
-            LumioTheme.colors.background,
+    val backgroundBrush = if (isDark) {
+        Brush.verticalGradient(
+            0.0f to animatedDominant.copy(alpha = 0.50f),
+            0.32f to animatedSecondary.copy(alpha = 0.28f),
+            0.65f to animatedDarkBase.copy(alpha = 0.88f),
+            1.0f to LumioTheme.colors.background,
         )
     } else {
-        listOf(
-            animatedDominant.copy(alpha = 0.15f),
-            animatedSecondary.copy(alpha = 0.06f),
-            LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.85f),
-            LumioTheme.colors.background,
+        // Luminous modern light aesthetic: transitions from a soft pastel aura
+        // down into a pristine, high-contrast surface container with zero dark-base contamination
+        Brush.verticalGradient(
+            0.0f to animatedDominant.copy(alpha = 0.24f),
+            0.30f to animatedSecondary.copy(alpha = 0.10f),
+            0.65f to LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.85f),
+            1.0f to LumioTheme.colors.background,
         )
     }
 
@@ -342,20 +344,15 @@ fun LumioAudioPlayer(
                 clip = cornerRadius > 0.dp
             }
             .background(LumioTheme.colors.background)
-            .background(
-                Brush.verticalGradient(
-                    0.0f to animatedDominant.copy(alpha = if (isDark) 0.50f else 0.22f),
-                    0.35f to animatedSecondary.copy(alpha = if (isDark) 0.28f else 0.12f),
-                    0.68f to animatedDarkBase.copy(alpha = if (isDark) 0.88f else 0.50f),
-                    1.0f to LumioTheme.colors.background,
-                ),
-            ),
+            .background(backgroundBrush),
     ) {
         // Metallic Particle Shimmer Layer (ultra-lightweight, 0% CPU on low-end)
         MetallicParticlesBackground(
             dominantColor = animatedDominant,
+            isDark = isDark,
+            isPlaying = uiState.isPlaying,
             modifier = Modifier.fillMaxSize(),
-            particleCount = 28,
+            particleCount = 32,
         )
         Column(
             modifier = Modifier
@@ -408,48 +405,33 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onSearchClick) {
+                Box {
+                    IconButton(onClick = { showActionMenu = true }) {
                         Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Player Actions",
                             tint = LumioTheme.colors.onSurface,
                             modifier = Modifier.size(24.dp),
                         )
                     }
-
-                    IconButton(onClick = { onShowSheet(ActiveSheet.EQUALIZER) }) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Equalizer",
-                            tint = LumioTheme.colors.onSurface,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-
-                    ScreencastButton(
-                        tint = LumioTheme.colors.onSurface,
-                        iconSize = 24.dp,
-                        buttonSize = 40.dp,
-                    )
-
-                    Box {
-                        IconButton(onClick = { showActionMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Player Actions",
-                                tint = LumioTheme.colors.onSurface,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
 
                     DropdownMenu(
                         expanded = showActionMenu,
                         onDismissRequest = { showActionMenu = false },
                         modifier = Modifier
                             .background(LumioTheme.colors.surfaceContainerHigh)
-                            .heightIn(max = 280.dp),
+                            .heightIn(max = 340.dp),
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onShowSheet(ActiveSheet.EQUALIZER)
+                            },
+                        )
                         if (item?.isVideo == true) {
                             DropdownMenuItem(
                                 text = { Text("Switch to Video", color = LumioTheme.colors.onSurface) },
@@ -472,7 +454,6 @@ fun LumioAudioPlayer(
                                 onShowSheet(ActiveSheet.LYRICS)
                             },
                         )
-
                         DropdownMenuItem(
                             text = { Text("Audio Output", color = LumioTheme.colors.onSurface) },
                             leadingIcon = {
@@ -487,7 +468,6 @@ fun LumioAudioPlayer(
                                 onShowSheet(ActiveSheet.AUDIO_OUTPUT)
                             },
                         )
-
                         DropdownMenuItem(
                             text = { Text("Playback Speed", color = LumioTheme.colors.onSurface) },
                             leadingIcon = {
@@ -509,6 +489,16 @@ fun LumioAudioPlayer(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Search Library", color = LumioTheme.colors.onSurface) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                            },
+                            onClick = {
+                                showActionMenu = false
+                                onSearchClick()
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Media Information", color = LumioTheme.colors.onSurface) },
                             leadingIcon = {
                                 Icon(Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
@@ -521,7 +511,6 @@ fun LumioAudioPlayer(
                     }
                 }
             }
-        }
 
             // 2. Central Player Content (Flexible, non-crowded hierarchy)
             val scrollState = rememberScrollState()
