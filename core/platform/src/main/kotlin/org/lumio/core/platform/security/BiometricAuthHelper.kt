@@ -25,8 +25,7 @@ object BiometricAuthHelper {
             BIOMETRIC_STRONG
         }
         val canAuth = biometricManager.canAuthenticate(authenticators)
-        return canAuth == BiometricManager.BIOMETRIC_SUCCESS ||
-            canAuth == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        return canAuth == BiometricManager.BIOMETRIC_SUCCESS
     }
 
     /**
@@ -34,7 +33,7 @@ object BiometricAuthHelper {
      */
     fun authenticate(
         activity: FragmentActivity,
-        title: String = "Private Vault Authentication",
+        title: String = "Authentication Required",
         subtitle: String = "Unlock with your biometric credentials or device PIN",
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
@@ -47,17 +46,16 @@ object BiometricAuthHelper {
         }
 
         val canAuth = biometricManager.canAuthenticate(authenticators)
-        if (canAuth == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ||
-            canAuth == BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
-        ) {
-            LumioLog.w(TAG, "Biometrics unavailable on this hardware. Proceeding.")
-            onSuccess()
-            return
-        }
-
-        if (canAuth == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
-            LumioLog.w(TAG, "No biometrics enrolled. Allowing access with device passcode warning.")
-            onSuccess()
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            val message = when (canAuth) {
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> "No biometric hardware or security credentials detected on this device."
+                BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> "Biometric hardware is currently unavailable. Please try again later."
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "No screen lock (PIN, pattern, password) or biometrics are enrolled. Please set up a screen lock."
+                BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> "Security update required to use biometric authentication."
+                else -> "Authentication is unavailable on this device."
+            }
+            LumioLog.w(TAG, "Biometric check failed with code $canAuth: $message")
+            onError(message)
             return
         }
 

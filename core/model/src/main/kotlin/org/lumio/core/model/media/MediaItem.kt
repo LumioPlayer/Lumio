@@ -32,8 +32,17 @@ data class MediaItem(
         get() = !hdrFormat.isNullOrBlank()
 
     val isAudio: Boolean
-        get() = mimeType.startsWith("audio/") ||
-            ((width == null || width == 0) && (height == null || height == 0) && videoCodec.isNullOrBlank() && (!audioCodec.isNullOrBlank() || !artist.isNullOrBlank() || !album.isNullOrBlank() || mimeType.contains("audio")))
+        get() = when {
+            mimeType.startsWith("video/") -> false
+            mimeType.startsWith("audio/") -> true
+            (width != null && width > 0) || (height != null && height > 0) -> false
+            !videoCodec.isNullOrBlank() -> false
+            (uri.ifBlank { path }).hasVideoExtension -> false
+            (uri.ifBlank { path }).hasAudioExtension -> true
+            !audioCodec.isNullOrBlank() -> true
+            mimeType.contains("audio") -> true
+            else -> false
+        }
 
     val isVideo: Boolean
         get() = !isAudio
@@ -51,3 +60,20 @@ data class MediaItem(
             null
         }
 }
+
+val String.hasAudioExtension: Boolean
+    get() {
+        val lower = this.lowercase()
+        return lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") ||
+            lower.endsWith(".wav") || lower.endsWith(".aac") || lower.endsWith(".ogg") ||
+            lower.endsWith(".opus") || lower.contains("/audio/")
+    }
+
+val String.hasVideoExtension: Boolean
+    get() {
+        val lower = this.lowercase()
+        return lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") ||
+            lower.endsWith(".avi") || lower.endsWith(".3gp") || lower.endsWith(".ts") ||
+            lower.endsWith(".flv") || lower.endsWith(".mov") || lower.endsWith(".m4v") ||
+            lower.endsWith(".wmv") || lower.endsWith(".vob") || lower.contains("/video/")
+    }

@@ -1,9 +1,11 @@
 package org.lumio.data.repository
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
@@ -23,16 +25,27 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.SharingStarted
 import org.lumio.core.model.playlist.Playlist
 import org.lumio.core.model.storage.StorageAuditResult
 import org.lumio.data.database.dao.PlaylistDao
 import org.lumio.data.database.dao.TrashDao
-import org.lumio.data.database.dao.VaultDao
 import org.lumio.data.database.entity.PlaylistEntity
 import org.lumio.data.database.entity.PlaylistEntryEntity
 import org.lumio.data.database.entity.TrashEntity
-import org.lumio.data.database.entity.VaultEntity
+import android.content.Context
+import android.net.Uri
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.lumio.core.platform.storage.FileDeletionHelper
+import org.lumio.core.platform.storage.DeletionResult
+import org.lumio.core.logging.LumioLog
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.UUID
+
+private const val TAG = "DefaultMediaRepository"
 
 @Singleton
 class DefaultMediaRepository @Inject constructor(
@@ -42,26 +55,106 @@ class DefaultMediaRepository @Inject constructor(
     private val favoriteDao: FavoriteDao,
     private val playlistDao: PlaylistDao,
     private val trashDao: TrashDao,
-    private val vaultDao: VaultDao,
     private val historyDao: org.lumio.data.database.dao.HistoryDao,
     private val mediaStoreScanner: MediaStoreScanner,
     private val thumbnailCache: org.lumio.data.thumbnail.ThumbnailCache,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
+    private val searchHistoryDao: org.lumio.data.database.dao.SearchHistoryDao? = null,
+    @ApplicationContext private val context: Context? = null,
 ) : MediaRepository {
 
-    private fun List<MediaItem>.filterHidden(trashed: List<String>, vaulted: List<String>): List<MediaItem> {
-        val hidden = (trashed + vaulted).toHashSet()
+    private fun copyAndRemove(src: File, dest: File): Boolean {
+        return try {
+            FileInputStream(src).use { inStream ->
+                FileOutputStream(dest).use { outStream ->
+                    inStream.copyTo(outStream)
+                }
+            }
+            src.delete()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun computeFileHeaderChecksum(path: String): Long? {
+        if (path.isBlank()) return null
+        return try {
+            val file = File(path)
+            if (!file.exists() || !file.isFile || file.length() == 0L) return null
+            val buffer = ByteArray(8192)
+            val bytesRead = FileInputStream(file).use { it.read(buffer) }
+            if (bytesRead <= 0) return null
+            val crc = java.util.zip.CRC32()
+            crc.update(buffer, 0, bytesRead)
+            crc.value
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun List<MediaItem>.filterHidden(trashed: List<String>): List<MediaItem> {
+        val hidden = trashed.toHashSet()
         return if (hidden.isEmpty()) this else this.filter { it.id !in hidden }
     }
 
-    override fun getAllMedia(): Flow<List<MediaItem>> =
-        combine(
-            mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
-            trashDao.getTrashedIds(),
-            vaultDao.getVaultedIds(),
-        ) { items, trashed, vaulted ->
-            items.filterHidden(trashed, vaulted)
+    private val repositoryScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + ioDispatcher,
+    )
+
+    private val cachedMediaItems = java.util.concurrent.atomic.AtomicReference<List<MediaItem>>(emptyList())
+    private var mediaObserverJob: kotlinx.coroutines.Job? = null
+
+    init {
+        setupMediaStoreObserver()
+    }
+
+    private fun setupMediaStoreObserver() {
+        val appContext = context ?: return
+        try {
+            val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    super.onChange(selfChange, uri)
+                    mediaObserverJob?.cancel()
+                    mediaObserverJob = repositoryScope.launch {
+                        delay(1200)
+                        try {
+                            rescanMedia()
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            appContext.contentResolver.registerContentObserver(
+                android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer,
+            )
+            appContext.contentResolver.registerContentObserver(
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer,
+            )
+        } catch (_: Throwable) {
+            // Permission or restricted environment fallback
         }
+    }
+
+    private val hotMediaFlow = combine(
+        mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
+        trashDao.getTrashedIds(),
+    ) { items, trashed ->
+        val filtered = items.filterHidden(trashed)
+        cachedMediaItems.set(filtered)
+        filtered
+    }.shareIn(
+        scope = repositoryScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        replay = 1,
+    )
+
+    override fun getAllMedia(): Flow<List<MediaItem>> = hotMediaFlow
+
+    override fun getCachedMedia(): List<MediaItem> = cachedMediaItems.get()
 
     override fun getMediaItem(id: String): Flow<MediaItem?> =
         mediaDao.getMediaItemWithDetails(id).map { it?.item?.asExternalModel() }
@@ -79,9 +172,8 @@ class DefaultMediaRepository @Inject constructor(
             mediaDao.getContinueWatching(sinceTimestamp = ninetyDaysAgo)
                 .map { list -> list.map { it.asExternalModel() } },
             trashDao.getTrashedIds(),
-            vaultDao.getVaultedIds(),
-        ) { items, trashed, vaulted ->
-            items.filterHidden(trashed, vaulted)
+        ) { items, trashed ->
+            items.filterHidden(trashed)
         }
     }
 
@@ -89,18 +181,16 @@ class DefaultMediaRepository @Inject constructor(
         combine(
             mediaDao.getWatchHistory().map { list -> list.map { it.asExternalModel() } },
             trashDao.getTrashedIds(),
-            vaultDao.getVaultedIds(),
-        ) { items, trashed, vaulted ->
-            items.filterHidden(trashed, vaulted)
+        ) { items, trashed ->
+            items.filterHidden(trashed)
         }
 
     override fun getRecentlyAdded(): Flow<List<MediaItem>> =
         combine(
             mediaDao.getRecentlyAdded(20).map { list -> list.map { it.asExternalModel() } },
             trashDao.getTrashedIds(),
-            vaultDao.getVaultedIds(),
-        ) { items, trashed, vaulted ->
-            items.filterHidden(trashed, vaulted)
+        ) { items, trashed ->
+            items.filterHidden(trashed)
         }
 
     override fun getFolders(): Flow<List<Folder>> =
@@ -110,18 +200,16 @@ class DefaultMediaRepository @Inject constructor(
         combine(
             mediaDao.getMediaItemsByFolder(folderId).map { list -> list.map { it.asExternalModel() } },
             trashDao.getTrashedIds(),
-            vaultDao.getVaultedIds(),
-        ) { items, trashed, vaulted ->
-            items.filterHidden(trashed, vaulted)
+        ) { items, trashed ->
+            items.filterHidden(trashed)
         }
 
     override fun getFavorites(): Flow<List<MediaItem>> =
         combine(
             mediaDao.getFavorites().map { list -> list.map { it.asExternalModel() } },
             trashDao.getTrashedIds(),
-            vaultDao.getVaultedIds(),
-        ) { items, trashed, vaulted ->
-            items.filterHidden(trashed, vaulted)
+        ) { items, trashed ->
+            items.filterHidden(trashed)
         }
 
     override fun getPlaybackPosition(mediaItemId: String): Flow<PlaybackPosition?> =
@@ -154,6 +242,20 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
+        if (context != null) {
+            try {
+                val entity = mediaDao.getMediaItem(id).first()
+                if (entity != null) {
+                    val result = FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
+                    if (result is DeletionResult.RequiresConsent) {
+                        LumioLog.w(TAG, "deleteMediaItem requires user consent for $id; postponing entity removal")
+                        return@withContext
+                    }
+                }
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "Error deleting file for $id: ${e.message}")
+            }
+        }
         mediaDao.deleteMediaItem(id)
         playbackPositionDao.deletePosition(id)
         favoriteDao.removeFavorite(id)
@@ -185,23 +287,37 @@ class DefaultMediaRepository @Inject constructor(
         mediaDao.upsertMediaFiles(result.files)
         folderDao.upsertFolders(result.folders)
 
-        // Prune deleted items safely avoiding SQLite 999 parameter limit
+        // Prune deleted items safely avoiding SQLite 999 parameter limit & guarding against accidental cascade deletion
         val scannedItemIds = result.items.map { it.id }.toSet()
         val existingItemIds = mediaDao.getAllItemIds()
-        val staleItemIds = existingItemIds.filter { it !in scannedItemIds }
-        if (staleItemIds.isNotEmpty()) {
-            staleItemIds.chunked(500).forEach { chunk ->
-                mediaDao.deleteMediaItems(chunk)
+        if (scannedItemIds.isNotEmpty() || existingItemIds.size < 5) {
+            val pathMap = existingItems.associate { it.id to it.path }
+            val staleItemIds = existingItemIds.filter { id ->
+                if (id in scannedItemIds) return@filter false
+                val path = pathMap[id]
+                // Only prune if the physical file does not exist on disk
+                if (!path.isNullOrBlank() && path.startsWith("/")) {
+                    !java.io.File(path).exists()
+                } else {
+                    true
+                }
+            }
+            if (staleItemIds.isNotEmpty()) {
+                staleItemIds.chunked(500).forEach { chunk ->
+                    mediaDao.deleteMediaItems(chunk)
+                }
             }
         }
 
-        // Prune deleted folders
+        // Prune deleted folders safely
         val scannedFolderIds = result.folders.map { it.id }.toSet()
         val existingFolderIds = folderDao.getAllFolderIds()
-        val staleFolderIds = existingFolderIds.filter { it !in scannedFolderIds }
-        if (staleFolderIds.isNotEmpty()) {
-            staleFolderIds.chunked(500).forEach { chunk ->
-                folderDao.deleteFolders(chunk)
+        if (scannedFolderIds.isNotEmpty() || existingFolderIds.size < 5) {
+            val staleFolderIds = existingFolderIds.filter { it !in scannedFolderIds }
+            if (staleFolderIds.isNotEmpty()) {
+                staleFolderIds.chunked(500).forEach { chunk ->
+                    folderDao.deleteFolders(chunk)
+                }
             }
         }
     }
@@ -209,6 +325,11 @@ class DefaultMediaRepository @Inject constructor(
     override suspend fun clearWatchHistory() = withContext(ioDispatcher) {
         historyDao.clearHistory()
         playbackPositionDao.clearAllPositions()
+    }
+
+    override suspend fun removeWatchHistoryItem(mediaItemId: String) = withContext(ioDispatcher) {
+        historyDao.deleteHistoryForMedia(mediaItemId)
+        playbackPositionDao.deletePosition(mediaItemId)
     }
 
     override fun getPlaylists(): Flow<List<Playlist>> =
@@ -236,10 +357,12 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+        val existing = playlistDao.getEntries(playlistId)
+        val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
         val entry = PlaylistEntryEntity(
             playlistId = playlistId,
             mediaItemId = mediaItemId,
-            position = 0,
+            position = nextPos,
             addedAt = System.currentTimeMillis(),
         )
         playlistDao.insertEntries(listOf(entry))
@@ -247,6 +370,18 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
         playlistDao.removeEntry(playlistId, mediaItemId)
+    }
+
+    override suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int) = withContext(ioDispatcher) {
+        val entries = playlistDao.getEntries(playlistId).toMutableList()
+        if (fromIndex in entries.indices && toIndex in entries.indices && fromIndex != toIndex) {
+            val moved = entries.removeAt(fromIndex)
+            entries.add(toIndex, moved)
+            val updated = entries.mapIndexed { idx, item ->
+                item.copy(position = idx)
+            }
+            playlistDao.insertEntries(updated)
+        }
     }
 
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
@@ -295,28 +430,7 @@ class DefaultMediaRepository @Inject constructor(
         trashDao.deleteExpiredTrash(cutoff)
     }
 
-    // --- Private Vault (Biometric hidden media) ---
-    override fun getVaultItems(): Flow<List<MediaItem>> =
-        combine(
-            mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
-            vaultDao.getVaultedIds(),
-        ) { items, vaulted ->
-            val vaultedSet = vaulted.toHashSet()
-            items.filter { it.id in vaultedSet }
-        }
 
-    override suspend fun moveToVault(mediaItemId: String) = withContext(ioDispatcher) {
-        vaultDao.insertVault(
-            VaultEntity(
-                mediaItemId = mediaItemId,
-                addedAt = System.currentTimeMillis(),
-            ),
-        )
-    }
-
-    override suspend fun restoreFromVault(mediaItemId: String) = withContext(ioDispatcher) {
-        vaultDao.removeFromVault(mediaItemId)
-    }
 
     // --- Storage Detective (Duplicates & Ghost cleaner) ---
     override suspend fun auditStorage(): StorageAuditResult = withContext(ioDispatcher) {
@@ -345,7 +459,19 @@ class DefaultMediaRepository @Inject constructor(
             .values
             .filter { it.size > 1 }
 
-        val duplicateGroups = sizeAndDurationGroups.toList()
+        val duplicateGroups = sizeAndDurationGroups.mapNotNull { group ->
+            val byChecksum = group.groupBy { item ->
+                val checksum = computeFileHeaderChecksum(item.path)
+                if (checksum != null) {
+                    "${item.sizeBytes}_$checksum"
+                } else {
+                    item.id
+                }
+            }
+            val trueDuplicates = byChecksum.values.filter { it.size > 1 }
+            trueDuplicates.ifEmpty { null }
+        }.flatten()
+
         val reclaimableBytes = duplicateGroups.sumOf { group ->
             group.drop(1).sumOf { it.sizeBytes }
         } + ghostList.sumOf { it.sizeBytes }
@@ -361,6 +487,107 @@ class DefaultMediaRepository @Inject constructor(
         val audit = auditStorage()
         audit.ghostItems.forEach { ghost ->
             deleteMediaItem(ghost.id)
+        }
+    }
+
+    override fun searchMedia(query: String, limit: Int): Flow<List<MediaItem>> {
+        val trimmed = query.trim()
+        return if (trimmed.isBlank()) {
+            getAllMedia()
+        } else {
+            mediaDao.searchMediaItems(trimmed, limit).map { entities ->
+                entities.map { it.asExternalModel() }
+            }
+        }
+    }
+
+    override fun searchArtists(query: String, limit: Int): Flow<List<Pair<String, Int>>> {
+        val trimmed = query.trim()
+        return if (trimmed.isBlank()) {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        } else {
+            mediaDao.searchArtists(trimmed, limit).map { results ->
+                results.map { it.artist to it.trackCount }
+            }
+        }
+    }
+
+    override fun searchAlbums(query: String, limit: Int): Flow<List<Triple<String, String?, Int>>> {
+        val trimmed = query.trim()
+        return if (trimmed.isBlank()) {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        } else {
+            mediaDao.searchAlbums(trimmed, limit).map { results ->
+                results.map { Triple(it.album, it.artist, it.trackCount) }
+            }
+        }
+    }
+
+    override fun searchFolders(query: String, limit: Int): Flow<List<Folder>> {
+        val trimmed = query.trim()
+        return if (trimmed.isBlank()) {
+            getFolders()
+        } else {
+            folderDao.searchFolders(trimmed, limit).map { entities ->
+                entities.map { it.asExternalModel() }
+            }
+        }
+    }
+
+    override fun searchPlaylists(query: String, limit: Int): Flow<List<Playlist>> {
+        val trimmed = query.trim()
+        return if (trimmed.isBlank()) {
+            getPlaylists()
+        } else {
+            playlistDao.searchPlaylists(trimmed, limit).map { entities ->
+                entities.map { it.asExternalModel() }
+            }
+        }
+    }
+
+    override fun searchMediaInFolder(folderId: String, query: String): Flow<List<MediaItem>> {
+        val trimmed = query.trim()
+        return if (trimmed.isBlank()) {
+            getMediaByFolder(folderId)
+        } else {
+            mediaDao.searchMediaInFolder(folderId, trimmed).map { entities ->
+                entities.map { it.asExternalModel() }
+            }
+        }
+    }
+
+    override fun getRecentSearches(limit: Int): Flow<List<String>> {
+        return searchHistoryDao?.getRecentSearches(limit) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+
+    override suspend fun saveSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2 && searchHistoryDao != null) {
+            withContext(ioDispatcher) {
+                searchHistoryDao.insertSearch(
+                    org.lumio.data.database.entity.SearchHistoryEntity(
+                        query = trimmed,
+                        searchedAt = System.currentTimeMillis(),
+                    )
+                )
+            }
+        }
+    }
+
+    override suspend fun deleteSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (searchHistoryDao != null) {
+            withContext(ioDispatcher) {
+                searchHistoryDao.deleteSearch(trimmed)
+            }
+        }
+    }
+
+    override suspend fun clearSearchHistory() {
+        if (searchHistoryDao != null) {
+            withContext(ioDispatcher) {
+                searchHistoryDao.clearAll()
+            }
         }
     }
 }

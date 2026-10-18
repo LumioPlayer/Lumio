@@ -74,11 +74,35 @@ class DecoderCapabilityProbe @Inject constructor(
     }
 
     suspend fun canHardwareDecode(mimeType: String, width: Int, height: Int): Boolean = withContext(defaultDispatcher) {
-        getAvailableDecoders().any { codec ->
-            codec.mimeType.equals(mimeType, ignoreCase = true) &&
-                codec.isHardwareAccelerated &&
-                codec.maxSupportedWidth >= width &&
-                codec.maxSupportedHeight >= height
+        val codecList = MediaCodecList(MediaCodecList.ALL_CODECS)
+        for (info in codecList.codecInfos) {
+            if (info.isEncoder) continue
+            val isHw = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                info.isHardwareAccelerated
+            } else {
+                !info.name.startsWith("OMX.google.") && !info.name.startsWith("c2.android.")
+            }
+            if (!isHw) continue
+
+            for (mime in info.supportedTypes) {
+                if (mime.equals(mimeType, ignoreCase = true)) {
+                    val caps = try {
+                        info.getCapabilitiesForType(mime)
+                    } catch (e: Exception) {
+                        null
+                    } ?: continue
+
+                    val videoCaps = caps.videoCapabilities
+                    if (videoCaps != null) {
+                        if (width <= 0 || height <= 0 || videoCaps.isSizeSupported(width, height)) {
+                            return@withContext true
+                        }
+                    } else {
+                        return@withContext true
+                    }
+                }
+            }
         }
+        false
     }
 }

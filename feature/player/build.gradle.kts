@@ -25,6 +25,9 @@ dependencies {
 
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.media3.cast)
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
     implementation(libs.coil.compose)
 
     testImplementation(libs.junit)

@@ -22,7 +22,7 @@ class OnboardingViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ThemeConfig.BLACK,
+            initialValue = ThemeConfig.DARK,
         )
 
     fun selectTheme(theme: ThemeConfig) {
@@ -31,7 +31,7 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    fun completeOnboarding(theme: ThemeConfig = ThemeConfig.BLACK) {
+    fun completeOnboarding(theme: ThemeConfig = currentTheme.value) {
         viewModelScope.launch {
             userDataRepository.setTheme(theme)
             userDataRepository.setOnboardingCompleted(true)

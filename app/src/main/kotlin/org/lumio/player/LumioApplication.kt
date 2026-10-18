@@ -22,6 +22,11 @@ class LumioApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        try {
+            java.net.CookieHandler.setDefault(
+                java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL)
+            )
+        } catch (_: Throwable) {}
         createPlaybackNotificationChannel()
     }
 

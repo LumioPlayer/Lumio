@@ -63,12 +63,26 @@ class HomeViewModel @Inject constructor(
     ) { continueWatching, recentlyAdded, folders, allMedia ->
         val audio = allMedia.filter { it.isAudio }
         val video = allMedia.filter { it.isVideo }
+        val itemsByFolderId = allMedia.groupBy { it.folderId }
+        val enrichedFolders = folders.map { folder ->
+            val directItems = itemsByFolderId[folder.id] ?: emptyList()
+            val previews = if (directItems.isNotEmpty()) {
+                directItems.take(3).map { it.uri.ifBlank { it.path } }
+            } else {
+                allMedia.asSequence()
+                    .filter { it.path.isNotBlank() && it.path.startsWith(folder.path) }
+                    .take(3)
+                    .map { it.uri.ifBlank { it.path } }
+                    .toList()
+            }
+            folder.copy(previewUris = previews)
+        }
         CatalogData(
             continueWatching = continueWatching,
             recentlyAdded = recentlyAdded,
             audioTracks = audio,
             videoTracks = video,
-            folders = folders,
+            folders = enrichedFolders,
             allMedia = allMedia,
         )
     }
@@ -105,7 +119,7 @@ class HomeViewModel @Inject constructor(
         dismissedContinueIds,
     ) { media, playback, scanning, dismissedIds ->
         val activeContinue = media.continueWatching.filter { it.id !in dismissedIds }
-        val hero = activeContinue.firstOrNull() ?: media.recentlyAdded.firstOrNull() ?: media.allMedia.firstOrNull()
+        val hero = activeContinue.firstOrNull()
         val heroPosition = hero?.let { media.positionsMap[it.id] }
 
         HomeUiState.Success(
@@ -127,7 +141,31 @@ class HomeViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = HomeUiState.Loading,
+        initialValue = run {
+            val cached = mediaRepository.getCachedMedia()
+            if (cached.isNotEmpty()) {
+                val audio = cached.filter { it.isAudio }
+                val video = cached.filter { it.isVideo }
+                HomeUiState.Success(
+                    heroItem = null,
+                    heroPosition = null,
+                    continueWatching = emptyList(),
+                    recentlyAdded = cached.take(10),
+                    audioTracks = audio,
+                    videoTracks = video,
+                    folders = emptyList(),
+                    allVideos = cached,
+                    positions = emptyMap(),
+                    isScanning = false,
+                    searchQuery = "",
+                    upNextQueue = emptyList(),
+                    currentPlayingIndex = -1,
+                    isPlaying = false,
+                )
+            } else {
+                HomeUiState.Loading
+            }
+        },
     )
 
     fun dismissContinueWatching(mediaItem: org.lumio.core.model.media.MediaItem) {
@@ -181,8 +219,7 @@ class HomeViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is org.lumio.core.platform.storage.DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    onComplete()
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -200,15 +237,6 @@ class HomeViewModel @Inject constructor(
                 playbackEngine.stop()
             }
             mediaRepository.moveToTrash(item.id)
-        }
-    }
-
-    fun moveToVault(item: org.lumio.core.model.media.MediaItem) {
-        viewModelScope.launch {
-            if (playbackEngine?.currentMedia?.value?.id == item.id) {
-                playbackEngine.stop()
-            }
-            mediaRepository.moveToVault(item.id)
         }
     }
 

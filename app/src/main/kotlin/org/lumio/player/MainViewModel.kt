@@ -33,7 +33,11 @@ class MainViewModel @Inject constructor(
 
     val isOnboardingCompleted: StateFlow<Boolean?> = userDataRepository.userPreferences
         .map { it.isOnboardingCompleted }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            null,
+        )
 
     fun togglePlayPause() {
         if (isPlaying.value) {
@@ -47,12 +51,20 @@ class MainViewModel @Inject constructor(
         playbackEngine.playNext()
     }
 
+    fun playPrevious() {
+        playbackEngine.playPrevious()
+    }
+
     fun playQueueIndex(index: Int) {
         playbackEngine.playQueueIndex(index)
     }
 
     fun dismissMedia() {
         playbackEngine.stop()
+    }
+
+    fun seekTo(position: Duration) {
+        playbackEngine.seekTo(position)
     }
 
     fun completeOnboarding() {

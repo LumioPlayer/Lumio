@@ -63,12 +63,14 @@ private class FakeMediaRepository : MediaRepository {
     }
     override suspend fun rescanMedia() {}
     override suspend fun clearWatchHistory() { positions.value = emptyMap() }
+    override suspend fun removeWatchHistoryItem(mediaItemId: String) { positions.value = positions.value - mediaItemId }
     override fun getPlaylists(): Flow<List<Playlist>> = flowOf(emptyList())
     override fun getPlaylist(id: String): Flow<Playlist?> = flowOf(null)
     override suspend fun createPlaylist(title: String, description: String?): String = "p1"
     override suspend fun deletePlaylist(id: String) {}
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) {}
+    override suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int) {}
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = flowOf(emptyList())
     override suspend fun deleteMediaItem(id: String) {
         items.value = items.value.filter { it.id != id }
@@ -78,12 +80,19 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun restoreFromTrash(mediaItemId: String) {}
     override suspend fun emptyTrash() {}
     override suspend fun purgeOldTrash(retentionDays: Int) {}
-    override fun getVaultItems(): Flow<List<MediaItem>> = flowOf(emptyList())
-    override suspend fun moveToVault(mediaItemId: String) {}
-    override suspend fun restoreFromVault(mediaItemId: String) {}
     override suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult =
         org.lumio.core.model.storage.StorageAuditResult()
     override suspend fun cleanGhosts() {}
+    override fun searchMedia(query: String, limit: Int): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun searchArtists(query: String, limit: Int): Flow<List<Pair<String, Int>>> = flowOf(emptyList())
+    override fun searchAlbums(query: String, limit: Int): Flow<List<Triple<String, String?, Int>>> = flowOf(emptyList())
+    override fun searchFolders(query: String, limit: Int): Flow<List<Folder>> = flowOf(emptyList())
+    override fun searchPlaylists(query: String, limit: Int): Flow<List<Playlist>> = flowOf(emptyList())
+    override fun searchMediaInFolder(folderId: String, query: String): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun getRecentSearches(limit: Int): Flow<List<String>> = flowOf(emptyList())
+    override suspend fun saveSearchQuery(query: String) {}
+    override suspend fun deleteSearchQuery(query: String) {}
+    override suspend fun clearSearchHistory() {}
 }
 
 private class FakeUserDataRepository : UserDataRepository {
@@ -115,6 +124,8 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setAudioNormalization(enabled: Boolean) {}
     override suspend fun setOnboardingCompleted(completed: Boolean) {}
     override suspend fun setViewMode(viewMode: String) {}
+    override suspend fun setFoldersDisplayMode(mode: String) {}
+    override suspend fun setSortOrder(order: String) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,7 +178,8 @@ class PlayerViewModelTest {
         runCurrent()
 
         assertThat(mockEngine.lastLoadedUri).isEqualTo("item-101")
-        assertThat(mockEngine.position.value).isEqualTo(15.seconds)
+        // Resumes with 3-second smart context rewind (15s - 3s = 12s)
+        assertThat(mockEngine.position.value).isEqualTo(12.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(testItem)
     }
 
@@ -211,6 +223,39 @@ class PlayerViewModelTest {
         val initialTrigger = viewModel.uiState.value.zoomResetTrigger
         viewModel.resetZoom()
         assertThat(viewModel.uiState.value.zoomResetTrigger).isEqualTo(initialTrigger + 1L)
+    }
+
+    @Test
+    fun toggleRemainingTime_togglesFlagInUiState() {
+        assertThat(viewModel.uiState.value.showRemainingTime).isFalse()
+        viewModel.toggleRemainingTime()
+        assertThat(viewModel.uiState.value.showRemainingTime).isTrue()
+        viewModel.toggleRemainingTime()
+        assertThat(viewModel.uiState.value.showRemainingTime).isFalse()
+    }
+
+    @Test
+    fun cycleResizeMode_cyclesThroughAllModesSequentially() {
+        val initialMode = viewModel.uiState.value.resizeMode
+        assertThat(initialMode).isEqualTo(VideoResizeMode.FIT)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FILL)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.CROP)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_16_9)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_4_3)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.ORIGINAL)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FIT)
     }
 
     @Test
@@ -345,9 +390,41 @@ class PlayerViewModelTest {
         viewModel.loadMedia("vid-1")
         runCurrent()
 
-        // Video resumes from saved position
-        assertThat(mockEngine.position.value).isEqualTo(45.seconds)
+        // Video resumes from saved position with 3-second smart context rewind (45s - 3s = 42s)
+        assertThat(mockEngine.position.value).isEqualTo(42.seconds)
         assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
+    }
+
+    @Test
+    fun loadMedia_videoTrack_startOver_startsAtZeroAndSuppressesPrompt() = runTest(testDispatcher) {
+        val videoItem = MediaItem(id = "vid-startover", title = "Test Video", mimeType = "video/mp4")
+        val savedPosition = PlaybackPosition(mediaItemId = "vid-startover", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem)
+        fakeMediaRepo.positions.value = mapOf("vid-startover" to savedPosition)
+
+        viewModel.loadMedia("vid-startover", startOver = true)
+        runCurrent()
+
+        // Video starts at 0 instead of resuming from saved position
+        assertThat(mockEngine.position.value).isEqualTo(0.seconds)
+        assertThat(viewModel.uiState.value.resumePromptPositionMs).isNull()
+    }
+
+    @Test
+    fun loadMedia_videoTrack_suppressResumePrompt_resumesWithoutPrompt() = runTest(testDispatcher) {
+        val videoItem = MediaItem(id = "vid-resume", title = "Test Video", mimeType = "video/mp4")
+        val savedPosition = PlaybackPosition(mediaItemId = "vid-resume", positionMs = 45_000L, durationMs = 180_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem)
+        fakeMediaRepo.positions.value = mapOf("vid-resume" to savedPosition)
+
+        viewModel.loadMedia("vid-resume", suppressResumePrompt = true)
+        runCurrent()
+
+        // Video resumes from saved position with 3-second context rewind (45s - 3s = 42s), prompt is suppressed
+        assertThat(mockEngine.position.value).isEqualTo(42.seconds)
+        assertThat(viewModel.uiState.value.resumePromptPositionMs).isNull()
     }
 
     @Test
@@ -388,6 +465,22 @@ class PlayerViewModelTest {
         viewModel.setAudioMode(false)
         runCurrent()
         assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+    }
+
+    @Test
+    fun loadMedia_videoItem_resetsForceAudioModeToFalse() = runTest(testDispatcher) {
+        viewModel.setAudioMode(true)
+        runCurrent()
+        assertThat(viewModel.uiState.value.forceAudioMode).isTrue()
+
+        val videoItem = MediaItem(id = "vid-reset", title = "Reset Video", mimeType = "video/mp4")
+        fakeMediaRepo.items.value = listOf(videoItem)
+
+        viewModel.loadMedia("vid-reset")
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.forceAudioMode).isFalse()
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem)
     }
 
     @Test
@@ -628,5 +721,40 @@ class PlayerViewModelTest {
         runCurrent()
         assertThat(viewModel.uiState.value.isExternalSubtitleActive).isFalse()
         assertThat(viewModel.uiState.value.activeSubtitleCueText).isNull()
+    }
+
+    @Test
+    fun stopVideo_synchronouslyStopsEngineAndClearsMediaItem() = runTest(testDispatcher) {
+        val testVideo = MediaItem(id = "v1", title = "Test Video", uri = "file:///test.mp4", durationMs = 120_000L)
+        fakeMediaRepo.items.value = listOf(testVideo)
+
+        viewModel.loadMedia("v1")
+        runCurrent()
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.mediaItem).isNotNull()
+
+        viewModel.stopVideo()
+        runCurrent()
+
+        // Synchronously stopped and cleared media item and error from UI state
+        assertThat(viewModel.uiState.value.mediaItem).isNull()
+        assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test
+    fun loadMedia_clearsPreviousErrors() = runTest(testDispatcher) {
+        val testVideo = MediaItem(id = "v2", title = "Test Video 2", uri = "file:///test2.mp4", durationMs = 60_000L)
+        fakeMediaRepo.items.value = listOf(testVideo)
+
+        // Inject an error
+        mockEngine.simulateError(org.lumio.core.model.playback.PlaybackError.Unknown("Temporary error"))
+        runCurrent()
+        assertThat(viewModel.uiState.value.error).isNotNull()
+
+        // Load media should clear error immediately
+        viewModel.loadMedia("v2")
+        runCurrent()
+        assertThat(viewModel.uiState.value.error).isNull()
     }
 }

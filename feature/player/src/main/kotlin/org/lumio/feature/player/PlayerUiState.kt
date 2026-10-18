@@ -1,5 +1,6 @@
 package org.lumio.feature.player
 
+import androidx.compose.runtime.Immutable
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackError
 import org.lumio.media.playback.api.PlaybackState
@@ -19,6 +20,7 @@ enum class ActiveSheet {
     NONE,
     AUDIO_TRACKS,
     SUBTITLE_TRACKS,
+    SUBTITLE_STYLES,
     SPEED,
     ASPECT_RATIO,
     SLEEP_TIMER,
@@ -28,8 +30,10 @@ enum class ActiveSheet {
     EQUALIZER,
     DECODER,
     MORE_OPTIONS,
+    AUDIO_OUTPUT,
 }
 
+@Immutable
 data class PlayerUiState(
     val mediaItem: MediaItem? = null,
     val playbackState: PlaybackState = PlaybackState.Idle,
@@ -47,7 +51,9 @@ data class PlayerUiState(
     val brightnessPercent: Float? = null,
     val currentBrightness: Float = 0.5f,
     val volumePercent: Float? = null,
+    val currentVolume: Float = 0.5f,
     val seekPreviewPosition: Duration? = null,
+    val seekPreviewDeltaMs: Long? = null,
     val sleepTimerRemainingMinutes: Int? = null,
     val doubleTapSeekSeconds: Int = 10,
     val volumeGestureEnabled: Boolean = true,
@@ -91,6 +97,8 @@ data class PlayerUiState(
     val chapterFractions: List<Float> = emptyList(),
     val resumePromptPositionMs: Long? = null,
     val isInPipMode: Boolean = false,
+    val showRemainingTime: Boolean = false,
+    val hudMessage: String? = null,
     val screenshotFeedback: String? = null,
     val quickActions: List<PlayerQuickAction> = listOf(
         PlayerQuickAction.SUBTITLES,
@@ -98,9 +106,15 @@ data class PlayerUiState(
         PlayerQuickAction.SPEED,
         PlayerQuickAction.AB_LOOP,
     ),
+    val playWhenReady: Boolean = false,
+    val audioOutputDevices: List<org.lumio.core.platform.audio.AudioOutputDevice> = emptyList(),
+    val onlineSubtitles: List<org.lumio.media.subtitles.RemoteSubtitle> = emptyList(),
+    val isSearchingOnlineSubtitles: Boolean = false,
+    val onlineSubtitlesError: String? = null,
 ) {
     val isPlaying: Boolean
-        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true
+        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
+            (playbackState is PlaybackState.Buffering && playWhenReady)
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering
@@ -117,4 +131,5 @@ enum class PlayerQuickAction(val label: String) {
     ORIENTATION("Rotate"),
     ASPECT_RATIO("Aspect Ratio"),
     SCREENSHOT("Screenshot"),
+    AUDIO_MODE("Audio Mode"),
 }

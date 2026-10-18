@@ -6,7 +6,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
@@ -21,38 +21,39 @@ import org.lumio.data.mediastore.MediaStoreScanner
 
 class DefaultMediaRepositoryTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    private val testDispatcher = UnconfinedTestDispatcher()
     private val mockMediaDao = mockk<MediaDao>(relaxed = true)
     private val mockPositionDao = mockk<PlaybackPositionDao>(relaxed = true)
     private val mockFolderDao = mockk<FolderDao>(relaxed = true)
     private val mockFavoriteDao = mockk<FavoriteDao>(relaxed = true)
     private val mockPlaylistDao = mockk<org.lumio.data.database.dao.PlaylistDao>(relaxed = true)
     private val mockTrashDao = mockk<org.lumio.data.database.dao.TrashDao>(relaxed = true)
-    private val mockVaultDao = mockk<org.lumio.data.database.dao.VaultDao>(relaxed = true)
     private val mockHistoryDao = mockk<org.lumio.data.database.dao.HistoryDao>(relaxed = true)
     private val mockScanner = mockk<MediaStoreScanner>(relaxed = true)
     private val mockThumbnailCache = mockk<org.lumio.data.thumbnail.ThumbnailCache>(relaxed = true)
 
     private lateinit var repository: DefaultMediaRepository
 
-    @Before
-    fun setUp() {
-        coEvery { mockTrashDao.getTrashedIds() } returns flowOf(emptyList())
-        coEvery { mockVaultDao.getVaultedIds() } returns flowOf(emptyList())
-
-        repository = DefaultMediaRepository(
+    private fun createRepository(): DefaultMediaRepository {
+        return DefaultMediaRepository(
             mediaDao = mockMediaDao,
             playbackPositionDao = mockPositionDao,
             folderDao = mockFolderDao,
             favoriteDao = mockFavoriteDao,
             playlistDao = mockPlaylistDao,
             trashDao = mockTrashDao,
-            vaultDao = mockVaultDao,
             historyDao = mockHistoryDao,
             mediaStoreScanner = mockScanner,
             thumbnailCache = mockThumbnailCache,
             ioDispatcher = testDispatcher,
         )
+    }
+
+    @Before
+    fun setUp() {
+        coEvery { mockTrashDao.getTrashedIds() } returns flowOf(emptyList())
+        coEvery { mockMediaDao.getAllMediaItems() } returns flowOf(emptyList())
+        repository = createRepository()
     }
 
     @Test
@@ -77,6 +78,7 @@ class DefaultMediaRepositoryTest {
             folderName = "Movies",
         )
         coEvery { mockMediaDao.getAllMediaItems() } returns flowOf(listOf(entity))
+        repository = createRepository()
 
         val result = repository.getAllMedia().first()
         assertThat(result).hasSize(1)
@@ -96,5 +98,16 @@ class DefaultMediaRepositoryTest {
         repository.savePlaybackPosition(position)
 
         coVerify { mockPositionDao.upsertPosition(position.asEntity()) }
+    }
+
+    @Test
+    fun deleteMediaItem_deletesFromAllDaosAndCache() = runTest(testDispatcher) {
+        repository.deleteMediaItem("media-1")
+
+        coVerify { mockMediaDao.deleteMediaItem("media-1") }
+        coVerify { mockPositionDao.deletePosition("media-1") }
+        coVerify { mockFavoriteDao.removeFavorite("media-1") }
+        coVerify { mockHistoryDao.deleteHistoryForMedia("media-1") }
+        coVerify { mockThumbnailCache.remove("media-1") }
     }
 }

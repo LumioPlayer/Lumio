@@ -36,12 +36,6 @@ class SettingsViewModel @Inject constructor(
         initialValue = emptyList(),
     )
 
-    val vaultItems: StateFlow<List<MediaItem>> = mediaRepository.getVaultItems().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
-
     private val _storageAudit = MutableStateFlow<StorageAuditResult?>(null)
     val storageAudit: StateFlow<StorageAuditResult?> = _storageAudit.asStateFlow()
 
@@ -207,13 +201,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun restoreFromVault(item: MediaItem) {
-        viewModelScope.launch {
-            mediaRepository.restoreFromVault(item.id)
-            _actionFeedback.value = "Restored '${item.title}' from Private Vault"
-        }
-    }
-
     fun auditStorage() {
         viewModelScope.launch {
             _isAuditing.value = true
@@ -241,7 +228,39 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun deleteDuplicate(item: MediaItem) {
+    private var pendingDuplicateToDelete: MediaItem? = null
+
+    fun deleteDuplicate(
+        context: android.content.Context,
+        item: MediaItem,
+        onConsentRequired: (androidx.activity.result.IntentSenderRequest) -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                when (val res = org.lumio.core.platform.storage.FileDeletionHelper.deleteFile(context, item.uri, item.path)) {
+                    is org.lumio.core.platform.storage.DeletionResult.Success -> {
+                        mediaRepository.deleteMediaItem(item.id)
+                        val updated = mediaRepository.auditStorage()
+                        _storageAudit.value = updated
+                        _actionFeedback.value = "Duplicate removed"
+                    }
+                    is org.lumio.core.platform.storage.DeletionResult.RequiresConsent -> {
+                        pendingDuplicateToDelete = item
+                        onConsentRequired(res.intentSenderRequest)
+                    }
+                    is org.lumio.core.platform.storage.DeletionResult.Error -> {
+                        _actionFeedback.value = "Could not delete duplicate: ${res.message}"
+                    }
+                }
+            } catch (e: Exception) {
+                _actionFeedback.value = "Failed to remove duplicate: ${e.message}"
+            }
+        }
+    }
+
+    fun onDuplicateConsentSuccess() {
+        val item = pendingDuplicateToDelete ?: return
+        pendingDuplicateToDelete = null
         viewModelScope.launch {
             try {
                 mediaRepository.deleteMediaItem(item.id)
@@ -253,4 +272,9 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
+
+    fun onDuplicateConsentCancelled() {
+        pendingDuplicateToDelete = null
+    }
 }
+

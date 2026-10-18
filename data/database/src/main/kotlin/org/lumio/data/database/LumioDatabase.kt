@@ -10,8 +10,8 @@ import org.lumio.data.database.dao.MediaDao
 import org.lumio.data.database.dao.PlaybackPositionDao
 import org.lumio.data.database.dao.PlaylistDao
 import org.lumio.data.database.dao.ScanLocationDao
+import org.lumio.data.database.dao.SearchHistoryDao
 import org.lumio.data.database.dao.TrashDao
-import org.lumio.data.database.dao.VaultDao
 import org.lumio.data.database.entity.BookmarkEntity
 import org.lumio.data.database.entity.FavoriteEntity
 import org.lumio.data.database.entity.FolderEntity
@@ -21,8 +21,8 @@ import org.lumio.data.database.entity.PlaybackPositionEntity
 import org.lumio.data.database.entity.PlaylistEntity
 import org.lumio.data.database.entity.PlaylistEntryEntity
 import org.lumio.data.database.entity.ScanLocationEntity
+import org.lumio.data.database.entity.SearchHistoryEntity
 import org.lumio.data.database.entity.TrashEntity
-import org.lumio.data.database.entity.VaultEntity
 import org.lumio.data.database.entity.WatchHistoryEntity
 
 @Database(
@@ -38,9 +38,9 @@ import org.lumio.data.database.entity.WatchHistoryEntity
         BookmarkEntity::class,
         ScanLocationEntity::class,
         TrashEntity::class,
-        VaultEntity::class,
+        SearchHistoryEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = false,
 )
 abstract class LumioDatabase : RoomDatabase() {
@@ -53,5 +53,5 @@ abstract class LumioDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun scanLocationDao(): ScanLocationDao
     abstract fun trashDao(): TrashDao
-    abstract fun vaultDao(): VaultDao
+    abstract fun searchHistoryDao(): SearchHistoryDao
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import org.lumio.media.playback.media3.service.LumioPlaybackService
@@ -58,7 +59,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "Media3PlaybackEngine"
-private const val POSITION_TICK_MS = 250L
+private const val POSITION_TICK_MS = 200L
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
@@ -88,7 +89,61 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var currentVideoOutput: Any? = null
 
+    private val mediaSourceProvider: org.lumio.media.network.MediaSourceProvider = org.lumio.media.network.MediaSourceProvider()
+    private val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+        .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Lumio/1.0")
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(30_000)
+        .setAllowCrossProtocolRedirects(true)
+        .setKeepPostFor302Redirects(true)
+        .setDefaultRequestProperties(
+            mapOf(
+                "Accept" to "*/*",
+                "Accept-Language" to "en-US,en;q=0.9",
+                "Accept-Encoding" to "identity",
+            ),
+        )
+
     private val audioDelayProcessor = AudioDelayProcessor()
+    @Volatile
+    private var currentSubtitleDelayMs = 0L
+
+    @Volatile
+    private var isNoisyReceiverRegistered = false
+    private val becomingNoisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: android.content.Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                LumioLog.i(TAG, "Audio becoming noisy received -> pausing playback immediately")
+                pause()
+            }
+        }
+    }
+
+    private fun registerNoisyReceiver() {
+        if (!isNoisyReceiverRegistered) {
+            try {
+                val filter = android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                androidx.core.content.ContextCompat.registerReceiver(
+                    context,
+                    becomingNoisyReceiver,
+                    filter,
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                isNoisyReceiverRegistered = true
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "Failed to register becoming noisy receiver: ${e.message}")
+            }
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (isNoisyReceiverRegistered) {
+            try {
+                context.unregisterReceiver(becomingNoisyReceiver)
+            } catch (_: Exception) {}
+            isNoisyReceiverRegistered = false
+        }
+    }
 
     private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
@@ -102,6 +157,9 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val _chapterFractions = MutableStateFlow<List<Float>>(emptyList())
     override val chapterFractions: StateFlow<List<Float>> = _chapterFractions.asStateFlow()
+
+    private val _currentCuesText = MutableStateFlow<String?>(null)
+    override val currentCuesText: StateFlow<String?> = _currentCuesText.asStateFlow()
 
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
@@ -155,6 +213,20 @@ class Media3PlaybackEngine @Inject constructor(
                     .setAudioProcessors(arrayOf(audioDelayProcessor))
                     .build()
             }
+
+            override fun buildTextRenderers(
+                context: Context,
+                output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper,
+                extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val temp = java.util.ArrayList<androidx.media3.exoplayer.Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, temp)
+                for (renderer in temp) {
+                    out.add(DelayedTextRenderer(renderer) { currentSubtitleDelayMs })
+                }
+            }
         }
             .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
@@ -186,12 +258,6 @@ class Media3PlaybackEngine @Inject constructor(
                 androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
             )
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
-        val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Lumio/1.0")
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
-            .setAllowCrossProtocolRedirects(true)
-            .setKeepPostFor302Redirects(true)
         val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
 
@@ -330,7 +396,16 @@ class Media3PlaybackEngine @Inject constructor(
     private fun ensurePlaybackServiceStarted() {
         try {
             val serviceIntent = Intent(context, LumioPlaybackService::class.java)
-            context.startService(serviceIntent)
+            // Use standard startService. LumioPlaybackService (MediaSessionService)
+            // automatically promotes itself to foreground once playback actually commences,
+            // avoiding the strict 5s fatal ForegroundServiceDidNotStartInTimeException.
+            try {
+                context.startService(serviceIntent)
+            } catch (e: Exception) {
+                if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
+                    androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
+                }
+            }
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to start LumioPlaybackService: ${e.message}")
         }
@@ -377,6 +452,25 @@ class Media3PlaybackEngine @Inject constructor(
 
     private var isNewMediaLoadedWithPosition = false
     private var clusterIndexJob: Job? = null
+    private var unplayedShuffleIndices = mutableListOf<Int>()
+    private val shuffleHistory = ArrayDeque<Int>()
+
+    private fun initShuffleOrder(queueSize: Int, currentIdx: Int) {
+        val pool = (0 until queueSize).filter { it != currentIdx }.shuffled().toMutableList()
+        unplayedShuffleIndices = pool
+    }
+
+    private fun getNextShuffleIndex(currentIdx: Int, queueSize: Int): Int? {
+        if (queueSize <= 1) return currentIdx
+        if (unplayedShuffleIndices.isEmpty()) {
+            if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+                initShuffleOrder(queueSize, currentIdx)
+            } else {
+                return null
+            }
+        }
+        return if (unplayedShuffleIndices.isNotEmpty()) unplayedShuffleIndices.removeAt(0) else null
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -385,10 +479,34 @@ class Media3PlaybackEngine @Inject constructor(
                 if (player.repeatMode == Player.REPEAT_MODE_ONE) {
                     seekTo(Duration.ZERO)
                     play()
-                } else {
+                } else if (_isShuffleEnabled.value || _repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
                     playNext()
                 }
             }
+        }
+
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            val newIndex = player.currentMediaItemIndex
+            val q = _queue.value
+            if (newIndex in q.indices) {
+                val oldIndex = _currentIndex.value
+                if (oldIndex != newIndex && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                    if (shuffleHistory.isEmpty() || shuffleHistory.last() != oldIndex) {
+                        shuffleHistory.addLast(oldIndex)
+                        if (shuffleHistory.size > 100) shuffleHistory.removeFirst()
+                    }
+                }
+                _currentIndex.value = newIndex
+                val newItem = q[newIndex]
+                _currentMedia.value = newItem
+                if (newItem.durationMs > 0L) {
+                    _duration.value = newItem.durationMs.milliseconds
+                } else if (player.duration > 0L) {
+                    _duration.value = player.duration.milliseconds
+                }
+                _chapterFractions.value = emptyList()
+            }
+            updatePlaybackState()
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -421,6 +539,15 @@ class Media3PlaybackEngine @Inject constructor(
             updateTracks(tracks)
         }
 
+        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+            val text = cueGroup.cues.mapNotNull { it.text?.toString() }
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+                .trim()
+                .ifBlank { null }
+            _currentCuesText.value = text
+        }
+
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
             _videoDimensions.value = Triple(videoSize.width, videoSize.height, videoSize.unappliedRotationDegrees)
         }
@@ -442,11 +569,14 @@ class Media3PlaybackEngine @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
-            if ((error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED) &&
-                _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-            ) {
-                LumioLog.w(TAG, "Hardware decoder failed for ${_currentMedia.value?.title}. Falling back to software decoding...")
+            val isDecoderFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+
+            if (isDecoderFailure && _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                LumioLog.w(TAG, "Decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to software decoding...")
                 setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
                 return
             }
@@ -655,11 +785,77 @@ class Media3PlaybackEngine @Inject constructor(
             .setContentType(audioContentType)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        player.setAudioAttributes(updatedAudioAttributes, true)
+        player.setAudioAttributes(updatedAudioAttributes, false)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
+        _queue.value = emptyList()
+        _currentIndex.value = 0
+        shuffleHistory.clear()
+        unplayedShuffleIndices.clear()
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.prepare()
+    }
+
+    private fun buildExoMediaItem(item: org.lumio.core.model.media.MediaItem, artBytes: ByteArray? = null): ExoMediaItem {
+        val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(item.title)
+            .setDisplayTitle(item.title)
+            .setArtist(item.artist?.ifBlank { null } ?: "Lumio")
+        if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
+
+        if (artBytes != null && artBytes.isNotEmpty()) {
+            metadataBuilder.setArtworkData(
+                artBytes,
+                androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER,
+            )
+        }
+
+        val effectiveUri = item.uri.ifBlank { item.path }
+        val streamInfo = mediaSourceProvider.resolveStreamInfo(effectiveUri)
+        val uriToUse = if (streamInfo.protocol == org.lumio.media.network.StreamProtocol.LOCAL_FILE &&
+            effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
+            "file://$effectiveUri"
+        } else {
+            streamInfo.resolvedUri
+        }
+
+        if (streamInfo.headers.isNotEmpty()) {
+            httpDataSourceFactory.setDefaultRequestProperties(streamInfo.headers)
+        }
+
+        val cleanUri = uriToUse.substringBefore('?')
+        val isHls = streamInfo.protocol == org.lumio.media.network.StreamProtocol.HLS ||
+            cleanUri.contains(".m3u8", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
+            item.mimeType == "application/x-mpegURL" ||
+            item.mimeType == "application/vnd.apple.mpegurl"
+        val isDash = streamInfo.protocol == org.lumio.media.network.StreamProtocol.DASH ||
+            cleanUri.contains(".mpd", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_MPD ||
+            item.mimeType == "application/dash+xml"
+        val isRtsp = streamInfo.protocol == org.lumio.media.network.StreamProtocol.RTSP ||
+            uriToUse.startsWith("rtsp://", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
+            item.mimeType == "application/x-rtsp"
+        val isMp4 = !isHls && !isDash && !isRtsp && (cleanUri.endsWith(".mp4", ignoreCase = true) || cleanUri.endsWith(".m4v", ignoreCase = true) || item.mimeType == "video/mp4")
+        val isWebm = !isHls && !isDash && !isRtsp && (cleanUri.endsWith(".webm", ignoreCase = true) || item.mimeType == "video/webm")
+        val isMkv = !isHls && !isDash && !isRtsp && (cleanUri.endsWith(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska")
+
+        val exoMediaItemBuilder = ExoMediaItem.Builder()
+            .setMediaId(item.id)
+            .setUri(uriToUse)
+            .setMediaMetadata(metadataBuilder.build())
+
+        when {
+            isHls -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            isDash -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+            isRtsp -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
+            isMp4 -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
+            isWebm -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_WEBM)
+            isMkv -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MATROSKA)
+        }
+
+        return exoMediaItemBuilder.build()
     }
 
     override suspend fun load(
@@ -669,13 +865,19 @@ class Media3PlaybackEngine @Inject constructor(
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
         _currentMedia.value = item
         _chapterFractions.value = emptyList()
-        _queue.value = queue
-        val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
-        _currentIndex.value = idx
+        val effectiveQueue = if (queue.none { it.id == item.id }) queue + item else queue
+        _queue.value = effectiveQueue
+        val targetIdx = effectiveQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        _currentIndex.value = targetIdx
         _state.value = PlaybackState.Buffering
         if (item.durationMs > 0L) {
             _duration.value = item.durationMs.milliseconds
         }
+
+        if (_isShuffleEnabled.value) {
+            initShuffleOrder(effectiveQueue.size, targetIdx)
+        }
+        shuffleHistory.clear()
 
         val effectiveUri = item.uri.ifBlank { item.path }
         if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
@@ -684,20 +886,8 @@ class Media3PlaybackEngine @Inject constructor(
             scope.launch { _errors.emit(domainError) }
             return@withContext
         }
-        val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
-            .setTitle(item.title)
-            .setDisplayTitle(item.title)
-            .setArtist(item.artist?.ifBlank { null } ?: "Lumio")
-        if (!item.album.isNullOrBlank()) metadataBuilder.setAlbumTitle(item.album)
-
         val artBytes = withContext(ioDispatcher) {
             extractArtworkBytes(effectiveUri)
-        }
-        if (artBytes != null && artBytes.isNotEmpty()) {
-            metadataBuilder.setArtworkData(
-                artBytes,
-                androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER,
-            )
         }
 
         val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
@@ -716,27 +906,7 @@ class Media3PlaybackEngine @Inject constructor(
             }
         }
 
-        val isHls = uriToUse.contains(".m3u8", ignoreCase = true)
-        val isDash = uriToUse.contains(".mpd", ignoreCase = true)
-        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true)
-        val isMp4 = uriToUse.contains(".mp4", ignoreCase = true) || uriToUse.contains(".m4v", ignoreCase = true) || item.mimeType == "video/mp4"
-        val isWebm = uriToUse.contains(".webm", ignoreCase = true) || item.mimeType == "video/webm"
-        val isMkv = uriToUse.contains(".mkv", ignoreCase = true) || item.mimeType == "video/x-matroska"
-
-        val exoMediaItemBuilder = ExoMediaItem.Builder()
-            .setUri(uriToUse)
-            .setMediaMetadata(metadataBuilder.build())
-
-        when {
-            isHls -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-            isDash -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
-            isRtsp -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_RTSP)
-            isMp4 -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
-            isWebm -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_WEBM)
-            isMkv -> exoMediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MATROSKA)
-        }
-
-        val exoMediaItem = exoMediaItemBuilder.build()
+        val currentExoMediaItem = buildExoMediaItem(item, artBytes)
 
         if (!isActive) return@withContext
 
@@ -745,15 +915,68 @@ class Media3PlaybackEngine @Inject constructor(
             .setContentType(audioContentType)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        player.setAudioAttributes(updatedAudioAttributes, true)
+        player.setAudioAttributes(updatedAudioAttributes, false)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
-        player.setMediaItem(exoMediaItem, startPosition.inWholeMilliseconds)
+        val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
+            item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
+            item.mimeType == "application/x-rtsp"
+
+        if (isRtsp) {
+            val rtspMediaSource = androidx.media3.exoplayer.rtsp.RtspMediaSource.Factory()
+                .setForceUseRtpTcp(true)
+                .setDebugLoggingEnabled(false)
+                .createMediaSource(currentExoMediaItem)
+            player.setMediaSource(rtspMediaSource, startPosition.inWholeMilliseconds)
+        } else if (effectiveQueue.size <= 1) {
+            player.setMediaItem(currentExoMediaItem, startPosition.inWholeMilliseconds)
+        } else {
+            val exoMediaItems = effectiveQueue.map { qItem ->
+                if (qItem.id == item.id) currentExoMediaItem else buildExoMediaItem(qItem)
+            }
+            player.setMediaItems(exoMediaItems, targetIdx, startPosition.inWholeMilliseconds)
+        }
         player.prepare()
     }
 
+    private var lastAudioModeWasInCall: Boolean? = null
+
+    private fun checkAndUpdateAudioAttributesForCall() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val isInCall = audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
+        if (lastAudioModeWasInCall != isInCall) {
+            lastAudioModeWasInCall = isInCall
+            val attrs = if (isInCall) {
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .setUsage(C.USAGE_VOICE_COMMUNICATION)
+                    .build()
+            } else {
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build()
+            }
+            _player?.setAudioAttributes(attrs, false)
+            if (isInCall) {
+                try {
+                    val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+                    } else 0
+                    if (currentVol <= minVol) {
+                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.6f).toInt().coerceAtLeast(1), 0)
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
     override fun play() {
+        registerNoisyReceiver()
         ensurePlaybackServiceStarted()
+        checkAndUpdateAudioAttributesForCall()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
@@ -765,10 +988,20 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun pause() {
+        unregisterNoisyReceiver()
         player.pause()
     }
 
     override fun seekTo(position: Duration) {
+        seekTo(position, fastSync = false)
+    }
+
+    override fun seekTo(position: Duration, fastSync: Boolean) {
+        if (fastSync) {
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        } else {
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
+        }
         isSeeking = true
         lastSeekTimestamp = System.currentTimeMillis()
         _position.value = position
@@ -793,18 +1026,34 @@ class Media3PlaybackEngine @Inject constructor(
     override fun playNext() {
         val q = _queue.value
         val idx = _currentIndex.value
-        if (q.isNotEmpty()) {
-            val nextIdx = if (_isShuffleEnabled.value) {
-                val available = (0 until q.size).filter { it != idx }
-                if (available.isNotEmpty()) available.random() else idx
-            } else if (idx < q.lastIndex) {
-                idx + 1
-            } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
-                0
-            } else {
-                return
+        if (q.isEmpty()) return
+
+        if (_isShuffleEnabled.value) {
+            val nextIdx = getNextShuffleIndex(idx, q.size)
+            if (nextIdx != null) {
+                shuffleHistory.addLast(idx)
+                if (nextIdx in 0 until player.mediaItemCount) {
+                    player.seekToDefaultPosition(nextIdx)
+                    player.play()
+                } else {
+                    playQueueIndex(nextIdx)
+                }
             }
-            playQueueIndex(nextIdx)
+        } else if (player.hasNextMediaItem()) {
+            shuffleHistory.addLast(idx)
+            player.seekToNextMediaItem()
+            player.play()
+        } else if (idx < q.lastIndex) {
+            shuffleHistory.addLast(idx)
+            playQueueIndex(idx + 1)
+        } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+            shuffleHistory.addLast(idx)
+            if (player.mediaItemCount > 0) {
+                player.seekToDefaultPosition(0)
+                player.play()
+            } else {
+                playQueueIndex(0)
+            }
         }
     }
 
@@ -819,10 +1068,37 @@ class Media3PlaybackEngine @Inject constructor(
         }
         val q = _queue.value
         val idx = _currentIndex.value
-        if (q.isNotEmpty() && idx > 0) {
-            playQueueIndex(idx - 1)
-        } else if (q.isNotEmpty() && (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL)) {
-            playQueueIndex(q.lastIndex)
+        if (q.isEmpty()) {
+            seekTo(Duration.ZERO)
+            return
+        }
+
+        if (_isShuffleEnabled.value && shuffleHistory.isNotEmpty()) {
+            val prevIdx = shuffleHistory.removeLast()
+            if (prevIdx in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(prevIdx)
+                player.play()
+            } else {
+                playQueueIndex(prevIdx)
+            }
+        } else if (player.hasPreviousMediaItem()) {
+            player.seekToPreviousMediaItem()
+            player.play()
+        } else if (idx > 0) {
+            if (idx - 1 in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(idx - 1)
+                player.play()
+            } else {
+                playQueueIndex(idx - 1)
+            }
+        } else if (_repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+            val lastIdx = q.lastIndex
+            if (lastIdx in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(lastIdx)
+                player.play()
+            } else {
+                playQueueIndex(lastIdx)
+            }
         } else {
             seekTo(Duration.ZERO)
         }
@@ -832,6 +1108,11 @@ class Media3PlaybackEngine @Inject constructor(
         val newShuffle = !_isShuffleEnabled.value
         _isShuffleEnabled.value = newShuffle
         player.shuffleModeEnabled = newShuffle
+        if (newShuffle) {
+            initShuffleOrder(_queue.value.size, _currentIndex.value)
+        } else {
+            unplayedShuffleIndices.clear()
+        }
     }
 
     override fun toggleRepeat() {
@@ -852,19 +1133,64 @@ class Media3PlaybackEngine @Inject constructor(
     override fun playQueueIndex(index: Int) {
         val q = _queue.value
         if (index in q.indices) {
-            val item = q[index]
-            loadJob?.cancel()
-            loadJob = scope.launch {
-                load(item, q, Duration.ZERO)
+            if (index in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(index)
                 play()
+            } else {
+                val item = q[index]
+                loadJob?.cancel()
+                loadJob = scope.launch {
+                    load(item, q, Duration.ZERO)
+                    play()
+                }
+            }
+        }
+    }
+
+    override fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val q = _queue.value.toMutableList()
+        if (fromIndex in q.indices && toIndex in q.indices && fromIndex != toIndex) {
+            val item = q.removeAt(fromIndex)
+            q.add(toIndex, item)
+            _queue.value = q
+            if (fromIndex in 0 until player.mediaItemCount && toIndex in 0 until player.mediaItemCount) {
+                player.moveMediaItem(fromIndex, toIndex)
+            }
+            val current = _currentMedia.value
+            if (current != null) {
+                val newIdx = q.indexOfFirst { it.id == current.id }
+                if (newIdx != -1) {
+                    _currentIndex.value = newIdx
+                }
+            }
+        }
+    }
+
+    override fun removeQueueItem(index: Int) {
+        val q = _queue.value.toMutableList()
+        if (index in q.indices && q.size > 1) {
+            q.removeAt(index)
+            _queue.value = q
+            if (index in 0 until player.mediaItemCount) {
+                player.removeMediaItem(index)
+            }
+            val current = _currentMedia.value
+            if (current != null) {
+                val newIdx = q.indexOfFirst { it.id == current.id }
+                if (newIdx != -1) {
+                    _currentIndex.value = newIdx
+                }
             }
         }
     }
 
     override fun stop() {
+        unregisterNoisyReceiver()
         loadJob?.cancel()
         loadJob = null
+        isNewMediaLoadedWithPosition = false
         player.stop()
+        player.clearMediaItems()
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
         _chapterFractions.value = emptyList()
@@ -926,7 +1252,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun setSubtitleDelay(delayMs: Long) {
-        // Subtitle delay offset handling
+        currentSubtitleDelayMs = delayMs
     }
 
     override fun setAudioDelay(delayMs: Long) {
@@ -956,22 +1282,45 @@ class Media3PlaybackEngine @Inject constructor(
         } else if (minutes > 0) {
             _sleepTimerMinutes.value = minutes
             sleepTimerJob = scope.launch {
-                var remaining = minutes
-                while (isActive && remaining > 0) {
-                    delay(60_000L)
-                    remaining -= 1
-                    _sleepTimerMinutes.value = remaining
+                val initialVolume = _player?.volume ?: 1.0f
+                try {
+                    var remaining = minutes
+                    while (isActive && remaining > 1) {
+                        delay(60_000L)
+                        remaining -= 1
+                        _sleepTimerMinutes.value = remaining
+                    }
+                    if (isActive && remaining == 1) {
+                        // Wait 45 seconds before starting gentle fade-out
+                        delay(45_000L)
+                        val fadeSteps = 15
+                        for (i in 1..fadeSteps) {
+                            if (!isActive) break
+                            val factor = (fadeSteps - i).toFloat() / fadeSteps
+                            _player?.volume = initialVolume * factor
+                            delay(1_000L)
+                        }
+                        _sleepTimerMinutes.value = 0
+                    }
+                    pause()
+                    _sleepTimerMinutes.value = null
+                } finally {
+                    _player?.volume = initialVolume
                 }
-                pause()
-                _sleepTimerMinutes.value = null
             }
         }
     }
 
     override fun attachVideoOutput(output: Any) {
         currentVideoOutput = output
+        try {
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                .build()
+        } catch (_: Throwable) {}
         when (output) {
             is PlayerView -> {
+                output.artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
                 output.player = player
             }
             is SurfaceView -> player.setVideoSurfaceView(output)
@@ -984,6 +1333,11 @@ class Media3PlaybackEngine @Inject constructor(
     override fun detachVideoOutput() {
         currentVideoOutput = null
         _player?.clearVideoSurface()
+        try {
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .build()
+        } catch (_: Throwable) {}
     }
 
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
@@ -1018,7 +1372,18 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    override fun setPreferredAudioDevice(deviceInfo: Any?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                player.setPreferredAudioDevice(deviceInfo as? android.media.AudioDeviceInfo)
+            } catch (e: Exception) {
+                LumioLog.w("Media3PlaybackEngine", "Failed to setPreferredAudioDevice: ${e.message}")
+            }
+        }
+    }
+
     override fun release() {
+        unregisterNoisyReceiver()
         loadJob?.cancel()
         loadJob = null
         stopPositionTicker()
@@ -1237,52 +1602,221 @@ class Media3PlaybackEngine @Inject constructor(
 private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProcessor() {
     @Volatile
     private var targetDelayMs = 0L
-    private var pendingDelayBytes = 0
+    private var delayBuffer: java.nio.ByteBuffer? = null
+    private var delayBufferSize = 0
+    private var bytesDiscardedSoFar = 0L
 
     fun setDelayMs(delayMs: Long) {
-        targetDelayMs = delayMs.coerceIn(-1000L, 1000L)
-        updatePendingBytes()
+        val clamped = delayMs.coerceIn(-1000L, 1000L)
+        if (targetDelayMs != clamped) {
+            targetDelayMs = clamped
+            reconfigureBuffer()
+        }
     }
 
-    private fun updatePendingBytes() {
+    override fun isActive(): Boolean {
+        return targetDelayMs != 0L && inputAudioFormat != androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET
+    }
+
+    private fun reconfigureBuffer() {
+        bytesDiscardedSoFar = 0L
         val format = inputAudioFormat
-        if (format.sampleRate > 0 && format.bytesPerFrame > 0) {
+        if (format.sampleRate > 0 && format.bytesPerFrame > 0 && targetDelayMs > 0L) {
             val bytesPerMs = (format.sampleRate * format.bytesPerFrame) / 1000
-            pendingDelayBytes = (targetDelayMs * bytesPerMs).toInt()
+            val rawBytes = (targetDelayMs * bytesPerMs).toInt()
+            val alignedBytes = rawBytes - (rawBytes % format.bytesPerFrame)
+            delayBufferSize = alignedBytes
+            val buf = java.nio.ByteBuffer.allocate(alignedBytes)
+            // Pre-fill with silence
+            buf.position(alignedBytes)
+            buf.flip()
+            delayBuffer = buf
+        } else {
+            delayBufferSize = 0
+            delayBuffer = null
         }
     }
 
     override fun onConfigure(inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat): androidx.media3.common.audio.AudioProcessor.AudioFormat {
-        updatePendingBytes()
+        reconfigureBuffer()
         return inputAudioFormat
+    }
+
+    override fun onFlush() {
+        reconfigureBuffer()
+    }
+
+    override fun onReset() {
+        delayBuffer = null
+        delayBufferSize = 0
+        bytesDiscardedSoFar = 0L
     }
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        if (pendingDelayBytes > 0) {
-            val inject = pendingDelayBytes.coerceAtMost(38400)
-            val buffer = replaceOutputBuffer(inject + remaining)
-            val silence = ByteArray(inject)
-            buffer.put(silence)
-            buffer.put(inputBuffer)
-            buffer.flip()
-            pendingDelayBytes -= inject
-        } else if (pendingDelayBytes < 0) {
-            val discard = (-pendingDelayBytes).coerceAtMost(remaining)
-            inputBuffer.position(inputBuffer.position() + discard)
-            pendingDelayBytes += discard
+        val bpf = inputAudioFormat.bytesPerFrame.coerceAtLeast(1)
+        val alignedRemaining = remaining - (remaining % bpf)
+        if (alignedRemaining <= 0) return
+
+        if (targetDelayMs > 0L && delayBufferSize > 0) {
+            val ring = delayBuffer
+            if (ring == null) {
+                val out = replaceOutputBuffer(alignedRemaining)
+                val originalLimit = inputBuffer.limit()
+                inputBuffer.limit(inputBuffer.position() + alignedRemaining)
+                out.put(inputBuffer)
+                inputBuffer.limit(originalLimit)
+                out.flip()
+                return
+            }
+
+            // Output what was in the ring buffer, and push incoming into ring buffer
+            val out = replaceOutputBuffer(alignedRemaining)
+            var bytesProcessed = 0
+            while (bytesProcessed < alignedRemaining) {
+                val chunk = kotlin.math.min(alignedRemaining - bytesProcessed, ring.remaining())
+                if (chunk > 0) {
+                    val ringLimit = ring.limit()
+                    ring.limit(ring.position() + chunk)
+                    out.put(ring)
+                    ring.limit(ringLimit)
+
+                    val inLimit = inputBuffer.limit()
+                    inputBuffer.limit(inputBuffer.position() + chunk)
+                    ring.compact()
+                    ring.put(inputBuffer)
+                    ring.flip()
+                    inputBuffer.limit(inLimit)
+
+                    bytesProcessed += chunk
+                } else {
+                    break
+                }
+            }
+            out.flip()
+        } else if (targetDelayMs < 0L) {
+            // Negative delay: discard initial lead audio aligned to bytesPerFrame up to targetDelayMs
+            val format = inputAudioFormat
+            val bytesPerMs = if (format.sampleRate > 0 && format.bytesPerFrame > 0) (format.sampleRate.toLong() * format.bytesPerFrame) / 1000L else 0L
+            val totalDiscardTarget = (-targetDelayMs) * bytesPerMs
+            val totalAlignedDiscard = totalDiscardTarget - (totalDiscardTarget % bpf)
+            val neededDiscard = (totalAlignedDiscard - bytesDiscardedSoFar).coerceAtLeast(0L)
+
+            val discardNow = kotlin.math.min(neededDiscard, alignedRemaining.toLong()).toInt()
+            if (discardNow > 0) {
+                inputBuffer.position(inputBuffer.position() + discardNow)
+                bytesDiscardedSoFar += discardNow
+            }
             val afterDiscard = inputBuffer.remaining()
-            if (afterDiscard > 0) {
-                val buffer = replaceOutputBuffer(afterDiscard)
-                buffer.put(inputBuffer)
-                buffer.flip()
+            val alignedAfter = afterDiscard - (afterDiscard % bpf)
+            if (alignedAfter > 0) {
+                val out = replaceOutputBuffer(alignedAfter)
+                val origLimit = inputBuffer.limit()
+                val targetEnd = inputBuffer.position() + alignedAfter
+                inputBuffer.limit(targetEnd)
+
+                // Smooth micro fade-in (64 frames = ~1.3ms) to eliminate DC offset pop after sample truncation
+                if (discardNow > 0 && bpf == 4 && inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
+                    val fadeFrames = kotlin.math.min(64, alignedAfter / bpf)
+                    for (i in 0 until fadeFrames) {
+                        val factor = i.toFloat() / fadeFrames
+                        val leftSample = (inputBuffer.short * factor).toInt().toShort()
+                        val rightSample = (inputBuffer.short * factor).toInt().toShort()
+                        out.putShort(leftSample)
+                        out.putShort(rightSample)
+                    }
+                    if (inputBuffer.hasRemaining()) {
+                        out.put(inputBuffer)
+                    }
+                } else {
+                    out.put(inputBuffer)
+                }
+
+                inputBuffer.limit(origLimit)
+                out.flip()
             }
         } else {
-            val buffer = replaceOutputBuffer(remaining)
-            buffer.put(inputBuffer)
-            buffer.flip()
+            val out = replaceOutputBuffer(alignedRemaining)
+            val origLimit = inputBuffer.limit()
+            inputBuffer.limit(inputBuffer.position() + alignedRemaining)
+            out.put(inputBuffer)
+            inputBuffer.limit(origLimit)
+            out.flip()
         }
     }
 }
+
+private class DelayedTextRenderer(
+    private val delegate: androidx.media3.exoplayer.Renderer,
+    private val getDelayMs: () -> Long,
+) : androidx.media3.exoplayer.Renderer {
+
+    private fun getOffsetUs(): Long = getDelayMs() * 1000L
+
+    override fun getName(): String = delegate.name
+    override fun getTrackType(): Int = delegate.trackType
+    override fun getCapabilities(): androidx.media3.exoplayer.RendererCapabilities = delegate.capabilities
+    override fun init(index: Int, playerId: androidx.media3.exoplayer.analytics.PlayerId, clock: androidx.media3.common.util.Clock) {
+        delegate.init(index, playerId, clock)
+    }
+    override fun getMediaClock(): androidx.media3.exoplayer.MediaClock? = delegate.mediaClock
+    override fun getState(): Int = delegate.state
+    override fun enable(
+        configuration: androidx.media3.exoplayer.RendererConfiguration,
+        formats: Array<androidx.media3.common.Format>,
+        stream: androidx.media3.exoplayer.source.SampleStream,
+        positionUs: Long,
+        joining: Boolean,
+        mayRenderStartOfStream: Boolean,
+        startPositionUs: Long,
+        offsetUs: Long,
+        mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+    ) {
+        val adjustedPos = (positionUs - getOffsetUs()).coerceAtLeast(0L)
+        val adjustedStart = (startPositionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.enable(configuration, formats, stream, adjustedPos, joining, mayRenderStartOfStream, adjustedStart, offsetUs, mediaPeriodId)
+    }
+    override fun start() { delegate.start() }
+    override fun replaceStream(
+        formats: Array<androidx.media3.common.Format>,
+        stream: androidx.media3.exoplayer.source.SampleStream,
+        startPositionUs: Long,
+        offsetUs: Long,
+        mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+    ) {
+        val adjustedStart = (startPositionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.replaceStream(formats, stream, adjustedStart, offsetUs, mediaPeriodId)
+    }
+    override fun getStream(): androidx.media3.exoplayer.source.SampleStream? = delegate.stream
+    override fun hasReadStreamToEnd(): Boolean = delegate.hasReadStreamToEnd()
+    override fun getReadingPositionUs(): Long = delegate.readingPositionUs
+    override fun setCurrentStreamFinal() { delegate.setCurrentStreamFinal() }
+    override fun isCurrentStreamFinal(): Boolean = delegate.isCurrentStreamFinal()
+    override fun maybeThrowStreamError() { delegate.maybeThrowStreamError() }
+    override fun resetPosition(positionUs: Long) {
+        val adjustedPos = (positionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.resetPosition(adjustedPos)
+    }
+    override fun setPlaybackSpeed(currentPlaybackSpeed: Float, targetPlaybackSpeed: Float) {
+        delegate.setPlaybackSpeed(currentPlaybackSpeed, targetPlaybackSpeed)
+    }
+    override fun enableMayRenderStartOfStream() { delegate.enableMayRenderStartOfStream() }
+    override fun setTimeline(timeline: androidx.media3.common.Timeline) { delegate.setTimeline(timeline) }
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        val adjustedPos = (positionUs - getOffsetUs()).coerceAtLeast(0L)
+        delegate.render(adjustedPos, elapsedRealtimeUs)
+    }
+    override fun isReady(): Boolean = delegate.isReady
+    override fun isEnded(): Boolean = delegate.isEnded
+    override fun stop() { delegate.stop() }
+    override fun disable() { delegate.disable() }
+    override fun reset() { delegate.reset() }
+    override fun release() { delegate.release() }
+    override fun handleMessage(messageType: Int, message: Any?) {
+        delegate.handleMessage(messageType, message)
+    }
+}
+
+

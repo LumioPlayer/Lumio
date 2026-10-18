@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.lumio.data.datastore.model.AdvancedPreferences
 import org.lumio.data.datastore.model.AppearancePreferences
@@ -66,12 +67,18 @@ class LumioDataStore @Inject constructor(
         val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
         val WATCH_HISTORY_ENABLED = booleanPreferencesKey("privacy_watch_history")
         val VIEW_MODE = stringPreferencesKey("library_view_mode")
+        val VIDEO_VIEW_MODE = stringPreferencesKey("library_video_view_mode")
+        val MUSIC_VIEW_MODE = stringPreferencesKey("library_music_view_mode")
+        val FOLDER_VIEW_MODE = stringPreferencesKey("library_folder_view_mode")
+        val FOLDERS_DISPLAY_MODE = stringPreferencesKey("library_folders_display_mode")
+        val SORT_ORDER = stringPreferencesKey("library_sort_order")
     }
 
-    val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
-        UserPreferences(
+    private fun mapPreferences(prefs: Preferences): UserPreferences {
+        val legacyViewMode = prefs[Keys.VIEW_MODE] ?: "GRID"
+        return UserPreferences(
             appearance = AppearancePreferences(
-                theme = prefs[Keys.THEME]?.let { runCatching { ThemeConfig.valueOf(it) }.getOrNull() } ?: ThemeConfig.BLACK,
+                theme = prefs[Keys.THEME]?.let { runCatching { ThemeConfig.valueOf(it) }.getOrNull() } ?: ThemeConfig.DARK,
                 dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
             ),
             playback = PlaybackPreferences(
@@ -112,18 +119,57 @@ class LumioDataStore @Inject constructor(
                 watchHistoryEnabled = prefs[Keys.WATCH_HISTORY_ENABLED] ?: true,
             ),
             advanced = AdvancedPreferences(
-                decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { DecoderPriority.valueOf(it) } ?: DecoderPriority.AUTO,
+                decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { runCatching { DecoderPriority.valueOf(it) }.getOrNull() } ?: DecoderPriority.AUTO,
                 debugOverlayEnabled = prefs[Keys.DEBUG_OVERLAY] ?: false,
             ),
             library = LibraryPreferences(
-                viewMode = prefs[Keys.VIEW_MODE] ?: "GRID",
+                viewMode = legacyViewMode,
+                videoViewMode = prefs[Keys.VIDEO_VIEW_MODE] ?: legacyViewMode,
+                musicViewMode = prefs[Keys.MUSIC_VIEW_MODE] ?: "DETAILED",
+                folderViewMode = prefs[Keys.FOLDER_VIEW_MODE] ?: legacyViewMode,
+                foldersDisplayMode = prefs[Keys.FOLDERS_DISPLAY_MODE] ?: "MEDIA_FOLDERS",
+                sortOrder = prefs[Keys.SORT_ORDER] ?: "NAME_ASC",
             ),
             isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
     }
 
+    @Volatile
+    private var cachedPreferences: UserPreferences = UserPreferences()
+
+    val userPreferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        val mapped = mapPreferences(prefs)
+        cachedPreferences = mapped
+        mapped
+    }
+
+    fun getCachedPreferences(): UserPreferences = cachedPreferences
+
     suspend fun setViewMode(viewMode: String) {
-        context.dataStore.edit { it[Keys.VIEW_MODE] = viewMode }
+        context.dataStore.edit {
+            it[Keys.VIEW_MODE] = viewMode
+            it[Keys.VIDEO_VIEW_MODE] = viewMode
+        }
+    }
+
+    suspend fun setVideoViewMode(viewMode: String) {
+        context.dataStore.edit { it[Keys.VIDEO_VIEW_MODE] = viewMode }
+    }
+
+    suspend fun setMusicViewMode(viewMode: String) {
+        context.dataStore.edit { it[Keys.MUSIC_VIEW_MODE] = viewMode }
+    }
+
+    suspend fun setFolderViewMode(viewMode: String) {
+        context.dataStore.edit { it[Keys.FOLDER_VIEW_MODE] = viewMode }
+    }
+
+    suspend fun setFoldersDisplayMode(mode: String) {
+        context.dataStore.edit { it[Keys.FOLDERS_DISPLAY_MODE] = mode }
+    }
+
+    suspend fun setSortOrder(order: String) {
+        context.dataStore.edit { it[Keys.SORT_ORDER] = order }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

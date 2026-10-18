@@ -5,11 +5,14 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -48,25 +51,64 @@ import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.MediaCardSkeleton
+import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
+import org.lumio.core.model.playlist.Playlist
 import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
 import org.lumio.data.repository.MediaRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.Alignment
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class FolderViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
+    private val playbackEngine: PlaybackEngine,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val folderIdFlow = MutableStateFlow(savedStateHandle.get<String>("folderId") ?: "")
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    fun playQueue(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (items.isEmpty()) return
+        val listToPlay = if (shuffle) items.shuffled() else items
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
+        }
+    }
 
     val items: StateFlow<List<MediaItem>> = folderIdFlow.flatMapLatest { id ->
         _isLoading.value = true
@@ -105,8 +147,50 @@ class FolderViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val playlists: StateFlow<List<Playlist>> = mediaRepository.getPlaylists()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {
+        viewModelScope.launch {
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
+        viewModelScope.launch {
+            val playlistId = mediaRepository.createPlaylist(title)
+            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+        }
+    }
+
+    fun deleteMediaItems(
+        items: List<MediaItem>,
+        context: Context,
+        onConsentRequired: (IntentSenderRequest) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val uris = items.mapNotNull { if (it.uri.isNotBlank()) android.net.Uri.parse(it.uri) else null }
+            when (val res = FileDeletionHelper.deleteMultipleFiles(context, uris)) {
+                is DeletionResult.Success -> {
+                    items.forEach { mediaRepository.deleteMediaItem(it.id) }
                     onComplete()
+                }
+                is DeletionResult.RequiresConsent -> {
+                    onConsentRequired(res.intentSenderRequest)
+                }
+                is DeletionResult.Error -> {
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -117,6 +201,12 @@ class FolderViewModel @Inject constructor(
             mediaRepository.deleteMediaItem(itemId)
         }
     }
+
+    fun onConsentDeleteSuccess(itemIds: List<String>) {
+        viewModelScope.launch {
+            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
+        }
+    }
 }
 
 @Composable
@@ -125,6 +215,7 @@ fun FolderRoute(
     folderTitle: String,
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
+    onPlayAsAudio: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: FolderViewModel = hiltViewModel(),
 ) {
@@ -135,34 +226,19 @@ fun FolderRoute(
     val items by viewModel.items.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val positions by viewModel.positions.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
 
-    val deleteConsentLauncher = rememberLauncherForActivityResult(
+    val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            itemPendingConsentDelete?.let { id ->
-                viewModel.onConsentDeleteSuccess(id)
-                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
-            }
+            viewModel.onConsentDeleteSuccess(pendingDeleteItems.map { it.id })
+            Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
         }
-        itemPendingConsentDelete = null
-    }
-
-    val executeDeleteMedia = { item: MediaItem ->
-        viewModel.deleteMediaItem(
-            item = item,
-            context = context,
-            onConsentRequired = { request ->
-                itemPendingConsentDelete = item.id
-                deleteConsentLauncher.launch(request)
-            },
-            onComplete = {
-                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
-            },
-        )
+        pendingDeleteItems = emptyList()
     }
 
     FolderScreen(
@@ -170,8 +246,39 @@ fun FolderRoute(
         items = items,
         isLoading = isLoading,
         positions = positions,
+        playlists = playlists,
         onMediaClick = onMediaClick,
-        onDeleteMedia = executeDeleteMedia,
+        onPlayAsAudio = onPlayAsAudio,
+        onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
+        onAddMultipleToPlaylist = { playlist, mediaItems ->
+            mediaItems.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+        },
+        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onPlayQueue = viewModel::playQueue,
+        onDeleteMedia = { item ->
+            pendingDeleteItems = listOf(item)
+            viewModel.deleteMediaItem(
+                item = item,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = {
+                    pendingDeleteItems = emptyList()
+                    Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
+                },
+            )
+        },
+        onDeleteMediaItems = { deleteItems ->
+            pendingDeleteItems = deleteItems
+            viewModel.deleteMediaItems(
+                items = deleteItems,
+                context = context,
+                onConsentRequired = { consentLauncher.launch(it) },
+                onComplete = {
+                    pendingDeleteItems = emptyList()
+                    Toast.makeText(context, "Files deleted", Toast.LENGTH_SHORT).show()
+                },
+            )
+        },
         onBackClick = onBackClick,
         modifier = modifier,
     )
@@ -187,15 +294,208 @@ fun FolderScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     positions: Map<String, PlaybackPosition> = emptyMap(),
+    playlists: List<Playlist> = emptyList(),
+    onPlayAsAudio: (MediaItem) -> Unit = {},
+    onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
+    onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
+    onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
 
-    Column(modifier = modifier.fillMaxSize()) {
-        LumioTopBar(
-            title = folderTitle,
-            subtitle = if (isLoading) "Loading..." else "${items.size} items",
-            onBackClick = onBackClick,
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || isSearchActive) {
+        if (selectedItemIds.isNotEmpty()) {
+            selectedItemIds = emptySet()
+        } else if (isSearchActive) {
+            isSearchActive = false
+            searchQuery = ""
+        }
+    }
+
+    val displayedItems = remember(items, searchQuery) {
+        if (searchQuery.isBlank()) {
+            items
+        } else {
+            val q = searchQuery.trim().lowercase()
+            items.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist?.lowercase()?.contains(q) == true ||
+                    it.album?.lowercase()?.contains(q) == true
+            }
+        }
+    }
+
+    batchPlaylistTargetItems?.let { targetItems ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddMultipleToPlaylist(playlist, targetItems)
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onCreatePlaylist = { name ->
+                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                batchPlaylistTargetItems = null
+                selectedItemIds = emptySet()
+            },
+            onDismiss = { batchPlaylistTargetItems = null },
         )
+    }
+
+    playlistTargetItem?.let { target ->
+        AddToPlaylistBottomSheet(
+            playlists = playlists,
+            onSelectPlaylist = { playlist ->
+                onAddToPlaylist(playlist, target)
+                playlistTargetItem = null
+            },
+            onCreatePlaylist = { name ->
+                onCreatePlaylistAndAdd(name, target)
+                playlistTargetItem = null
+            },
+            onDismiss = { playlistTargetItem = null },
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LumioTheme.colors.background),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+        if (selectedItemIds.isNotEmpty()) {
+            MultiSelectTopBar(
+                selectedCount = selectedItemIds.size,
+                totalCount = items.size,
+                onClearSelection = { selectedItemIds = emptySet() },
+                onToggleSelectAll = {
+                    selectedItemIds = if (selectedItemIds.size == items.size) emptySet() else items.map { it.id }.toSet()
+                },
+                onShare = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
+                },
+                onDelete = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        } else if (isSearchActive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { isSearchActive = false; searchQuery = "" }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Close search",
+                        tint = LumioTheme.colors.onSurface,
+                    )
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search in $folderTitle...", style = LumioTheme.typography.bodyMedium) },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear",
+                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    shape = LumioTheme.customShapes.pill,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LumioTheme.colors.primary,
+                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
+                        focusedContainerColor = LumioTheme.colors.surfaceContainer,
+                        unfocusedContainerColor = LumioTheme.colors.surfaceContainer,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            LumioTopBar(
+                title = folderTitle,
+                subtitle = if (isLoading) "Loading..." else "${items.size} items",
+                onBackClick = onBackClick,
+                actions = {
+                    IconButton(onClick = { isSearchActive = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search in folder",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
+        }
+
+        if (!isLoading && items.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        val playList = if (items.firstOrNull()?.isAudio == true) items.filter { it.isAudio } else items.filter { it.isVideo }
+                        onPlayQueue(playList, 0, false)
+                        playList.firstOrNull()?.let(onMediaClick)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LumioTheme.colors.primary,
+                        contentColor = LumioTheme.colors.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Play All", style = LumioTheme.typography.labelLarge)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val playList = if (items.firstOrNull()?.isAudio == true) items.filter { it.isAudio } else items.filter { it.isVideo }
+                        val shuffled = playList.shuffled()
+                        onPlayQueue(shuffled, 0, false)
+                        shuffled.firstOrNull()?.let(onMediaClick)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Shuffle", style = LumioTheme.typography.labelLarge)
+                }
+            }
+        }
 
         if (isLoading) {
             LazyVerticalGrid(
@@ -218,6 +518,13 @@ fun FolderScreen(
                 title = "Folder is empty",
                 description = "No playable media files found in this folder.",
             )
+        } else if (displayedItems.isEmpty()) {
+            EmptyState(
+                title = "No matches found",
+                description = "No files match \"$searchQuery\" in this folder.",
+                actionLabel = "Clear Filter",
+                onActionClick = { searchQuery = "" },
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
@@ -230,11 +537,23 @@ fun FolderScreen(
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
             ) {
-                items(items, key = { it.id }, contentType = { "media_card" }) { item ->
+                items(displayedItems, key = { it.id }, contentType = { "media_card" }) { item ->
                     MediaCard(
                         mediaItem = item,
-                        onClick = onMediaClick,
-                        onLongClick = { actionSheetItem = it },
+                        onClick = { clickedItem ->
+                            if (selectedItemIds.isNotEmpty()) {
+                                selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                            } else {
+                                val sameTypeItems = if (clickedItem.isAudio) displayedItems.filter { it.isAudio } else displayedItems.filter { it.isVideo }
+                                val index = sameTypeItems.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
+                                onPlayQueue(sameTypeItems, index, false)
+                                onMediaClick(clickedItem)
+                            }
+                        },
+                        onLongClick = { clickedItem ->
+                            selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                        },
+                        isSelected = item.id in selectedItemIds,
                         position = positions[item.id] ?: positions[item.path],
                         format = CardFormat.LANDSCAPE,
                         modifier = Modifier.fillMaxWidth(),
@@ -244,13 +563,50 @@ fun FolderScreen(
         }
     }
 
+        MultiSelectBottomDock(
+            selectedCount = selectedItemIds.size,
+            onShare = {
+                val selected = items.filter { it.id in selectedItemIds }
+                shareMediaItems(context, selected)
+                selectedItemIds = emptySet()
+            },
+            onAddToPlaylist = {
+                batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
+            },
+            onDelete = {
+                val selected = items.filter { it.id in selectedItemIds }
+                onDeleteMediaItems(selected)
+                selectedItemIds = emptySet()
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 76.dp),
+        )
+    }
+
     actionSheetItem?.let { item ->
         MediaActionBottomSheet(
             mediaItem = item,
             onDismiss = { actionSheetItem = null },
-            onPlay = { onMediaClick(item) },
+            onPlay = {
+                actionSheetItem = null
+                onMediaClick(item)
+            },
+            onPlayAsAudio = {
+                actionSheetItem = null
+                onPlayAsAudio(item)
+            },
+            onAddToPlaylist = {
+                val target = actionSheetItem
+                actionSheetItem = null
+                playlistTargetItem = target
+            },
             onDetails = { },
-            onDelete = { onDeleteMedia(item) },
+            onDelete = {
+                val target = actionSheetItem
+                actionSheetItem = null
+                if (target != null) onDeleteMedia(target)
+            },
         )
     }
 }

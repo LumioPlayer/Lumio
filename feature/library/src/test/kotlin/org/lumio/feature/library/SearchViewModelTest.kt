@@ -27,6 +27,7 @@ class SearchViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val mockMediaRepo = mockk<MediaRepository>(relaxed = true)
     private val mockUserDataRepo = mockk<UserDataRepository>(relaxed = true)
+    private val mockPlaybackEngine = mockk<org.lumio.media.playback.api.PlaybackEngine>(relaxed = true)
 
     private val videoItem = MediaItem(
         id = "v1",
@@ -58,6 +59,7 @@ class SearchViewModelTest {
         viewModel = SearchViewModel(
             mediaRepository = mockMediaRepo,
             userDataRepository = mockUserDataRepo,
+            playbackEngine = mockPlaybackEngine,
             savedStateHandle = SavedStateHandle(),
             defaultDispatcher = testDispatcher,
         )

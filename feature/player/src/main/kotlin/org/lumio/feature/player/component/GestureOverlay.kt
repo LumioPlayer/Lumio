@@ -52,6 +52,8 @@ fun GestureOverlay(
     onTransform: ((zoomFactor: Float, panDelta: Offset) -> Unit)? = null,
     onTransformEnd: (() -> Unit)? = null,
     onTwoFingerDoubleTap: (() -> Unit)? = null,
+    onCenterDoubleTap: (() -> Unit)? = null,
+    mediaDurationMs: Long = 0L,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -62,6 +64,8 @@ fun GestureOverlay(
     val anyDragEnabled = volumeGestureEnabled || brightnessGestureEnabled || seekGestureEnabled
     var isMultiTouchActive by remember { mutableStateOf(false) }
     var lastMultiTouchEndTime by remember { mutableLongStateOf(0L) }
+    var isDragging by remember { mutableStateOf(false) }
+    var activeFastForwarding by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -136,15 +140,22 @@ fun GestureOverlay(
                             if (isMultiTouchActive || System.currentTimeMillis() - lastMultiTouchEndTime < 350L) {
                                 activeDragType = DragType.NONE
                                 accumulatedSeekDeltaMs = 0L
+                                isDragging = false
                                 onDragCancel()
                                 return@detectDragGestures
                             }
+                            if (activeFastForwarding) {
+                                activeFastForwarding = false
+                                onFastForwardEnd()
+                            }
+                            isDragging = true
                             initialTouchPos = offset
                             activeDragType = DragType.NONE
                             accumulatedSeekDeltaMs = 0L
                             totalDragDistance = 0f
                         },
                         onDragEnd = {
+                            isDragging = false
                             if (isMultiTouchActive || System.currentTimeMillis() - lastMultiTouchEndTime < 350L || activeDragType == DragType.NONE) {
                                 activeDragType = DragType.NONE
                                 accumulatedSeekDeltaMs = 0L
@@ -156,20 +167,26 @@ fun GestureOverlay(
                             }
                         },
                         onDragCancel = {
+                            isDragging = false
                             activeDragType = DragType.NONE
                             accumulatedSeekDeltaMs = 0L
                             onDragCancel()
                         },
                         onDrag = { change, dragAmount ->
                             if (isMultiTouchActive || System.currentTimeMillis() - lastMultiTouchEndTime < 350L) {
+                                isDragging = false
                                 activeDragType = DragType.NONE
                                 accumulatedSeekDeltaMs = 0L
                                 onDragCancel()
                                 return@detectDragGestures
                             }
+                            isDragging = true
                             change.consume()
                             val screenWidth = size.width
                             val screenHeight = size.height
+                            if (screenWidth <= 0f || screenHeight <= 0f) {
+                                return@detectDragGestures
+                            }
 
                             // Lock gesture direction and side based on INITIAL touch position after drag slop
                             if (activeDragType == DragType.NONE) {
@@ -193,6 +210,11 @@ fun GestureOverlay(
                                         activeDragType = if (seekGestureEnabled) DragType.HORIZONTAL_SEEK else DragType.NONE
                                     }
                                 }
+                            }
+
+                            if (activeFastForwarding && activeDragType != DragType.NONE) {
+                                activeFastForwarding = false
+                                onFastForwardEnd()
                             }
 
                             when (activeDragType) {
@@ -224,7 +246,12 @@ fun GestureOverlay(
                                         else -> 1.0f
                                     }
                                     val normalizedDelta = (dragAmount.x / screenWidth) * speedMultiplier
-                                    val stepMs = (normalizedDelta * 90_000L).toLong() // 90s scrub range at 1x
+                                    val maxScrubRangeMs = if (mediaDurationMs > 0L) {
+                                        (mediaDurationMs * 0.15f).toLong().coerceIn(30_000L, 600_000L)
+                                    } else {
+                                        90_000L
+                                    }
+                                    val stepMs = (normalizedDelta * maxScrubRangeMs).toLong()
                                     val prev10s = (accumulatedSeekDeltaMs / 10_000L)
                                     accumulatedSeekDeltaMs += stepMs
                                     val new10s = (accumulatedSeekDeltaMs / 10_000L)
@@ -249,32 +276,32 @@ fun GestureOverlay(
                 } else {
                     detectTapGestures(
                         onPress = {
-                            if (isMultiTouchActive || System.currentTimeMillis() - lastMultiTouchEndTime < 350L) {
+                            if (isMultiTouchActive || System.currentTimeMillis() - lastMultiTouchEndTime < 350L || isDragging) {
                                 return@detectTapGestures
                             }
-                            var isFastForwarding = false
                             val holdJob = coroutineScope.launch {
                                 kotlinx.coroutines.delay(450L)
-                                if (!isMultiTouchActive && System.currentTimeMillis() - lastMultiTouchEndTime >= 350L) {
-                                    isFastForwarding = true
+                                if (!isMultiTouchActive && !isDragging && System.currentTimeMillis() - lastMultiTouchEndTime >= 350L) {
+                                    activeFastForwarding = true
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onFastForwardStart()
                                 }
                             }
                             tryAwaitRelease()
                             holdJob.cancel()
-                            if (isFastForwarding) {
+                            if (activeFastForwarding) {
+                                activeFastForwarding = false
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onFastForwardEnd()
                             }
                         },
                         onTap = {
-                            if (!isMultiTouchActive && System.currentTimeMillis() - lastMultiTouchEndTime >= 350L) {
+                            if (!isMultiTouchActive && !isDragging && System.currentTimeMillis() - lastMultiTouchEndTime >= 350L) {
                                 onSingleTap()
                             }
                         },
                         onDoubleTap = { offset ->
-                            if (!isMultiTouchActive && System.currentTimeMillis() - lastMultiTouchEndTime >= 350L) {
+                            if (!isMultiTouchActive && !isDragging && System.currentTimeMillis() - lastMultiTouchEndTime >= 350L) {
                                 val screenWidth = size.width
                                 if (offset.x < screenWidth * 0.4f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -282,6 +309,13 @@ fun GestureOverlay(
                                 } else if (offset.x > screenWidth * 0.6f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onDoubleTapSeek(doubleTapSeekSeconds.seconds)
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (onCenterDoubleTap != null) {
+                                        onCenterDoubleTap()
+                                    } else {
+                                        onSingleTap()
+                                    }
                                 }
                             }
                         },

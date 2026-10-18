@@ -12,8 +12,10 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:coroutine"))
     implementation(project(":core:logging"))
+    implementation(project(":core:platform"))
     implementation(project(":media:playback-api"))
     implementation(project(":media:decoder-api"))
+    implementation(project(":media:network"))
     implementation(project(":native:ffmpeg"))
 
     // AndroidX Media3 Core & Modules

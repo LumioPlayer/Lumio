@@ -11,7 +11,6 @@ import org.lumio.data.database.entity.FavoriteEntity
 import org.lumio.data.database.entity.FolderEntity
 import org.lumio.data.database.entity.ScanLocationEntity
 import org.lumio.data.database.entity.TrashEntity
-import org.lumio.data.database.entity.VaultEntity
 import org.lumio.data.database.entity.WatchHistoryEntity
 
 @Dao
@@ -44,6 +43,9 @@ interface FolderDao {
 
     @Query("SELECT * FROM folders ORDER BY name ASC")
     fun getAllFolders(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folders WHERE name LIKE '%' || :query || '%' ORDER BY name COLLATE NOCASE ASC LIMIT :limit")
+    fun searchFolders(query: String, limit: Int = 10): Flow<List<FolderEntity>>
 
     @Upsert
     suspend fun upsertFolders(folders: List<FolderEntity>)
@@ -125,26 +127,5 @@ interface TrashDao {
 
     @Query("DELETE FROM trash_items WHERE trashedAt < :cutoffTimestamp")
     suspend fun deleteExpiredTrash(cutoffTimestamp: Long)
-}
-
-@Dao
-interface VaultDao {
-    @Query("SELECT * FROM vault_items ORDER BY addedAt DESC")
-    fun getAllVaulted(): Flow<List<VaultEntity>>
-
-    @Query("SELECT mediaItemId FROM vault_items")
-    fun getVaultedIds(): Flow<List<String>>
-
-    @Query("SELECT mediaItemId FROM vault_items")
-    suspend fun getVaultedIdList(): List<String>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertVault(item: VaultEntity)
-
-    @Query("DELETE FROM vault_items WHERE mediaItemId = :mediaItemId")
-    suspend fun removeFromVault(mediaItemId: String)
-
-    @Query("DELETE FROM vault_items")
-    suspend fun clearVault()
 }
 

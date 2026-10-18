@@ -1,7 +1,15 @@
 package org.lumio.core.designsystem.component.card
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -26,10 +35,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +82,7 @@ private fun formatDate(timestamp: Long): String {
 /**
  * Compact single-row item with small thumbnail, title, subtitle, duration, and trailing action.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaListItem(
     mediaItem: MediaItem,
@@ -78,23 +90,55 @@ fun MediaListItem(
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
+    onLongClick: ((MediaItem) -> Unit)? = null,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "mediaListItemScale",
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(mediaItem) }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isSelected) {
+                    Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
+                } else Modifier
+            )
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Thumbnail Container
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = LumioTheme.colors.surfaceContainerHighest,
+            shape = LumioTheme.customShapes.control,
+            border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
             modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = true,
+                )
+
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
                 if (model != null) {
                     AsyncImage(
@@ -102,13 +146,6 @@ fun MediaListItem(
                         contentDescription = mediaItem.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                        modifier = Modifier.size(22.dp),
                     )
                 }
 
@@ -122,6 +159,22 @@ fun MediaListItem(
                         color = LumioTheme.colors.primary,
                         trackColor = Color.Black.copy(alpha = 0.5f),
                     )
+                }
+
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LumioTheme.colors.primary.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -174,6 +227,7 @@ fun MediaListItem(
 /**
  * Detailed expanded row with larger thumbnail, title, artist/album, format badge, file size, date, duration.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaDetailedListItem(
     mediaItem: MediaItem,
@@ -181,23 +235,55 @@ fun MediaDetailedListItem(
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     onMoreClick: (() -> Unit)? = null,
+    onLongClick: ((MediaItem) -> Unit)? = null,
+    isSelected: Boolean = false,
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "mediaDetailedListItemScale",
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(mediaItem) }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isSelected) {
+                    Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
+                } else Modifier
+            )
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { onClick(mediaItem) },
+                onLongClick = onLongClick?.let { { it(mediaItem) } },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Larger Thumbnail
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = LumioTheme.colors.surfaceContainerHighest,
+            shape = LumioTheme.customShapes.control,
+            border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
             modifier = Modifier.size(62.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = true,
+                )
+
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
                 if (model != null) {
                     AsyncImage(
@@ -205,13 +291,6 @@ fun MediaDetailedListItem(
                         contentDescription = mediaItem.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (mediaItem.isAudio) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary.copy(alpha = 0.6f),
-                        modifier = Modifier.size(28.dp),
                     )
                 }
 
@@ -225,6 +304,22 @@ fun MediaDetailedListItem(
                         color = LumioTheme.colors.primary,
                         trackColor = Color.Black.copy(alpha = 0.5f),
                     )
+                }
+
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LumioTheme.colors.primary.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = LumioTheme.colors.onPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
         }
@@ -254,14 +349,13 @@ fun MediaDetailedListItem(
                 }
                 if (formatBadge != null) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = LumioTheme.customShapes.indicator,
                         color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
                         modifier = Modifier.padding(start = 2.dp),
                     ) {
                         Text(
                             text = formatBadge,
                             style = LumioTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = LumioTheme.colors.primary,
@@ -307,7 +401,7 @@ fun MediaDetailedListItem(
             if (metaFormatted.isNotEmpty()) {
                 Text(
                     text = metaFormatted,
-                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.outline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -339,21 +433,41 @@ fun FolderListItem(
     onClick: (Folder) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "folderListItemScale",
+    )
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(folder) }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { onClick(folder) },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = LumioTheme.customShapes.control,
+            border = null,
             color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
             modifier = Modifier.size(44.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Default.Folder,
+                    imageVector = getFolderCategoryIcon(folder.name),
                     contentDescription = null,
                     tint = LumioTheme.colors.primary,
                     modifier = Modifier.size(24.dp),
@@ -407,21 +521,41 @@ fun FolderDetailedListItem(
     onClick: (Folder) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "folderDetailedListItemScale",
+    )
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick(folder) }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { onClick(folder) },
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = LumioTheme.customShapes.control,
+            border = null,
             color = LumioTheme.colors.primaryContainer.copy(alpha = 0.6f),
             modifier = Modifier.size(54.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Default.Folder,
+                    imageVector = getFolderCategoryIcon(folder.name),
                     contentDescription = null,
                     tint = LumioTheme.colors.primary,
                     modifier = Modifier.size(28.dp),
@@ -460,7 +594,7 @@ fun FolderDetailedListItem(
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
-                    style = LumioTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.outline,
                 )
             }

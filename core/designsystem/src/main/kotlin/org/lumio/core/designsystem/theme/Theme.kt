@@ -1,5 +1,6 @@
 package org.lumio.core.designsystem.theme
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -9,41 +10,16 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 enum class ThemeMode {
-    System,
     Light,
     Dark,
-    Black,
-    Amber,
 }
-
-private val AmberColorScheme = darkColorScheme(
-    primary = LumioAmberOrange,
-    onPrimary = Color(0xFF381E00),
-    primaryContainer = LumioAmberContainer,
-    onPrimaryContainer = LumioOnAmberContainer,
-    secondary = LumioAmberOrangeLight,
-    onSecondary = Color(0xFF452B00),
-    secondaryContainer = Color(0xFF4A3419),
-    tertiary = Color(0xFFFFCC80),
-    onTertiary = Color(0xFF4A2800),
-    tertiaryContainer = Color(0xFF5E3400),
-    background = LumioAmberBackground,
-    onBackground = LumioAmberOnSurface,
-    surface = LumioAmberSurface,
-    onSurface = LumioAmberOnSurface,
-    surfaceVariant = LumioAmberSurfaceContainerHighest,
-    onSurfaceVariant = LumioAmberOnSurfaceVariant,
-    outline = LumioAmberOutline,
-    outlineVariant = LumioAmberOutlineVariant,
-    error = LumioError,
-    onError = LumioOnError,
-    errorContainer = LumioErrorContainer,
-    onErrorContainer = LumioOnErrorContainer,
-)
 
 private val DarkColorScheme = darkColorScheme(
     primary = LumioPrimary,
@@ -64,31 +40,6 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = LumioOnSurfaceVariant,
     outline = LumioOutline,
     outlineVariant = LumioOutlineVariant,
-    error = LumioError,
-    onError = LumioOnError,
-    errorContainer = LumioErrorContainer,
-    onErrorContainer = LumioOnErrorContainer,
-)
-
-private val BlackColorScheme = darkColorScheme(
-    primary = LumioBlackPrimary,
-    onPrimary = LumioBlackOnPrimary,
-    primaryContainer = LumioBlackPrimaryContainer,
-    onPrimaryContainer = LumioBlackOnPrimaryContainer,
-    secondary = LumioBlackSecondary,
-    onSecondary = Color(0xFF000000),
-    secondaryContainer = Color(0xFF181818),
-    tertiary = LumioBlackTertiary,
-    onTertiary = Color(0xFF000000),
-    tertiaryContainer = Color(0xFF222222),
-    background = LumioBlackBackground,
-    onBackground = LumioBlackOnSurface,
-    surface = LumioBlackSurface,
-    onSurface = LumioBlackOnSurface,
-    surfaceVariant = LumioBlackSurfaceContainerHigh,
-    onSurfaceVariant = LumioBlackOnSurfaceVariant,
-    outline = LumioBlackOutline,
-    outlineVariant = LumioBlackOutlineVariant,
     error = LumioError,
     onError = LumioOnError,
     errorContainer = LumioErrorContainer,
@@ -122,35 +73,23 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
 
 @Composable
 fun LumioTheme(
-    themeMode: ThemeMode = ThemeMode.Black,
+    themeMode: ThemeMode = ThemeMode.Dark,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val isDark = when (themeMode) {
-        ThemeMode.System -> isSystemInDarkTheme()
-        ThemeMode.Light -> false
-        ThemeMode.Dark, ThemeMode.Black, ThemeMode.Amber -> true
-    }
+    val isDark = themeMode == ThemeMode.Dark
 
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        themeMode == ThemeMode.Black -> BlackColorScheme
-        themeMode == ThemeMode.Amber -> AmberColorScheme
         isDark -> DarkColorScheme
         else -> LightColorScheme
     }
 
     val isDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val basePalette = when (themeMode) {
-        ThemeMode.Black -> LumioBlackColorPalette
-        ThemeMode.Amber -> LumioAmberColorPalette
-        ThemeMode.Light -> LumioLightColorPalette
-        ThemeMode.Dark -> LumioDarkColorPalette
-        ThemeMode.System -> if (isDark) LumioDarkColorPalette else LumioLightColorPalette
-    }
+    val basePalette = if (isDark) LumioDarkColorPalette else LumioLightColorPalette
 
     val lumioPalette = if (isDynamic) {
         basePalette.copy(
@@ -183,6 +122,18 @@ fun LumioTheme(
     val spacing = LumioSpacing()
     val customShapes = LumioCustomShapes()
     val customTypography = LumioCustomTypography()
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val insetsController = WindowCompat.getInsetsController(window, view)
+                insetsController.isAppearanceLightStatusBars = !isDark
+                insetsController.isAppearanceLightNavigationBars = !isDark
+            }
+        }
+    }
 
     CompositionLocalProvider(
         LocalLumioColors provides lumioPalette,

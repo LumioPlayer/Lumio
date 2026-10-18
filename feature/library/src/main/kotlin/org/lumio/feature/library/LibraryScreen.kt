@@ -62,6 +62,7 @@ import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.UserDataRepository
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -105,12 +106,20 @@ class LibraryViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),
         )
-    val folders: StateFlow<List<Folder>> = mediaRepository.getFolders()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
-        )
+    val folders: StateFlow<List<Folder>> = combine(
+        mediaRepository.getFolders(),
+        mediaRepository.getAllMedia(),
+    ) { folderList, allMedia ->
+        folderList.map { folder ->
+            val previews = allMedia.filter { it.folderId == folder.id || it.path.startsWith(folder.path) }
+                .take(3).map { it.uri.ifBlank { it.path } }
+            folder.copy(previewUris = previews)
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
     val positions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
         .stateIn(
             scope = viewModelScope,
@@ -147,8 +156,7 @@ class LibraryViewModel @Inject constructor(
                     onConsentRequired(res.intentSenderRequest)
                 }
                 is DeletionResult.Error -> {
-                    mediaRepository.deleteMediaItem(item.id)
-                    onComplete()
+                    android.widget.Toast.makeText(context, "Could not delete: ${res.message}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -274,7 +282,7 @@ fun LibraryScreen(
 
     val screenTitle = when {
         isVideoTab -> "Videos"
-        isAudioTab -> "Music"
+        isAudioTab -> "Audio"
         else -> "Library"
     }
 

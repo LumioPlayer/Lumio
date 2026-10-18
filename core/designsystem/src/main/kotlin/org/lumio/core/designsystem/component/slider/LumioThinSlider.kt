@@ -73,6 +73,15 @@ fun LumioThinSlider(
         label = "thumbRadius",
     )
 
+    val animatedTrackHeight by animateDpAsState(
+        targetValue = if (isDragging) (trackHeight * 1.8f).coerceAtLeast(5.5.dp) else trackHeight,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "trackHeight",
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -128,7 +137,7 @@ fun LumioThinSlider(
         Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
             val width = size.width
             val height = size.height
-            val trackH = trackHeight.toPx()
+            val trackH = animatedTrackHeight.toPx()
             val thumbR = animatedThumbRadius.toPx()
             val cy = height / 2f
 

@@ -175,22 +175,30 @@ object FastClusterIndexer {
             val (clusterSize, vintLen) = readVInt(headerBuf)
             if (vintLen <= 0) break
 
-            // Parse Timecode (EBML ID 0xE7) inside the cluster body
+            // Parse EBML sub-elements inside the cluster header to locate Timecode (EBML ID 0xE7)
             var timecodeUs: Long? = null
-            val remaining = headerBuf.remaining()
-            val bodyBytes = ByteArray(remaining)
-            headerBuf.get(bodyBytes)
+            while (headerBuf.hasRemaining()) {
+                val (elemId, idLen) = readEbmlId(headerBuf)
+                if (idLen <= 0) break
+                val (elemSize, sizeLen) = readVInt(headerBuf)
+                if (sizeLen <= 0 || elemSize < 0L || elemSize == Long.MAX_VALUE) break
 
-            for (j in 0 until remaining - 2) {
-                if (bodyBytes[j] == 0xE7.toByte()) {
-                    val tcBuf = ByteBuffer.wrap(bodyBytes, j + 1, remaining - (j + 1))
-                    val (tcSize, _) = readVInt(tcBuf)
-                    if (tcSize in 1..8 && tcBuf.remaining() >= tcSize) {
+                if (elemId == 0xE7L) {
+                    if (elemSize in 1..8 && headerBuf.remaining() >= elemSize.toInt()) {
                         var tcVal = 0L
-                        for (b in 0 until tcSize.toInt()) {
-                            tcVal = (tcVal shl 8) or (tcBuf.get().toLong() and 0xFFL)
+                        for (b in 0 until elemSize.toInt()) {
+                            tcVal = (tcVal shl 8) or (headerBuf.get().toLong() and 0xFFL)
                         }
                         timecodeUs = tcVal * 1000L // Default TimecodeScale is 1ms = 1000us
+                    }
+                    break
+                } else {
+                    // Skip over non-timecode elements (e.g. PrevSize 0xAB, Position 0xA7) if they fit in headerBuf
+                    val sizeInt = elemSize.toInt()
+                    if (elemSize in 0..headerBuf.remaining().toLong()) {
+                        headerBuf.position(headerBuf.position() + sizeInt)
+                    } else {
+                        // Element (e.g. SimpleBlock/BlockGroup) extends beyond headerBuf
                         break
                     }
                 }
@@ -224,6 +232,29 @@ object FastClusterIndexer {
             durationUs = maxTimeUs,
             firstClusterPosition = firstClusterPosition,
         )
+    }
+
+    private fun readEbmlId(buffer: ByteBuffer): Pair<Long, Int> {
+        if (!buffer.hasRemaining()) return Pair(-1L, 0)
+        val first = buffer.get().toInt() and 0xFF
+        var mask = 0x80
+        var len = 0
+        for (i in 1..4) {
+            if ((first and mask) != 0) {
+                len = i
+                break
+            }
+            mask = mask shr 1
+        }
+        if (len == 0) return Pair(-1L, 0)
+
+        var value = first.toLong()
+        for (i in 1 until len) {
+            if (!buffer.hasRemaining()) return Pair(-1L, 0)
+            val b = buffer.get().toInt() and 0xFF
+            value = (value shl 8) or b.toLong()
+        }
+        return Pair(value, len)
     }
 
     private fun readVInt(buffer: ByteBuffer): Pair<Long, Int> {

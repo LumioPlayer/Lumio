@@ -35,6 +35,9 @@ class LumioPlaybackService : MediaSessionService() {
     @Inject
     lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
+    @Inject
+    lateinit var equalizerController: org.lumio.core.platform.audio.EqualizerController
+
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     @OptIn(UnstableApi::class)
@@ -56,6 +59,14 @@ class LumioPlaybackService : MediaSessionService() {
         })
 
         registerActiveSession()
+
+        serviceScope.launch {
+            playbackEngine.audioSessionId.collect { sessionId ->
+                if (sessionId > 0) {
+                    equalizerController.attachAudioSession(sessionId)
+                }
+            }
+        }
 
         serviceScope.launch {
             playbackEngine.state.collect { state ->
@@ -104,10 +115,13 @@ class LumioPlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.player
-        if (player == null || !player.playWhenReady || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-            stopSelf()
+        super.onTaskRemoved(rootIntent)
+        try {
+            playbackEngine.stop()
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Error stopping playback on task removed: ${e.message}")
         }
+        stopSelf()
     }
 
     private fun ensureNotificationChannel() {

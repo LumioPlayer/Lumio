@@ -7,6 +7,7 @@ import org.lumio.data.datastore.model.UserPreferences
 
 interface UserDataRepository {
     val userPreferences: Flow<UserPreferences>
+    fun getCachedPreferences(): UserPreferences = UserPreferences()
     suspend fun setTheme(theme: ThemeConfig)
     suspend fun setDynamicColor(enabled: Boolean)
     suspend fun setPlaybackSpeed(speed: Float)
@@ -29,4 +30,9 @@ interface UserDataRepository {
     suspend fun setAudioNormalization(enabled: Boolean)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun setViewMode(viewMode: String)
+    suspend fun setVideoViewMode(viewMode: String) { setViewMode(viewMode) }
+    suspend fun setMusicViewMode(viewMode: String) { setViewMode(viewMode) }
+    suspend fun setFolderViewMode(viewMode: String) { setViewMode(viewMode) }
+    suspend fun setFoldersDisplayMode(mode: String)
+    suspend fun setSortOrder(order: String)
 }

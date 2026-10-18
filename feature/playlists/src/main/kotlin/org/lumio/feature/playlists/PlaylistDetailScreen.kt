@@ -1,6 +1,8 @@
 package org.lumio.feature.playlists
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +24,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,12 +80,15 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.repository.MediaRepository
+import org.lumio.media.playback.api.PlaybackEngine
+import kotlin.time.Duration
 import javax.inject.Inject
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlaylistDetailViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
+    private val playbackEngine: PlaybackEngine,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -109,9 +119,27 @@ class PlaylistDetailViewModel @Inject constructor(
         initialValue = emptyList(),
     )
 
+    fun playQueue(startIndex: Int = 0, shuffle: Boolean = false) {
+        val currentItems = items.value
+        if (currentItems.isEmpty()) return
+        val listToPlay = if (shuffle) currentItems.shuffled() else currentItems
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        val targetItem = listToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, listToPlay, Duration.ZERO)
+            playbackEngine.play()
+        }
+    }
+
     fun removeItem(mediaItemId: String) {
         viewModelScope.launch {
             mediaRepository.removeMediaFromPlaylist(_playlistId.value, mediaItemId)
+        }
+    }
+
+    fun moveItem(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            mediaRepository.reorderPlaylistItems(_playlistId.value, fromIndex, toIndex)
         }
     }
 
@@ -143,8 +171,21 @@ fun PlaylistDetailRoute(
     PlaylistDetailScreen(
         playlist = playlist,
         items = items,
-        onMediaClick = onMediaClick,
+        onMediaClick = { item ->
+            val index = items.indexOfFirst { it.id == item.id }
+            viewModel.playQueue(startIndex = if (index >= 0) index else 0)
+            onMediaClick(item)
+        },
+        onPlayAll = {
+            viewModel.playQueue(startIndex = 0)
+            items.firstOrNull()?.let(onMediaClick)
+        },
+        onShuffleAll = {
+            viewModel.playQueue(shuffle = true)
+            items.firstOrNull()?.let(onMediaClick)
+        },
         onRemoveItem = viewModel::removeItem,
+        onMoveItem = viewModel::moveItem,
         onDeletePlaylist = { viewModel.deletePlaylist(onBackClick) },
         onBackClick = onBackClick,
         modifier = modifier,
@@ -160,6 +201,9 @@ fun PlaylistDetailScreen(
     onDeletePlaylist: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayAll: () -> Unit = { items.firstOrNull()?.let(onMediaClick) },
+    onShuffleAll: () -> Unit = { items.shuffled().firstOrNull()?.let(onMediaClick) },
+    onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -195,7 +239,7 @@ fun PlaylistDetailScreen(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,
                     top = 8.dp,
-                    bottom = 168.dp,
+                    bottom = 88.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -203,14 +247,13 @@ fun PlaylistDetailScreen(
                 item(key = "header") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = LumioTheme.colors.surfaceContainerHigh,
-                        tonalElevation = 2.dp,
+                        shape = LumioTheme.customShapes.cardLarge,
+                        color = LumioTheme.colors.surfaceContainer,
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(18.dp),
                         ) {
                             Text(
                                 text = playlist?.title ?: "Untitled Playlist",
@@ -219,7 +262,7 @@ fun PlaylistDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${items.size} tracks • ${TimeFormatter.formatDuration(totalDurationMs)}",
+                                text = "${items.size} ${if (items.size == 1) "track" else "tracks"} • ${TimeFormatter.formatDuration(totalDurationMs)}",
                                 style = LumioTheme.typography.bodyMedium,
                                 color = LumioTheme.colors.onSurfaceVariant,
                             )
@@ -231,25 +274,47 @@ fun PlaylistDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Button(
-                                        onClick = { items.firstOrNull()?.let(onMediaClick) },
-                                        modifier = Modifier.weight(1f),
+                                        onClick = onPlayAll,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp),
+                                        shape = LumioTheme.customShapes.pill,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = LumioTheme.colors.primary,
                                             contentColor = LumioTheme.colors.onPrimary,
                                         ),
                                     ) {
-                                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
+                                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Play All")
+                                        Text(
+                                            text = "Play All",
+                                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        )
                                     }
 
                                     OutlinedButton(
-                                        onClick = { items.shuffled().firstOrNull()?.let(onMediaClick) },
-                                        modifier = Modifier.weight(1f),
+                                        onClick = onShuffleAll,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp),
+                                        shape = LumioTheme.customShapes.pill,
+                                        border = null,
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = LumioTheme.colors.surfaceContainerHigh,
+                                            contentColor = LumioTheme.colors.onSurface,
+                                        ),
                                     ) {
-                                        Icon(imageVector = Icons.Default.Shuffle, contentDescription = null)
+                                        Icon(
+                                            imageVector = Icons.Default.Shuffle,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = LumioTheme.colors.primary,
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Shuffle")
+                                        Text(
+                                            text = "Shuffle",
+                                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        )
                                     }
                                 }
                             }
@@ -269,9 +334,9 @@ fun PlaylistDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(LumioTheme.customShapes.mediaCard)
                                 .clickable { onMediaClick(item) }
-                                .background(LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.5f))
+                                .background(LumioTheme.colors.surfaceContainer)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -279,17 +344,21 @@ fun PlaylistDetailScreen(
                             Text(
                                 text = "${index + 1}",
                                 style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.width(24.dp),
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier.width(26.dp),
                             )
 
                             Box(
                                 modifier = Modifier
                                     .size(width = 56.dp, height = 40.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(LumioTheme.colors.surfaceContainerHighest),
+                                    .clip(LumioTheme.customShapes.control),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                MediaArtworkPlaceholder(
+                                    mediaItem = item,
+                                    modifier = Modifier.fillMaxSize(),
+                                    isCompact = true,
+                                )
                                 AsyncImage(
                                     model = item.uri.ifBlank { item.path },
                                     contentDescription = item.title,
@@ -315,13 +384,44 @@ fun PlaylistDetailScreen(
                                 )
                             }
 
-                            IconButton(onClick = { onRemoveItem(item.id) }) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Remove",
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (index > 0) {
+                                    IconButton(
+                                        onClick = { onMoveItem(index, index - 1) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "Move Up",
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                if (index < items.lastIndex) {
+                                    IconButton(
+                                        onClick = { onMoveItem(index, index + 1) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Move Down",
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onRemoveItem(item.id) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Remove",
+                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -333,8 +433,21 @@ fun PlaylistDetailScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Playlist") },
-            text = { Text("Are you sure you want to delete '${playlist?.title ?: "this playlist"}'? Files on your device will not be deleted.") },
+            shape = LumioTheme.customShapes.cardLarge,
+            title = {
+                Text(
+                    text = "Delete Playlist?",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    "Are you sure you want to delete '${playlist?.title ?: "this playlist"}'? Files on your device will not be deleted.",
+                    style = LumioTheme.typography.bodyMedium,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -342,7 +455,7 @@ fun PlaylistDetailScreen(
                         onDeletePlaylist()
                     },
                 ) {
-                    Text("Delete", color = LumioTheme.colors.error)
+                    Text("Delete", color = LumioTheme.colors.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -350,7 +463,7 @@ fun PlaylistDetailScreen(
                     Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
                 }
             },
-            containerColor = LumioTheme.colors.surfaceContainer,
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
         )
     }
 }

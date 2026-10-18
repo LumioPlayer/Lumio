@@ -9,6 +9,7 @@ import org.lumio.core.model.playlist.Playlist
 
 interface MediaRepository {
     fun getAllMedia(): Flow<List<MediaItem>>
+    fun getCachedMedia(): List<MediaItem> = emptyList()
     fun getMediaItem(id: String): Flow<MediaItem?>
     fun getMediaUri(id: String): Flow<String?>
     fun getContinueWatching(): Flow<List<MediaItem>>
@@ -25,6 +26,7 @@ interface MediaRepository {
     suspend fun toggleFavorite(mediaItemId: String)
     suspend fun rescanMedia()
     suspend fun clearWatchHistory()
+    suspend fun removeWatchHistoryItem(mediaItemId: String)
 
     fun getPlaylists(): Flow<List<Playlist>>
     fun getPlaylist(id: String): Flow<Playlist?>
@@ -32,6 +34,7 @@ interface MediaRepository {
     suspend fun deletePlaylist(id: String)
     suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
     suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String)
+    suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int)
     fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
 
     // Trash (7-day safety net)
@@ -41,12 +44,19 @@ interface MediaRepository {
     suspend fun emptyTrash()
     suspend fun purgeOldTrash(retentionDays: Int = 7)
 
-    // Private Vault (Biometric hidden media)
-    fun getVaultItems(): Flow<List<MediaItem>>
-    suspend fun moveToVault(mediaItemId: String)
-    suspend fun restoreFromVault(mediaItemId: String)
-
     // Storage Detective (Duplicates & Ghost cleaner)
     suspend fun auditStorage(): org.lumio.core.model.storage.StorageAuditResult
     suspend fun cleanGhosts()
+
+    // Unified Deep Search & History
+    fun searchMedia(query: String, limit: Int = 100): Flow<List<MediaItem>>
+    fun searchArtists(query: String, limit: Int = 10): Flow<List<Pair<String, Int>>>
+    fun searchAlbums(query: String, limit: Int = 10): Flow<List<Triple<String, String?, Int>>>
+    fun searchFolders(query: String, limit: Int = 10): Flow<List<Folder>>
+    fun searchPlaylists(query: String, limit: Int = 10): Flow<List<Playlist>>
+    fun searchMediaInFolder(folderId: String, query: String): Flow<List<MediaItem>>
+    fun getRecentSearches(limit: Int = 10): Flow<List<String>>
+    suspend fun saveSearchQuery(query: String)
+    suspend fun deleteSearchQuery(query: String)
+    suspend fun clearSearchHistory()
 }

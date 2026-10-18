@@ -13,7 +13,7 @@ class UserPreferencesTest {
     fun defaultUserPreferences_hasSensibleDefaults() {
         val prefs = UserPreferences()
 
-        assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.BLACK)
+        assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.DARK)
         assertThat(prefs.appearance.dynamicColor).isFalse()
         assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.AUTO)
         assertThat(prefs.gestures.doubleTapSeekSeconds).isEqualTo(10)
@@ -23,8 +23,8 @@ class UserPreferencesTest {
     @Test
     fun appearancePreferences_copyUpdatesTheme() {
         val appearance = AppearancePreferences(theme = ThemeConfig.DARK)
-        val updated = appearance.copy(theme = ThemeConfig.BLACK)
+        val updated = appearance.copy(theme = ThemeConfig.LIGHT)
 
-        assertThat(updated.theme).isEqualTo(ThemeConfig.BLACK)
+        assertThat(updated.theme).isEqualTo(ThemeConfig.LIGHT)
     }
 }
