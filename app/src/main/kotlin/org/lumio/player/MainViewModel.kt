@@ -39,6 +39,13 @@ class MainViewModel @Inject constructor(
             null,
         )
 
+    val userPreferences: StateFlow<org.lumio.data.datastore.model.UserPreferences> = userDataRepository.userPreferences
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            userDataRepository.getCachedPreferences(),
+        )
+
     fun togglePlayPause() {
         if (isPlaying.value) {
             playbackEngine.pause()
