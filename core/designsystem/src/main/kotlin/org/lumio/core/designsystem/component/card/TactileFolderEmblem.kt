@@ -70,13 +70,17 @@ fun TactileFolderEmblem(
     category: FolderCategory,
     modifier: Modifier = Modifier,
     size: Dp = 56.dp,
+    customColor: Color? = LumioTheme.folderColor,
 ) {
     val glyph = getCategoryGlyph(category)
 
-    // Pure Monochromatic Palette: Deep Zinc, Charcoal & Crisp Silver
-    val rearTabColor = Color(0xFF1E1E22)
-    val pocketGradient = Brush.verticalGradient(listOf(Color(0xFF27272A), Color(0xFF141417)))
-    val glyphTint = Color(0xFFE4E4E7)
+    val rearTabColor = customColor?.copy(alpha = 0.25f) ?: Color(0xFF1E1E22)
+    val pocketGradient = if (customColor != null) {
+        Brush.verticalGradient(listOf(customColor.copy(alpha = 0.36f), Color(0xFF141417)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFF27272A), Color(0xFF141417)))
+    }
+    val glyphTint = customColor ?: Color(0xFFE4E4E7)
 
     val tabCornerRadius = (size * 0.08f).coerceAtLeast(3.dp)
     val bodyCornerRadius = (size * 0.12f).coerceAtLeast(4.dp)
