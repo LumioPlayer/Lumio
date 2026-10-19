@@ -140,10 +140,17 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            val customFolder = remember(preferences.appearance.customFolderColorHex) {
+                preferences.appearance.customFolderColorHex?.let {
+                    runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
+                }
+            }
+
             LumioTheme(
                 themeMode = themeMode,
                 dynamicColor = preferences.appearance.dynamicColor,
                 customAccentColor = customAccent,
+                customFolderColor = customFolder,
             ) {
                 LumioWallpaperBackdrop(
                     customBackgroundUri = preferences.appearance.customBackgroundUri,
