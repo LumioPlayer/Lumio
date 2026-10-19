@@ -65,6 +65,7 @@ data class AppearancePreferences(
     val theme: ThemeConfig = ThemeConfig.DARK,
     val dynamicColor: Boolean = false,
     val customAccentColorHex: String? = null,
+    val customFolderColorHex: String? = null,
     val customBackgroundUri: String? = null,
     val backgroundGradientPreset: String? = null,
     val backgroundDimLevel: Float = 0.80f,

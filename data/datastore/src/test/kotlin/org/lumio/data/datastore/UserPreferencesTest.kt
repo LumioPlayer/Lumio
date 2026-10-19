@@ -23,8 +23,9 @@ class UserPreferencesTest {
     @Test
     fun appearancePreferences_copyUpdatesTheme() {
         val appearance = AppearancePreferences(theme = ThemeConfig.DARK)
-        val updated = appearance.copy(theme = ThemeConfig.LIGHT)
+        val updated = appearance.copy(theme = ThemeConfig.LIGHT, customFolderColorHex = "#F59E0B")
 
         assertThat(updated.theme).isEqualTo(ThemeConfig.LIGHT)
+        assertThat(updated.customFolderColorHex).isEqualTo("#F59E0B")
     }
 }
