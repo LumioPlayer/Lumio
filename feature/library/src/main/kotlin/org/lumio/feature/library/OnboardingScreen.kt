@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,23 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -114,7 +102,7 @@ fun OnboardingScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = LumioTheme.colors.background,
+        color = Color.Black,
     ) {
         Column(
             modifier = Modifier
@@ -122,11 +110,11 @@ fun OnboardingScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Top Bar: Clean typography branding & subtle Skip
+            // Top Bar: Clean minimal branding & Skip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 20.dp),
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -134,14 +122,14 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LumioLogo(size = 28.dp)
+                    LumioLogo(size = 26.dp)
                     Text(
                         text = "LUMIO",
                         style = LumioTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 3.sp,
                         ),
-                        color = LumioTheme.colors.onSurface,
+                        color = Color.White,
                     )
                 }
 
@@ -156,9 +144,8 @@ fun OnboardingScreen(
                             text = "Skip",
                             style = LumioTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Normal,
-                                letterSpacing = 0.5.sp,
                             ),
-                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.5f),
                         )
                     }
                 } else {
@@ -166,7 +153,7 @@ fun OnboardingScreen(
                 }
             }
 
-            // Central Feature & Guide Viewport
+            // Minimalist Content Viewport
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -174,20 +161,20 @@ fun OnboardingScreen(
                     .fillMaxWidth(),
             ) { pageIndex ->
                 when (pageIndex) {
-                    0 -> OnboardingGesturesPage()
+                    0 -> OnboardingSovereigntyPage()
                     1 -> OnboardingFidelityPage()
-                    2 -> OnboardingPermissionPage(hasPermission = hasPermission)
+                    2 -> OnboardingOwnershipPage()
                 }
             }
 
-            // Bottom Navigation: Elegant dots and Action Button
+            // Bottom Navigation: Indicator lines & Clean Button
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Minimalist step indicator pills
+                // Minimalist indicator bars
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -195,22 +182,22 @@ fun OnboardingScreen(
                 ) {
                     repeat(3) { index ->
                         val isSelected = pagerState.currentPage == index
-                        val dotWidth by animateDpAsState(
-                            targetValue = if (isSelected) 32.dp else 8.dp,
+                        val barWidth by animateDpAsState(
+                            targetValue = if (isSelected) 36.dp else 12.dp,
                             animationSpec = tween(300),
-                            label = "dotWidth",
+                            label = "barWidth",
                         )
-                        val dotColor by animateColorAsState(
+                        val barColor by animateColorAsState(
                             targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
                             animationSpec = tween(300),
-                            label = "dotColor",
+                            label = "barColor",
                         )
                         Box(
                             modifier = Modifier
-                                .height(4.dp)
-                                .width(dotWidth)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(dotColor)
+                                .height(3.dp)
+                                .width(barWidth)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(barColor)
                                 .clickable {
                                     scope.launch { pagerState.animateScrollToPage(index) }
                                 },
@@ -234,14 +221,14 @@ fun OnboardingScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
                         contentColor = Color.Black,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .height(54.dp),
                 ) {
                     val buttonText = when {
                         !isLastPage -> "Continue"
@@ -252,7 +239,7 @@ fun OnboardingScreen(
                         text = buttonText,
                         style = LumioTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp,
+                            fontSize = 16.sp,
                         ),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -268,76 +255,61 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun OnboardingGesturesPage(
+private fun OnboardingSovereigntyPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp)
+            .padding(horizontal = 24.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
         Text(
-            text = "01 / ARCHITECTURE",
+            text = "01 / SOVEREIGNTY",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
+                letterSpacing = 2.5.sp,
+                fontSize = 11.sp,
             ),
-            color = Color.White.copy(alpha = 0.5f),
+            color = Color.White.copy(alpha = 0.45f),
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Text(
             text = "YOUR MEDIA.\nUNTOUCHED.",
-            style = LumioTheme.typography.displaySmall.copy(
+            style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-1.2).sp,
-                lineHeight = 44.sp,
+                letterSpacing = (-1.8).sp,
+                lineHeight = 48.sp,
+                fontSize = 44.sp,
             ),
             color = Color.White,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "100% OFFLINE • ZERO TRACKING • ZERO ADS",
-            style = LumioTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-            ),
-            color = Color.White.copy(alpha = 0.85f),
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Lumio is built on a sovereign principle: your media belongs exclusively to you. No recommendation algorithms, no tracking telemetry, no cloud accounts, and zero sponsored feeds. Everything runs locally on raw silicon.",
+            text = "No accounts. No recommendation feeds. No telemetry watching what you watch. What lives on your hardware is sovereign, confidential, and exclusively yours.",
             style = LumioTheme.typography.bodyLarge.copy(
-                lineHeight = 26.sp,
+                lineHeight = 28.sp,
+                fontSize = 17.sp,
             ),
             color = Color.White.copy(alpha = 0.7f),
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = Color(0xFF141418),
-            border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ManifestoBullet(text = "No analytics or phone-home requests")
-                ManifestoBullet(text = "Pure bit-for-bit offline player")
-                ManifestoBullet(text = "All metadata stays strictly on your device")
-            }
-        }
+        Text(
+            text = "100% OFFLINE • ZERO TELEMETRY • ZERO ADS",
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+            ),
+            color = Color.White.copy(alpha = 0.45f),
+        )
     }
 }
 
@@ -348,7 +320,7 @@ private fun OnboardingFidelityPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp)
+            .padding(horizontal = 24.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
@@ -357,180 +329,104 @@ private fun OnboardingFidelityPage(
             text = "02 / FIDELITY",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
+                letterSpacing = 2.5.sp,
+                fontSize = 11.sp,
             ),
-            color = Color.White.copy(alpha = 0.5f),
+            color = Color.White.copy(alpha = 0.45f),
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "RAW STUDIO\nFIDELITY.",
-            style = LumioTheme.typography.displaySmall.copy(
+            text = "RAW SILICON.\nPURE FIDELITY.",
+            style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-1.2).sp,
-                lineHeight = 44.sp,
+                letterSpacing = (-1.8).sp,
+                lineHeight = 48.sp,
+                fontSize = 44.sp,
             ),
             color = Color.White,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "HARDWARE ACCELERATION • LIBASS ENGINE",
-            style = LumioTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-            ),
-            color = Color.White.copy(alpha = 0.85f),
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Engineered without compromises. Direct MediaCodec decoders ensure butter-smooth 4K HDR playback, native LibASS powers pixel-accurate styled anime subtitles without transcoding, and bit-perfect lossless audio preserves genuine studio dynamics.",
+            text = "Direct MediaCodec hardware pipeline for 4K HDR. Native C++ LibASS engine rendering pixel-perfect styled anime subtitles without burning or transcoding. Lossless studio sound at full dynamic range.",
             style = LumioTheme.typography.bodyLarge.copy(
-                lineHeight = 26.sp,
+                lineHeight = 28.sp,
+                fontSize = 17.sp,
             ),
             color = Color.White.copy(alpha = 0.7f),
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = Color(0xFF141418),
-            border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ManifestoBullet(text = "Direct hardware decoding with HDR tone mapping")
-                ManifestoBullet(text = "Native C++ LibASS styling for SSA/ASS anime subtitles")
-                ManifestoBullet(text = "Lossless FLAC, ALAC, Opus up to 24-bit/192kHz")
-            }
-        }
+        Text(
+            text = "HARDWARE ACCELERATION • NATIVE LIBASS • LOSSLESS AUDIO",
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+            ),
+            color = Color.White.copy(alpha = 0.45f),
+        )
     }
 }
 
 @Composable
-private fun OnboardingPermissionPage(
-    hasPermission: Boolean,
+private fun OnboardingOwnershipPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp)
+            .padding(horizontal = 24.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
         Text(
-            text = "03 / DISCOVERY",
+            text = "03 / OWNERSHIP",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
+                letterSpacing = 2.5.sp,
+                fontSize = 11.sp,
             ),
-            color = Color.White.copy(alpha = 0.5f),
+            color = Color.White.copy(alpha = 0.45f),
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "INDEX YOUR\nCOLLECTION.",
-            style = LumioTheme.typography.displaySmall.copy(
+            text = "THE PLAYER\nYOU OWN.",
+            style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-1.2).sp,
-                lineHeight = 44.sp,
+                letterSpacing = (-1.8).sp,
+                lineHeight = 48.sp,
+                fontSize = 44.sp,
             ),
             color = Color.White,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "LOCAL FILESYSTEM DISCOVERY",
-            style = LumioTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-            ),
-            color = Color.White.copy(alpha = 0.85f),
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Grant storage access so Lumio can index your device's audio and video folders. Your files stay exactly where they are on your device and are indexed in milliseconds.",
+            text = "Index and play your personal library in milliseconds. Zero cloud lock-in. Minimalist aesthetics designed for clarity, tactile speed, and total media freedom.",
             style = LumioTheme.typography.bodyLarge.copy(
-                lineHeight = 26.sp,
+                lineHeight = 28.sp,
+                fontSize = 17.sp,
             ),
             color = Color.White.copy(alpha = 0.7f),
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = Color(0xFF141418),
-            border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(if (hasPermission) Color.White else Color(0xFF27272A)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (hasPermission) Icons.Default.Check else Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = if (hasPermission) Color.Black else Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (hasPermission) "Storage Access Granted" else "Storage Permission Needed",
-                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                    )
-                    Text(
-                        text = if (hasPermission) "Ready to discover and play your local files" else "Required to scan videos and audio on device",
-                        style = LumioTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ManifestoBullet(text: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(4.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.6f)),
-        )
         Text(
-            text = text,
-            style = LumioTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.85f),
+            text = "INSTANT INDEXING • ZERO BLOAT • PURE SOVEREIGNTY",
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+            ),
+            color = Color.White.copy(alpha = 0.45f),
         )
     }
 }
