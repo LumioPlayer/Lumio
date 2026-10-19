@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -195,20 +196,20 @@ fun OnboardingScreen(
                     repeat(3) { index ->
                         val isSelected = pagerState.currentPage == index
                         val dotWidth by animateDpAsState(
-                            targetValue = if (isSelected) 28.dp else 6.dp,
+                            targetValue = if (isSelected) 32.dp else 8.dp,
                             animationSpec = tween(300),
                             label = "dotWidth",
                         )
                         val dotColor by animateColorAsState(
-                            targetValue = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant.copy(alpha = 0.4f),
+                            targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
                             animationSpec = tween(300),
                             label = "dotColor",
                         )
                         Box(
                             modifier = Modifier
-                                .height(5.dp)
+                                .height(4.dp)
                                 .width(dotWidth)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(2.dp))
                                 .background(dotColor)
                                 .clickable {
                                     scope.launch { pagerState.animateScrollToPage(index) }
@@ -233,24 +234,24 @@ fun OnboardingScreen(
                             }
                         }
                     },
-                    shape = LumioTheme.customShapes.pill,
+                    shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primary,
-                        contentColor = LumioTheme.colors.onPrimary,
+                        containerColor = Color.White,
+                        contentColor = Color.Black,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(52.dp),
                 ) {
                     val buttonText = when {
                         !isLastPage -> "Continue"
-                        !hasPermission -> "Grant Access"
+                        !hasPermission -> "Grant Storage Access"
                         else -> "Enter Lumio"
                     }
                     Text(
                         text = buttonText,
                         style = LumioTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp,
                         ),
                     )
@@ -273,65 +274,69 @@ private fun OnboardingGesturesPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = 28.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
         Text(
-            text = "01 / GESTURES",
+            text = "01 / ARCHITECTURE",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
+                letterSpacing = 2.sp,
             ),
-            color = LumioTheme.colors.primary,
+            color = Color.White.copy(alpha = 0.5f),
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Effortless In-Player Control",
-            style = LumioTheme.typography.headlineSmall.copy(
+            text = "YOUR MEDIA.\nUNTOUCHED.",
+            style = LumioTheme.typography.displaySmall.copy(
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.2).sp,
+                lineHeight = 44.sp,
+            ),
+            color = Color.White,
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "100% OFFLINE • ZERO TRACKING • ZERO ADS",
+            style = LumioTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = 1.sp,
             ),
-            color = LumioTheme.colors.onSurface,
+            color = Color.White.copy(alpha = 0.85f),
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "Navigate and control playback seamlessly without reaching for small buttons.",
-            style = LumioTheme.typography.bodyMedium,
-            color = LumioTheme.colors.onSurfaceVariant,
+            text = "Lumio is built on a sovereign principle: your media belongs exclusively to you. No recommendation algorithms, no tracking telemetry, no cloud accounts, and zero sponsored feeds. Everything runs locally on raw silicon.",
+            style = LumioTheme.typography.bodyLarge.copy(
+                lineHeight = 26.sp,
+            ),
+            color = Color.White.copy(alpha = 0.7f),
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF141418),
+            border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            GestureGuideRow(
-                icon = Icons.Default.BrightnessMedium,
-                title = "Left Edge Swipe",
-                subtitle = "Slide up or down to adjust screen brightness",
-            )
-            GestureGuideRow(
-                icon = Icons.AutoMirrored.Filled.VolumeUp,
-                title = "Right Edge Swipe",
-                subtitle = "Slide up or down to adjust volume",
-            )
-            GestureGuideRow(
-                icon = Icons.Default.FastForward,
-                title = "Double Tap Sides",
-                subtitle = "Quickly seek forward or backward by 10s",
-            )
-            GestureGuideRow(
-                icon = Icons.Default.AspectRatio,
-                title = "Pinch to Fill",
-                subtitle = "Pinch to toggle between original aspect and full screen",
-            )
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ManifestoBullet(text = "No analytics or phone-home requests")
+                ManifestoBullet(text = "Pure bit-for-bit offline player")
+                ManifestoBullet(text = "All metadata stays strictly on your device")
+            }
         }
     }
 }
@@ -343,7 +348,7 @@ private fun OnboardingFidelityPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = 28.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
@@ -352,51 +357,60 @@ private fun OnboardingFidelityPage(
             text = "02 / FIDELITY",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
+                letterSpacing = 2.sp,
             ),
-            color = LumioTheme.colors.primary,
+            color = Color.White.copy(alpha = 0.5f),
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Pure Formats & High Fidelity",
-            style = LumioTheme.typography.headlineSmall.copy(
+            text = "RAW STUDIO\nFIDELITY.",
+            style = LumioTheme.typography.displaySmall.copy(
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.2).sp,
+                lineHeight = 44.sp,
+            ),
+            color = Color.White,
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "HARDWARE ACCELERATION • LIBASS ENGINE",
+            style = LumioTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = 1.sp,
             ),
-            color = LumioTheme.colors.onSurface,
+            color = Color.White.copy(alpha = 0.85f),
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "Engineered for uncompromising local offline playback.",
-            style = LumioTheme.typography.bodyMedium,
-            color = LumioTheme.colors.onSurfaceVariant,
+            text = "Engineered without compromises. Direct MediaCodec decoders ensure butter-smooth 4K HDR playback, native LibASS powers pixel-accurate styled anime subtitles without transcoding, and bit-perfect lossless audio preserves genuine studio dynamics.",
+            style = LumioTheme.typography.bodyLarge.copy(
+                lineHeight = 26.sp,
+            ),
+            color = Color.White.copy(alpha = 0.7f),
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF141418),
+            border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            GestureGuideRow(
-                icon = Icons.Default.Lock,
-                title = "100% Offline Sanctuary",
-                subtitle = "No feeds, no tracking, and zero ads. Your files remain private.",
-            )
-            GestureGuideRow(
-                icon = Icons.Default.GraphicEq,
-                title = "Lossless Audio Engine",
-                subtitle = "FLAC, ALAC, Opus, MP3 up to 24-bit/192kHz studio quality.",
-            )
-            GestureGuideRow(
-                icon = Icons.Default.Subtitles,
-                title = "Advanced Subtitles & MKV",
-                subtitle = "Hardware-accelerated HDR playback and rich ASS/SSA styled anime subtitles.",
-            )
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ManifestoBullet(text = "Direct hardware decoding with HDR tone mapping")
+                ManifestoBullet(text = "Native C++ LibASS styling for SSA/ASS anime subtitles")
+                ManifestoBullet(text = "Lossless FLAC, ALAC, Opus up to 24-bit/192kHz")
+            }
         }
     }
 }
@@ -409,151 +423,114 @@ private fun OnboardingPermissionPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = 28.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
         Text(
-            text = "03 / MEDIA ACCESS",
+            text = "03 / DISCOVERY",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
+                letterSpacing = 2.sp,
             ),
-            color = LumioTheme.colors.primary,
+            color = Color.White.copy(alpha = 0.5f),
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Unlock Your Media Library",
-            style = LumioTheme.typography.headlineSmall.copy(
+            text = "INDEX YOUR\nCOLLECTION.",
+            style = LumioTheme.typography.displaySmall.copy(
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.2).sp,
+                lineHeight = 44.sp,
+            ),
+            color = Color.White,
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "LOCAL FILESYSTEM DISCOVERY",
+            style = LumioTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = 1.sp,
             ),
-            color = LumioTheme.colors.onSurface,
+            color = Color.White.copy(alpha = 0.85f),
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "Grant access so Lumio can index and organize your videos and audio.",
-            style = LumioTheme.typography.bodyMedium,
-            color = LumioTheme.colors.onSurfaceVariant,
+            text = "Grant storage access so Lumio can index your device's audio and video folders. Your files stay exactly where they are on your device and are indexed in milliseconds.",
+            style = LumioTheme.typography.bodyLarge.copy(
+                lineHeight = 26.sp,
+            ),
+            color = Color.White.copy(alpha = 0.7f),
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF141418),
+            border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = LumioTheme.colors.surfaceContainerLow,
-            border = null,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (hasPermission) Color.White else Color(0xFF27272A)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (hasPermission) {
-                                    LumioTheme.colors.primary.copy(alpha = 0.15f)
-                                } else {
-                                    LumioTheme.colors.surfaceContainerHigh
-                                }
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (hasPermission) Icons.Default.Check else Icons.Default.Folder,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = if (hasPermission) "Media Library Connected" else "Media Access Required",
-                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LumioTheme.colors.onSurface,
-                        )
-                        Text(
-                            text = if (hasPermission) "Your audio and video files are ready" else "Required to discover videos and audio",
-                            style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
+                    Icon(
+                        imageVector = if (hasPermission) Icons.Default.Check else Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = if (hasPermission) Color.Black else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
 
-                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.12f), thickness = 0.5.dp)
-
-                Text(
-                    text = "Lumio indexes your files directly on your device. Zero telemetry, zero uploads, and no external tracking.",
-                    style = LumioTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.85f),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (hasPermission) "Storage Access Granted" else "Storage Permission Needed",
+                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = if (hasPermission) "Ready to discover and play your local files" else "Required to scan videos and audio on device",
+                        style = LumioTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun GestureGuideRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = LumioTheme.colors.surfaceContainerLow,
-        border = null,
+private fun ManifestoBullet(text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(LumioTheme.colors.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                )
-                Text(
-                    text = subtitle,
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                )
-            }
-        }
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.6f)),
+        )
+        Text(
+            text = text,
+            style = LumioTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.85f),
+        )
     }
 }
