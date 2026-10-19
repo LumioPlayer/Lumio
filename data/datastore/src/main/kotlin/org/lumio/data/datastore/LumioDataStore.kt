@@ -22,6 +22,7 @@ import org.lumio.data.datastore.model.GesturePreferences
 import org.lumio.data.datastore.model.LibraryPreferences
 import org.lumio.data.datastore.model.PlaybackPreferences
 import org.lumio.data.datastore.model.PrivacyPreferences
+import org.lumio.data.datastore.model.ProfilePreferences
 import org.lumio.data.datastore.model.SubtitlePreferences
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
@@ -72,6 +73,13 @@ class LumioDataStore @Inject constructor(
         val FOLDER_VIEW_MODE = stringPreferencesKey("library_folder_view_mode")
         val FOLDERS_DISPLAY_MODE = stringPreferencesKey("library_folders_display_mode")
         val SORT_ORDER = stringPreferencesKey("library_sort_order")
+        val PROFILE_USERNAME = stringPreferencesKey("profile_username")
+        val PROFILE_AVATAR_ID = stringPreferencesKey("profile_avatar_id")
+        val PROFILE_CUSTOM_AVATAR_URI = stringPreferencesKey("profile_custom_avatar_uri")
+        val CUSTOM_ACCENT_COLOR = stringPreferencesKey("custom_accent_color")
+        val CUSTOM_BACKGROUND_URI = stringPreferencesKey("custom_background_uri")
+        val BACKGROUND_GRADIENT_PRESET = stringPreferencesKey("background_gradient_preset")
+        val BACKGROUND_DIM_LEVEL = floatPreferencesKey("background_dim_level")
     }
 
     private fun mapPreferences(prefs: Preferences): UserPreferences {
@@ -80,6 +88,10 @@ class LumioDataStore @Inject constructor(
             appearance = AppearancePreferences(
                 theme = prefs[Keys.THEME]?.let { runCatching { ThemeConfig.valueOf(it) }.getOrNull() } ?: ThemeConfig.DARK,
                 dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
+                customAccentColorHex = prefs[Keys.CUSTOM_ACCENT_COLOR],
+                customBackgroundUri = prefs[Keys.CUSTOM_BACKGROUND_URI],
+                backgroundGradientPreset = prefs[Keys.BACKGROUND_GRADIENT_PRESET],
+                backgroundDimLevel = prefs[Keys.BACKGROUND_DIM_LEVEL] ?: 0.80f,
             ),
             playback = PlaybackPreferences(
                 defaultSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
@@ -129,6 +141,11 @@ class LumioDataStore @Inject constructor(
                 folderViewMode = prefs[Keys.FOLDER_VIEW_MODE] ?: legacyViewMode,
                 foldersDisplayMode = prefs[Keys.FOLDERS_DISPLAY_MODE] ?: "MEDIA_FOLDERS",
                 sortOrder = prefs[Keys.SORT_ORDER] ?: "NAME_ASC",
+            ),
+            profile = ProfilePreferences(
+                username = prefs[Keys.PROFILE_USERNAME] ?: "",
+                avatarId = prefs[Keys.PROFILE_AVATAR_ID] ?: "avatar_1",
+                customAvatarUri = prefs[Keys.PROFILE_CUSTOM_AVATAR_URI],
             ),
             isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
@@ -268,5 +285,40 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setAudioNormalization(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUDIO_NORMALIZATION] = enabled }
+    }
+
+    suspend fun updateProfile(username: String, avatarId: String, customAvatarUri: String? = null) {
+        context.dataStore.edit {
+            it[Keys.PROFILE_USERNAME] = username
+            it[Keys.PROFILE_AVATAR_ID] = avatarId
+            if (customAvatarUri != null) {
+                it[Keys.PROFILE_CUSTOM_AVATAR_URI] = customAvatarUri
+            } else {
+                it.remove(Keys.PROFILE_CUSTOM_AVATAR_URI)
+            }
+        }
+    }
+
+    suspend fun setCustomAccentColor(hex: String?) {
+        context.dataStore.edit {
+            if (hex != null) it[Keys.CUSTOM_ACCENT_COLOR] = hex
+            else it.remove(Keys.CUSTOM_ACCENT_COLOR)
+        }
+    }
+
+    suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {
+        context.dataStore.edit {
+            if (uri != null) it[Keys.CUSTOM_BACKGROUND_URI] = uri
+            else it.remove(Keys.CUSTOM_BACKGROUND_URI)
+
+            if (gradientPreset != null) it[Keys.BACKGROUND_GRADIENT_PRESET] = gradientPreset
+            else it.remove(Keys.BACKGROUND_GRADIENT_PRESET)
+
+            it[Keys.BACKGROUND_DIM_LEVEL] = dimLevel
+        }
+    }
+
+    suspend fun setBackgroundDimLevel(dimLevel: Float) {
+        context.dataStore.edit { it[Keys.BACKGROUND_DIM_LEVEL] = dimLevel }
     }
 }
