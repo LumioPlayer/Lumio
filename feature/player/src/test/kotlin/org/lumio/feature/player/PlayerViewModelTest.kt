@@ -128,6 +128,7 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setSortOrder(order: String) {}
     override suspend fun updateProfile(username: String, avatarId: String, customAvatarUri: String?) {}
     override suspend fun setCustomAccentColor(hex: String?) {}
+    override suspend fun setCustomFolderColor(hex: String?) {}
     override suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {}
     override suspend fun setBackgroundDimLevel(dimLevel: Float) {}
 }
