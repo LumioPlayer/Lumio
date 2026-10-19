@@ -71,11 +71,14 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
     onErrorContainer = Color(0xFF410002),
 )
 
+val LocalLumioFolderColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+
 @Composable
 fun LumioTheme(
     themeMode: ThemeMode = ThemeMode.Dark,
     dynamicColor: Boolean = false,
     customAccentColor: Color? = null,
+    customFolderColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -158,6 +161,7 @@ fun LumioTheme(
         LocalLumioSpacing provides spacing,
         LocalLumioCustomShapes provides customShapes,
         LocalLumioCustomTypography provides customTypography,
+        LocalLumioFolderColor provides customFolderColor,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -173,6 +177,11 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLumioColors.current
+
+    val folderColor: Color?
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioFolderColor.current
 
     val spacing: LumioSpacing
         @Composable
