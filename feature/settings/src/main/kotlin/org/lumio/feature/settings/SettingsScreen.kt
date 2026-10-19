@@ -216,7 +216,7 @@ fun SettingsScreen(
                         title = "Theme",
                         subtitle = when (prefs.appearance.theme) {
                             ThemeConfig.LIGHT -> "Light Canvas"
-                            else -> "Monochrome Dark"
+                            else -> "Pure Black AMOLED"
                         },
                         onClick = { activeDialog = SettingsDialog.Theme },
                     )
@@ -711,10 +711,10 @@ private fun ThemePickerDialog(
     val themeItems = listOf(
         ThemeOption(
             theme = ThemeConfig.DARK,
-            title = "Monochrome Dark",
-            subtitle = "Deep neutral charcoal with crisp white typography",
-            background = Color(0xFF09090B),
-            surface = Color(0xFF18181B),
+            title = "Pure Black AMOLED",
+            subtitle = "True black (#000000) with calibrated gray layers and contrast",
+            background = Color(0xFF000000),
+            surface = Color(0xFF0C0C0E),
             accent = Color(0xFFFFFFFF),
         ),
         ThemeOption(
