@@ -8,22 +8,22 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
 val LumioShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )
 
 @Immutable
 data class LumioCustomShapes(
-    val indicator: Shape = RoundedCornerShape(6.dp),
-    val control: Shape = RoundedCornerShape(12.dp),
-    val mediaCard: Shape = RoundedCornerShape(16.dp),
-    val posterCard: Shape = RoundedCornerShape(16.dp),
-    val cardLarge: Shape = RoundedCornerShape(20.dp),
-    val sheet: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    val dock: Shape = RoundedCornerShape(24.dp),
+    val indicator: Shape = RoundedCornerShape(4.dp),
+    val control: Shape = RoundedCornerShape(6.dp),
+    val mediaCard: Shape = RoundedCornerShape(6.dp),
+    val posterCard: Shape = RoundedCornerShape(6.dp),
+    val cardLarge: Shape = RoundedCornerShape(10.dp),
+    val sheet: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+    val dock: Shape = RoundedCornerShape(16.dp),
     val pill: Shape = RoundedCornerShape(9999.dp),
 )
 
