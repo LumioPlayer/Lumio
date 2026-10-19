@@ -4,9 +4,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,24 +104,15 @@ fun FolderCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
                 .clip(LumioTheme.customShapes.mediaCard)
-                .background(LumioTheme.colors.surfaceContainerHigh),
+                .background(LumioTheme.colors.surfaceContainer)
+                .border(0.6.dp, Color.White.copy(alpha = 0.08f), LumioTheme.customShapes.mediaCard),
             contentAlignment = Alignment.Center,
         ) {
-            // Elegant Frosted Glass Center Folder Emblem
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(LumioTheme.colors.primaryContainer.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = categoryIcon,
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+            // Bespoke Tactile Folder Center Emblem
+            TactileFolderEmblem(
+                category = resolveFolderCategory(folder.name, folder.isAudioOnly),
+                size = 62.dp,
+            )
 
             // Material 3 Expressive Count Badge
             if (folder.itemCount > 0) {
