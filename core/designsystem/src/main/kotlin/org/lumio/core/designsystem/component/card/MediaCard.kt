@@ -54,11 +54,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.platform.util.TimeFormatter
+import java.io.File
 
 private fun coil.request.ImageRequest.Builder.videoFrameMillis(frameMillis: Long) =
     setParameter("coil#video_frame_millis", frameMillis, frameMillis.toString())
@@ -68,6 +70,37 @@ enum class CardFormat(val ratio: Float, val defaultWidth: Dp) {
     LANDSCAPE(16f / 9f, 220.dp),
     POSTER(2f / 3f, 150.dp),
     SQUARE(1f, 160.dp),
+}
+
+fun checkHasSubtitles(mediaItem: MediaItem, subtitleTrackId: String? = null): Boolean {
+    if (subtitleTrackId != null) return true
+    if (mediaItem.isAudio) return false
+    val path = mediaItem.path
+    if (path.isNotBlank()) {
+        val dotIdx = path.lastIndexOf('.')
+        if (dotIdx > 0) {
+            val prefix = path.substring(0, dotIdx)
+            return File("$prefix.srt").exists() ||
+                File("$prefix.vtt").exists() ||
+                File("$prefix.ass").exists() ||
+                File("$prefix.sub").exists() ||
+                path.endsWith(".mkv", ignoreCase = true)
+        }
+    }
+    return false
+}
+
+fun checkIsNewMedia(mediaItem: MediaItem, progress: Float = 0f): Boolean {
+    if (mediaItem.isAudio) return false
+    val lastPlayed = mediaItem.lastPlayedAt
+    val hasNotBeenPlayed = (lastPlayed == null || lastPlayed <= 0L) &&
+        mediaItem.playCount == 0 &&
+        progress < 0.02f
+    val isRecent = if (mediaItem.addedAt > 0L) {
+        val addedMs = if (mediaItem.addedAt < 1000000000000L) mediaItem.addedAt * 1000L else mediaItem.addedAt
+        System.currentTimeMillis() - addedMs < 14L * 24 * 60 * 60 * 1000L
+    } else true
+    return hasNotBeenPlayed && isRecent
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -166,6 +199,86 @@ fun MediaCard(
                     ),
             )
 
+            // MX Player Badges: NEW indicator (Top-Left)
+            val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {
+                checkIsNewMedia(mediaItem, progress)
+            }
+
+            if (isNew) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Color(0xFFFF2A6D), // Vibrant MX-style Neon Pink/Red NEW tag
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = "NEW",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.5.sp,
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+
+            // Resolution / HDR Badge (Top-Right, when not selected)
+            val resolutionBadge = remember(mediaItem.id, mediaItem.formattedResolution, mediaItem.isHdr) {
+                if (mediaItem.isVideo && (mediaItem.formattedResolution == "4K" || mediaItem.formattedResolution == "1080p" || mediaItem.isHdr)) {
+                    if (mediaItem.isHdr) "HDR" else mediaItem.formattedResolution
+                } else null
+            }
+            if (resolutionBadge != null && !isSelected) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Color.Black.copy(alpha = 0.75f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = resolutionBadge,
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+
+            // Subtitle Badge: SRT / SUB (Bottom-Left)
+            val hasSubtitles = remember(mediaItem.id, mediaItem.path, position?.subtitleTrackId) {
+                checkHasSubtitles(mediaItem, position?.subtitleTrackId)
+            }
+
+            if (hasSubtitles && !mediaItem.isAudio) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Color.Black.copy(alpha = 0.78f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = "SRT",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.5.sp,
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp),
+                    )
+                }
+            }
+
             // Audio Play Button Overlay (Bottom-Right)
             if (mediaItem.isAudio) {
                 Box(
@@ -187,7 +300,7 @@ fun MediaCard(
                 }
             }
 
-            // Smart Duration / Time-Remaining Pill (Bottom Right or Bottom Left)
+            // Smart Duration / Time-Remaining Pill (Bottom Right)
             val pillText = remember(mediaItem.id, mediaItem.durationMs, progress) {
                 val remainingMs = if (progress in 0.05f..0.92f && mediaItem.durationMs > 0) {
                     (mediaItem.durationMs * (1f - progress)).toLong()
@@ -204,8 +317,8 @@ fun MediaCard(
             if (!pillText.isNullOrBlank()) {
                 Surface(
                     shape = LumioTheme.customShapes.indicator,
-                    color = Color.Black.copy(alpha = 0.78f),
-                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f)),
+                    color = Color.Black.copy(alpha = 0.82f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.18f)),
                     modifier = Modifier
                         .align(if (mediaItem.isAudio) Alignment.BottomStart else Alignment.BottomEnd)
                         .padding(6.dp),
@@ -214,18 +327,18 @@ fun MediaCard(
                         text = pillText,
                         style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = if (progress in 0.05f..0.92f) LumioTheme.colors.primary else Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
             }
 
-            // In-Progress Bar (Bottom edge)
+            // In-Progress Bar (Razor-thin 2.5dp line on bottom edge)
             if (progress > 0f) {
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(2.5.dp)
                         .align(Alignment.BottomCenter),
                     color = LumioTheme.colors.primary,
                     trackColor = Color.White.copy(alpha = 0.2f),
