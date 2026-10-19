@@ -123,4 +123,20 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setSortOrder(order: String) {
         dataStore.setSortOrder(order)
     }
+
+    override suspend fun updateProfile(username: String, avatarId: String, customAvatarUri: String?) {
+        dataStore.updateProfile(username, avatarId, customAvatarUri)
+    }
+
+    override suspend fun setCustomAccentColor(hex: String?) {
+        dataStore.setCustomAccentColor(hex)
+    }
+
+    override suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {
+        dataStore.setCustomBackground(uri, gradientPreset, dimLevel)
+    }
+
+    override suspend fun setBackgroundDimLevel(dimLevel: Float) {
+        dataStore.setBackgroundDimLevel(dimLevel)
+    }
 }
