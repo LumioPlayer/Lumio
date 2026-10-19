@@ -13,16 +13,49 @@ data class AvatarPreset(
 )
 
 object ProfileIdentity {
-    private val adjectives = listOf(
-        "Cosmic", "Velvet", "Neon", "Midnight", "Retro",
-        "Solar", "Mystic", "Echo", "Aura", "Golden",
-        "Cyber", "Astral", "Starlight", "Quantum", "Lunar", "Electric"
-    )
-
-    private val nouns = listOf(
-        "Cinephile", "Audiophile", "Director", "Voyager", "Melody",
-        "Wave", "Reel", "Explorer", "Listener", "Conductor",
-        "Nomad", "Streamer", "Horizon", "Soundwave", "Prism"
+    private val animeNames = listOf(
+        "Levi Ackerman",
+        "Satoru Gojo",
+        "Roronoa Zoro",
+        "Eren Yeager",
+        "Spike Spiegel",
+        "Kakashi Hatake",
+        "Monkey D. Luffy",
+        "Edward Elric",
+        "Killua Zoldyck",
+        "Tanjiro Kamado",
+        "Itachi Uchiha",
+        "Saitama",
+        "Megumi Fushiguro",
+        "Ken Kaneki",
+        "Denji",
+        "L Lawliet",
+        "Roy Mustang",
+        "Guts",
+        "Toji Fushiguro",
+        "Madara Uchiha",
+        "Light Yagami",
+        "Giyu Tomioka",
+        "Sung Jinwoo",
+        "Thorfinn",
+        "Shoto Todoroki",
+        "Ryomen Sukuna",
+        "Minato Namikaze",
+        "Mikasa Ackerman",
+        "Nezuko Kamado",
+        "Makima",
+        "Violet Evergarden",
+        "Asuka Langley",
+        "Frieren",
+        "Fern",
+        "Nobara Kugisaki",
+        "Hange Zoe",
+        "Yor Forger",
+        "Shinobu Kocho",
+        "Kurapika",
+        "Sosuke Aizen",
+        "Kisuke Urahara",
+        "Ichigo Kurosaki",
     )
 
     val Presets = listOf(
@@ -37,9 +70,7 @@ object ProfileIdentity {
     )
 
     fun generateRandomUsername(): String {
-        val adj = adjectives.random()
-        val noun = nouns.random()
-        return "$adj $noun"
+        return animeNames.random()
     }
 
     fun generateRandomAvatarId(): String {
