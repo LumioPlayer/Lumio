@@ -27,6 +27,9 @@ import org.lumio.data.repository.UserDataRepository
 import androidx.fragment.app.FragmentActivity
 import org.lumio.core.model.media.hasAudioExtension
 import org.lumio.core.model.media.hasVideoExtension
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import org.lumio.core.designsystem.component.wallpaper.LumioWallpaperBackdrop
 import org.lumio.player.navigation.LumioApp
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -131,29 +134,42 @@ class MainActivity : FragmentActivity() {
                 else -> ThemeMode.Dark
             }
 
+            val customAccent = remember(preferences.appearance.customAccentColorHex) {
+                preferences.appearance.customAccentColorHex?.let {
+                    runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
+                }
+            }
+
             LumioTheme(
                 themeMode = themeMode,
                 dynamicColor = preferences.appearance.dynamicColor,
+                customAccentColor = customAccent,
             ) {
-                LumioApp(
-                    initialMediaUri = externalMediaUri.value,
-                    initialMediaMimeType = externalMediaMimeType.value,
-                    initialMediaIsAudio = externalMediaIsAudio.value,
-                    isExternalLaunch = isExternalLaunch.value,
-                    onResetInitialMediaUri = {
-                        externalMediaUri.value = null
-                        externalMediaMimeType.value = null
-                        externalMediaIsAudio.value = null
-                        isExternalLaunch.value = false
-                    },
-                    onFinishActivity = { finish() },
-                    onPlayerActiveChanged = { active ->
-                        isPlayerScreenActive = active
-                        val currentMedia = playbackEngine.currentMedia.value
-                        val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
-                        updatePictureInPictureParams(currentMedia, isPlaying)
-                    },
-                )
+                LumioWallpaperBackdrop(
+                    customBackgroundUri = preferences.appearance.customBackgroundUri,
+                    gradientPresetId = preferences.appearance.backgroundGradientPreset,
+                    dimLevel = preferences.appearance.backgroundDimLevel,
+                ) {
+                    LumioApp(
+                        initialMediaUri = externalMediaUri.value,
+                        initialMediaMimeType = externalMediaMimeType.value,
+                        initialMediaIsAudio = externalMediaIsAudio.value,
+                        isExternalLaunch = isExternalLaunch.value,
+                        onResetInitialMediaUri = {
+                            externalMediaUri.value = null
+                            externalMediaMimeType.value = null
+                            externalMediaIsAudio.value = null
+                            isExternalLaunch.value = false
+                        },
+                        onFinishActivity = { finish() },
+                        onPlayerActiveChanged = { active ->
+                            isPlayerScreenActive = active
+                            val currentMedia = playbackEngine.currentMedia.value
+                            val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+                            updatePictureInPictureParams(currentMedia, isPlaying)
+                        },
+                    )
+                }
             }
         }
     }
