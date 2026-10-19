@@ -126,11 +126,18 @@ fun MediaListItem(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Thumbnail Container
+        val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {
+            checkIsNewMedia(mediaItem, progress)
+        }
+        val hasSubtitles = remember(mediaItem.id, mediaItem.path, position?.subtitleTrackId) {
+            checkHasSubtitles(mediaItem, position?.subtitleTrackId)
+        }
+
+        // Thumbnail Container: 16:9 for video, 1:1 for audio
         Surface(
             shape = LumioTheme.customShapes.control,
             border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            modifier = Modifier.size(46.dp),
+            modifier = if (mediaItem.isVideo) Modifier.size(width = 68.dp, height = 42.dp) else Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 MediaArtworkPlaceholder(
@@ -147,6 +154,48 @@ fun MediaListItem(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
+
+                if (isNew) {
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = Color(0xFFFF2A6D),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(2.5.dp),
+                    ) {
+                        Text(
+                            text = "NEW",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = 7.5.sp,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                        )
+                    }
+                }
+
+                if (hasSubtitles && !mediaItem.isAudio) {
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = Color.Black.copy(alpha = 0.78f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(2.5.dp),
+                    ) {
+                        Text(
+                            text = "SRT",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 7.5.sp,
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                        )
+                    }
                 }
 
                 if (progress > 0f) {
@@ -271,11 +320,18 @@ fun MediaDetailedListItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Larger Thumbnail
+        val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {
+            checkIsNewMedia(mediaItem, progress)
+        }
+        val hasSubtitles = remember(mediaItem.id, mediaItem.path, position?.subtitleTrackId) {
+            checkHasSubtitles(mediaItem, position?.subtitleTrackId)
+        }
+
+        // Larger Thumbnail (16:9 for video, 1:1 for audio)
         Surface(
             shape = LumioTheme.customShapes.control,
             border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            modifier = Modifier.size(62.dp),
+            modifier = if (mediaItem.isVideo) Modifier.size(width = 88.dp, height = 52.dp) else Modifier.size(62.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 MediaArtworkPlaceholder(
@@ -294,12 +350,74 @@ fun MediaDetailedListItem(
                     )
                 }
 
+                if (isNew) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = Color(0xFFFF2A6D),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(3.5.dp),
+                    ) {
+                        Text(
+                            text = "NEW",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = 8.5.sp,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
+                        )
+                    }
+                }
+
+                if (hasSubtitles && !mediaItem.isAudio) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = Color.Black.copy(alpha = 0.78f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(3.5.dp),
+                    ) {
+                        Text(
+                            text = "SRT",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.sp,
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
+                        )
+                    }
+                }
+
+                if (mediaItem.isVideo && mediaItem.durationMs > 0) {
+                    Surface(
+                        shape = LumioTheme.customShapes.indicator,
+                        color = Color.Black.copy(alpha = 0.8f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.5.dp),
+                    ) {
+                        Text(
+                            text = TimeFormatter.formatDuration(mediaItem.durationMs),
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+
                 if (progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.dp)
+                            .height(2.5.dp)
                             .align(Alignment.BottomCenter),
                         color = LumioTheme.colors.primary,
                         trackColor = Color.Black.copy(alpha = 0.5f),
@@ -459,21 +577,10 @@ fun FolderListItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = null,
-            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
-            modifier = Modifier.size(44.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = getFolderCategoryIcon(folder.name),
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        }
+        TactileFolderEmblem(
+            category = resolveFolderCategory(folder.name, folder.isAudioOnly),
+            size = 44.dp,
+        )
 
         Spacer(modifier = Modifier.width(14.dp))
 
@@ -547,21 +654,10 @@ fun FolderDetailedListItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = null,
-            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.6f),
-            modifier = Modifier.size(54.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = getFolderCategoryIcon(folder.name),
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        TactileFolderEmblem(
+            category = resolveFolderCategory(folder.name, folder.isAudioOnly),
+            size = 52.dp,
+        )
 
         Spacer(modifier = Modifier.width(14.dp))
 
