@@ -346,14 +346,6 @@ fun LumioAudioPlayer(
             .background(LumioTheme.colors.background)
             .background(backgroundBrush),
     ) {
-        // Metallic Particle Shimmer Layer (ultra-lightweight, 0% CPU on low-end)
-        MetallicParticlesBackground(
-            dominantColor = animatedDominant,
-            isDark = isDark,
-            isPlaying = uiState.isPlaying,
-            modifier = Modifier.fillMaxSize(),
-            particleCount = 32,
-        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
