@@ -4,9 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,14 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
@@ -52,11 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +114,12 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun setCustomFolderColor(hex: String?) {
+        viewModelScope.launch {
+            userDataRepository.setCustomFolderColor(hex)
+        }
+    }
+
     fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {
         viewModelScope.launch {
             userDataRepository.setCustomBackground(uri, gradientPreset, dimLevel)
@@ -149,6 +149,7 @@ fun ProfileRoute(
         preferences = prefs,
         onUpdateProfile = viewModel::updateProfile,
         onSetCustomAccentColor = viewModel::setCustomAccentColor,
+        onSetCustomFolderColor = viewModel::setCustomFolderColor,
         onSetCustomBackground = viewModel::setCustomBackground,
         onSetBackgroundDimLevel = viewModel::setBackgroundDimLevel,
         onPlaylistsClick = onPlaylistsClick,
@@ -166,6 +167,7 @@ fun ProfileScreen(
     preferences: UserPreferences,
     onUpdateProfile: (username: String, avatarId: String, customAvatarUri: String?) -> Unit,
     onSetCustomAccentColor: (String?) -> Unit,
+    onSetCustomFolderColor: (String?) -> Unit,
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
     onPlaylistsClick: () -> Unit,
@@ -177,26 +179,27 @@ fun ProfileScreen(
 ) {
     var showStreamDialog by remember { mutableStateOf(false) }
     var showEditProfileSheet by remember { mutableStateOf(false) }
-    var showMakeLumioYourOwnSheet by remember { mutableStateOf(false) }
+    var showCustomizerSheet by remember { mutableStateOf(false) }
 
     val username = preferences.profile.username.ifBlank { "Lumio User" }
     val avatarId = preferences.profile.avatarId.ifBlank { "avatar_1" }
     val customAvatarUri = preferences.profile.customAvatarUri
 
-    if (showMakeLumioYourOwnSheet) {
-        MakeLumioYourOwnSheet(
+    if (showCustomizerSheet) {
+        CustomizerSheet(
             preferences = preferences,
             onSetCustomAccentColor = onSetCustomAccentColor,
+            onSetCustomFolderColor = onSetCustomFolderColor,
             onSetCustomBackground = onSetCustomBackground,
             onSetBackgroundDimLevel = onSetBackgroundDimLevel,
-            onDismiss = { showMakeLumioYourOwnSheet = false },
+            onDismiss = { showCustomizerSheet = false },
         )
     }
 
     if (showStreamDialog) {
         NetworkStreamDialog(
             onDismiss = { showStreamDialog = false },
-            onPlayStream = { mediaItem ->
+            onPlayStream = { mediaItem: MediaItem ->
                 showStreamDialog = false
                 onPlayStream(mediaItem)
             },
@@ -237,214 +240,115 @@ fun ProfileScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            // Hero Persona Card
+            // Instagram-style Profile Header (Direct on background, no card container, no edit container)
             item {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = LumioTheme.colors.surfaceContainer,
-                    border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-                    modifier = Modifier.fillMaxWidth(),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularAvatarView(
-                            avatarId = avatarId,
-                            customAvatarUri = customAvatarUri,
-                            size = 56.dp,
-                            showBorderRing = true,
-                            ringColor = Color.White.copy(alpha = 0.4f),
+                    CircularAvatarView(
+                        avatarId = avatarId,
+                        customAvatarUri = customAvatarUri,
+                        size = 64.dp,
+                        showBorderRing = true,
+                        ringColor = Color.White.copy(alpha = 0.25f),
+                    )
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = username,
+                            style = LumioTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                            ),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = username,
-                                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LumioTheme.colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Offline Persona • 100% Private",
-                                style = LumioTheme.typography.bodySmall,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { showEditProfileSheet = true },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF202024))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(6.dp)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Profile",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Offline Persona • 100% Private",
+                            style = LumioTheme.typography.bodySmall.copy(
+                                fontSize = 12.5.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
+                        )
                     }
-                }
-            }
 
-            // Dedicated Streaming Section with prominent "+ New Stream"
-            item {
-                Text(
-                    text = "STREAMING",
-                    style = LumioTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
-                    ),
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                )
-
-                Surface(
-                    onClick = { showStreamDialog = true },
-                    shape = RoundedCornerShape(6.dp),
-                    color = LumioTheme.colors.surfaceContainer,
-                    border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // Direct uncontained edit action
+                    IconButton(
+                        onClick = { showEditProfileSheet = true },
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF202024))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(6.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = null,
-                                tint = Color(0xFFF4F4F5),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "+ New Stream",
-                                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LumioTheme.colors.onSurface,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Stream live network URLs (HLS, RTSP, M3U, MP4)",
-                                style = LumioTheme.typography.labelSmall,
-                                color = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.35f),
-                            modifier = Modifier.size(13.dp),
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit Profile",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
             }
 
-            // Collections Hub (Playlists, Favorites, History)
+            // 1. Streaming Section (SettingsGroup style, no weird borders)
             item {
-                Text(
-                    text = "COLLECTIONS",
-                    style = LumioTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
-                    ),
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = LumioTheme.colors.surfaceContainer,
-                    border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column {
-                        ProfileHubItem(
-                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                            title = "Playlists",
-                            subtitle = "Custom video & audio collections",
-                            onClick = onPlaylistsClick,
-                        )
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.5.dp)
-
-                        ProfileHubItem(
-                            icon = Icons.Default.Favorite,
-                            title = "Favorites",
-                            subtitle = "Starred media items",
-                            onClick = onFavoritesClick,
-                        )
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.5.dp)
-
-                        ProfileHubItem(
-                            icon = Icons.Default.History,
-                            title = "History",
-                            subtitle = "Recently watched & played media",
-                            onClick = onHistoryClick,
-                        )
-                    }
+                ProfileSectionGroup(header = "Streaming") {
+                    ProfileClickableItem(
+                        icon = Icons.Default.Language,
+                        title = "+ New Stream",
+                        subtitle = "Stream live network URLs (HLS, RTSP, M3U, MP4)",
+                        onClick = { showStreamDialog = true },
+                    )
                 }
             }
 
-            // Preferences (Studio Customizer & Settings)
+            // 2. Collections Section
             item {
-                Text(
-                    text = "PREFERENCES",
-                    style = LumioTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
-                    ),
-                    color = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                )
+                ProfileSectionGroup(header = "Collections") {
+                    ProfileClickableItem(
+                        icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                        title = "Playlists",
+                        subtitle = "Custom video & audio collections",
+                        onClick = onPlaylistsClick,
+                    )
+                    ProfileDivider()
+                    ProfileClickableItem(
+                        icon = Icons.Default.Favorite,
+                        title = "Favorites",
+                        subtitle = "Starred media items",
+                        onClick = onFavoritesClick,
+                    )
+                    ProfileDivider()
+                    ProfileClickableItem(
+                        icon = Icons.Default.History,
+                        title = "History",
+                        subtitle = "Recently watched & played media",
+                        onClick = onHistoryClick,
+                    )
+                }
+            }
 
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = LumioTheme.colors.surfaceContainer,
-                    border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column {
-                        ProfileHubItem(
-                            icon = Icons.Default.Palette,
-                            title = "Studio Customizer",
-                            subtitle = "Bespoke accents, gradients & backdrops",
-                            onClick = { showMakeLumioYourOwnSheet = true },
-                        )
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.5.dp)
-
-                        ProfileHubItem(
-                            icon = Icons.Default.Settings,
-                            title = "Settings",
-                            subtitle = "Playback, gestures, decoders, and appearance",
-                            onClick = onSettingsClick,
-                        )
-                    }
+            // 3. Preferences Section (Customizer & Settings)
+            item {
+                ProfileSectionGroup(header = "Preferences") {
+                    ProfileClickableItem(
+                        icon = Icons.Default.Palette,
+                        title = "Customizer",
+                        subtitle = "Accent, folder & background palette",
+                        onClick = { showCustomizerSheet = true },
+                    )
+                    ProfileDivider()
+                    ProfileClickableItem(
+                        icon = Icons.Default.Settings,
+                        title = "Settings",
+                        subtitle = "Audio, video, gestures & storage",
+                        onClick = onSettingsClick,
+                    )
                 }
             }
 
@@ -457,7 +361,44 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileHubItem(
+private fun ProfileSectionGroup(
+    header: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = header.uppercase(),
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.8.sp,
+                fontSize = 11.sp,
+            ),
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
+            modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp),
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = LumioTheme.colors.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileDivider() {
+    HorizontalDivider(
+        color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f),
+        thickness = 0.5.dp,
+    )
+}
+
+@Composable
+private fun ProfileClickableItem(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -467,46 +408,45 @@ private fun ProfileHubItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF202024))
-                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color(0xFFF4F4F5),
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = LumioTheme.colors.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(16.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                ),
                 color = LumioTheme.colors.onSurface,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = LumioTheme.typography.bodySmall.copy(
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
+                )
+            }
         }
 
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
-            modifier = Modifier.size(13.dp),
+            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.3f),
+            modifier = Modifier.size(12.dp),
         )
     }
 }
@@ -536,24 +476,27 @@ private fun EditProfileBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = LumioTheme.colors.surfaceContainer,
+        containerColor = Color(0xFF0D0D10),
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
             Text(
                 text = "Edit Profile",
-                style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = LumioTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                ),
                 color = LumioTheme.colors.onSurface,
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "Personalize your local offline identity",
                 style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f),
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -570,7 +513,7 @@ private fun EditProfileBottomSheet(
                         customAvatarUri = selectedCustomUri,
                         size = 80.dp,
                         showBorderRing = true,
-                        ringColor = Color.White,
+                        ringColor = Color.White.copy(alpha = 0.25f),
                     )
                     IconButton(
                         onClick = {
@@ -581,8 +524,7 @@ private fun EditProfileBottomSheet(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF27272A))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+                            .background(Color(0xFF27272A)),
                     ) {
                         Icon(
                             imageVector = Icons.Default.PhotoCamera,
@@ -594,9 +536,9 @@ private fun EditProfileBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Name Field + Randomizer Button
+            // Name Field + Anime Name Randomizer Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -608,7 +550,7 @@ private fun EditProfileBottomSheet(
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.White,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        unfocusedBorderColor = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
                         focusedLabelColor = Color.White,
                         cursorColor = Color.White,
                     ),
@@ -621,14 +563,13 @@ private fun EditProfileBottomSheet(
                     },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF202024))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp)),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerLow),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Casino,
-                        contentDescription = "Generate Random Name",
-                        tint = Color.White,
+                        contentDescription = "Generate Anime Name",
+                        tint = LumioTheme.colors.onSurface,
                     )
                 }
             }
@@ -636,9 +577,12 @@ private fun EditProfileBottomSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "Choose Persona Avatar",
-                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = LumioTheme.colors.onSurfaceVariant,
+                text = "PERSONA AVATAR",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -654,11 +598,6 @@ private fun EditProfileBottomSheet(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
-                            .border(
-                                width = if (isSelected) 2.dp else 0.8.dp,
-                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.15f),
-                                shape = CircleShape,
-                            )
                             .clickable {
                                 selectedAvatarId = preset.id
                                 selectedCustomUri = null
@@ -668,6 +607,8 @@ private fun EditProfileBottomSheet(
                         CircularAvatarView(
                             avatarId = preset.id,
                             size = 50.dp,
+                            showBorderRing = isSelected,
+                            ringColor = Color.White,
                         )
                     }
                 }
@@ -693,12 +634,14 @@ private fun EditProfileBottomSheet(
                             onSave(inputName, selectedAvatarId, selectedCustomUri)
                         }
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
                         contentColor = Color.Black,
                     ),
-                    modifier = Modifier.weight(1.5f),
+                    modifier = Modifier
+                        .weight(1.5f)
+                        .height(48.dp),
                 ) {
                     Text("Save", fontWeight = FontWeight.Bold)
                 }
@@ -708,3 +651,4 @@ private fun EditProfileBottomSheet(
         }
     }
 }
+
