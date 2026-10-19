@@ -77,6 +77,7 @@ class LumioDataStore @Inject constructor(
         val PROFILE_AVATAR_ID = stringPreferencesKey("profile_avatar_id")
         val PROFILE_CUSTOM_AVATAR_URI = stringPreferencesKey("profile_custom_avatar_uri")
         val CUSTOM_ACCENT_COLOR = stringPreferencesKey("custom_accent_color")
+        val CUSTOM_FOLDER_COLOR = stringPreferencesKey("custom_folder_color")
         val CUSTOM_BACKGROUND_URI = stringPreferencesKey("custom_background_uri")
         val BACKGROUND_GRADIENT_PRESET = stringPreferencesKey("background_gradient_preset")
         val BACKGROUND_DIM_LEVEL = floatPreferencesKey("background_dim_level")
@@ -89,6 +90,7 @@ class LumioDataStore @Inject constructor(
                 theme = prefs[Keys.THEME]?.let { runCatching { ThemeConfig.valueOf(it) }.getOrNull() } ?: ThemeConfig.DARK,
                 dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
                 customAccentColorHex = prefs[Keys.CUSTOM_ACCENT_COLOR],
+                customFolderColorHex = prefs[Keys.CUSTOM_FOLDER_COLOR],
                 customBackgroundUri = prefs[Keys.CUSTOM_BACKGROUND_URI],
                 backgroundGradientPreset = prefs[Keys.BACKGROUND_GRADIENT_PRESET],
                 backgroundDimLevel = prefs[Keys.BACKGROUND_DIM_LEVEL] ?: 0.80f,
@@ -303,6 +305,13 @@ class LumioDataStore @Inject constructor(
         context.dataStore.edit {
             if (hex != null) it[Keys.CUSTOM_ACCENT_COLOR] = hex
             else it.remove(Keys.CUSTOM_ACCENT_COLOR)
+        }
+    }
+
+    suspend fun setCustomFolderColor(hex: String?) {
+        context.dataStore.edit {
+            if (hex != null) it[Keys.CUSTOM_FOLDER_COLOR] = hex
+            else it.remove(Keys.CUSTOM_FOLDER_COLOR)
         }
     }
 
