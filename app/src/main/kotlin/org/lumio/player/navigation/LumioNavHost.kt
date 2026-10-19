@@ -57,14 +57,15 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.navigation.Route
 import org.lumio.feature.diagnostics.DiagnosticsRoute
+import androidx.compose.ui.graphics.Color
 import org.lumio.feature.favorites.FavoritesRoute
 import org.lumio.feature.history.HistoryRoute
 import org.lumio.feature.library.FolderRoute
 import org.lumio.feature.library.FoldersRoute
-import org.lumio.feature.library.HomeRoute
 import org.lumio.feature.library.LibraryRoute
 import org.lumio.feature.library.AudioRoute
 import org.lumio.feature.library.OnboardingScreen
+import org.lumio.feature.library.ProfileRoute
 import org.lumio.feature.library.SearchRoute
 import org.lumio.feature.library.VideosRoute
 import org.lumio.feature.player.PlayerRoute
@@ -215,7 +216,7 @@ fun LumioApp(
         } else if (isOnboardingCompleted == false) {
             Route.Onboarding
         } else {
-            Route.Home
+            Route.Folders
         }
     }
 
@@ -256,11 +257,15 @@ fun LumioApp(
     }
 
     var selectedDetailsMediaItem by remember { mutableStateOf<MediaItem?>(null) }
+    val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val hasCustomBackdrop = !userPreferences.appearance.customBackgroundUri.isNullOrBlank() ||
+        !userPreferences.appearance.backgroundGradientPreset.isNullOrBlank()
+    val rootBgColor = if (hasCustomBackdrop) Color.Transparent else LumioTheme.colors.background
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(rootBgColor),
     ) {
         NavHost(
             navController = navController,
@@ -275,14 +280,14 @@ fun LumioApp(
                 OnboardingScreen(
                     onCompleteOnboarding = {
                         viewModel.completeOnboarding()
-                        navController.navigate(Route.Home) {
+                        navController.navigate(Route.Folders) {
                             popUpTo(Route.Onboarding) { inclusive = true }
                         }
                     },
                 )
             }
 
-            composable<Route.Home>(
+            composable<Route.Folders>(
                 exitTransition = { rootScreenExit(targetState.destination.route) },
                 popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
             ) {
@@ -291,6 +296,7 @@ fun LumioApp(
                     onMediaClick = handleMediaClick,
                     initialTab = 0,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    viewModel = viewModel,
                 )
             }
 
@@ -303,6 +309,7 @@ fun LumioApp(
                     onMediaClick = handleMediaClick,
                     initialTab = 1,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    viewModel = viewModel,
                 )
             }
 
@@ -315,10 +322,11 @@ fun LumioApp(
                     onMediaClick = handleMediaClick,
                     initialTab = 2,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    viewModel = viewModel,
                 )
             }
 
-            composable<Route.Folders>(
+            composable<Route.Profile>(
                 exitTransition = { rootScreenExit(targetState.destination.route) },
                 popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
             ) {
@@ -327,6 +335,20 @@ fun LumioApp(
                     onMediaClick = handleMediaClick,
                     initialTab = 3,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    viewModel = viewModel,
+                )
+            }
+
+            composable<Route.Home>(
+                exitTransition = { rootScreenExit(targetState.destination.route) },
+                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
+            ) {
+                MainTabsScreen(
+                    navController = navController,
+                    onMediaClick = handleMediaClick,
+                    initialTab = 0,
+                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
+                    viewModel = viewModel,
                 )
             }
 
@@ -536,13 +558,14 @@ fun LumioApp(
             currentRoute.contains("Home") ||
             currentRoute.contains("Videos") ||
             currentRoute.contains("Audio") ||
-            currentRoute.contains("Folders")
+            currentRoute.contains("Folders") ||
+            currentRoute.contains("Profile")
 
         ExpandableAudioPlayerSheet(
             sheetState = sheetState,
             viewModel = playerViewModel,
             hasBottomBar = isMainTab,
-            bottomBarHeight = 80.dp,
+            bottomBarHeight = 54.dp,
             onSearchClick = {
                 sheetState.collapse(coroutineScope)
                 navController.navigate(Route.Search(filter = "AUDIO"))
@@ -558,21 +581,27 @@ private fun MainTabsScreen(
     onMediaClick: (MediaItem, Boolean?) -> Unit,
     initialTab: Int = 0,
     onMediaDetailsClick: (MediaItem) -> Unit,
+    viewModel: MainViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val hasCustomBackdrop = !userPreferences.appearance.customBackgroundUri.isNullOrBlank() ||
+        !userPreferences.appearance.backgroundGradientPreset.isNullOrBlank()
+    val rootBgColor = if (hasCustomBackdrop) Color.Transparent else LumioTheme.colors.background
+
     val tabs = remember {
         listOf(
-            LumioNavDestination.HOME,
+            LumioNavDestination.FOLDERS,
             LumioNavDestination.VIDEOS,
             LumioNavDestination.AUDIO,
-            LumioNavDestination.FOLDERS,
+            LumioNavDestination.PROFILE,
         )
     }
     val pagerState = rememberPagerState(initialPage = initialTab.coerceIn(0, tabs.lastIndex)) { tabs.size }
     val coroutineScope = rememberCoroutineScope()
     var isSelectionModeActive by remember { mutableStateOf(false) }
 
-    // Intercept Back button when not on Home tab (page 0): return to Home tab!
+    // Intercept Back button when not on Files tab (page 0): return to Files tab!
     BackHandler(enabled = pagerState.currentPage != 0 && !isSelectionModeActive) {
         coroutineScope.launch {
             pagerState.scrollToPage(0)
@@ -585,7 +614,7 @@ private fun MainTabsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(rootBgColor),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -594,30 +623,12 @@ private fun MainTabsScreen(
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             when (page) {
-                0 -> HomeRoute(
+                0 -> FoldersRoute(
                     onMediaClick = { item -> onMediaClick(item, null) },
-                    onStartOverClick = { item -> onMediaClick(item, null) },
-                    onPlayAsAudio = { item -> onMediaClick(item, true) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onMediaDetailsClick = onMediaDetailsClick,
-                    onSearchClick = { navController.navigate(Route.Search()) },
+                    onBackClick = { },
+                    onSearchClick = { navController.navigate(Route.Search(filter = "FOLDERS")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
-                    onHistoryClick = { navController.navigate(Route.History) },
-                    onCategoryClick = { category ->
-                        val targetIndex = when (category) {
-                            "Videos" -> 1
-                            "Audio" -> 2
-                            "Files" -> 3
-                            else -> -1
-                        }
-                        if (targetIndex >= 0) {
-                            coroutineScope.launch { pagerState.scrollToPage(targetIndex) }
-                        } else {
-                            navController.navigate(Route.Library(category))
-                        }
-                    },
-                    onPlaylistsClick = { navController.navigate(Route.Playlists) },
-                    onFavoritesClick = { navController.navigate(Route.Favorites) },
+                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
                 )
                 1 -> VideosRoute(
                     onMediaClick = { item -> onMediaClick(item, false) },
@@ -636,14 +647,12 @@ private fun MainTabsScreen(
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
                 )
-                3 -> FoldersRoute(
-                    onMediaClick = { item -> onMediaClick(item, null) },
-                    onBackClick = {
-                        coroutineScope.launch { pagerState.scrollToPage(0) }
-                    },
-                    onSearchClick = { navController.navigate(Route.Search(filter = "FOLDERS")) },
+                3 -> ProfileRoute(
+                    onPlaylistsClick = { navController.navigate(Route.Playlists) },
+                    onFavoritesClick = { navController.navigate(Route.Favorites) },
+                    onHistoryClick = { navController.navigate(Route.History) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
-                    onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    onPlayStream = { item -> onMediaClick(item, null) },
                 )
             }
         }
@@ -660,6 +669,8 @@ private fun MainTabsScreen(
                         }
                     }
                 },
+                profileAvatarId = userPreferences.profile.avatarId,
+                profileCustomAvatarUri = userPreferences.profile.customAvatarUri,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
