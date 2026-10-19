@@ -660,14 +660,6 @@ fun VideosScreen(
                             tint = LumioTheme.colors.onSurface,
                         )
                     }
-
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
                 },
             )
         }
