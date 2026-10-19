@@ -137,7 +137,7 @@ fun ExpandableAudioPlayerSheet(
     viewModel: PlayerViewModel,
     hasBottomBar: Boolean,
     modifier: Modifier = Modifier,
-    bottomBarHeight: Dp = 80.dp,
+    bottomBarHeight: Dp = 54.dp,
     onSearchClick: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -158,25 +158,21 @@ fun ExpandableAudioPlayerSheet(
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
 
-    val effectiveBottomOffsetPx = if (hasBottomBar) {
-        with(density) { bottomBarHeight.toPx() }
-    } else {
-        navBarInsetPx + with(density) { 8.dp.toPx() }
-    }
+    val effectiveBottomOffsetPx = (if (hasBottomBar) with(density) { bottomBarHeight.toPx() } else 0f) + navBarInsetPx
 
     val collapsedY = (screenHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
     val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
     val offsetY = (1f - currentFraction) * collapsedY
     val currentSheetHeight = miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction
 
-    val cornerRadius = (14 * (1f - currentFraction)).dp
-    val horizontalPadding = (8 * (1f - currentFraction)).dp
+    val cornerRadius = 0.dp
+    val horizontalPadding = 0.dp
     val containerColor = lerp(
-        LumioTheme.colors.surfaceContainerHighest,
+        LumioTheme.colors.surfaceContainerLow,
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = (8 * (1f - currentFraction)).dp
+    val elevation = 0.dp
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -302,7 +298,7 @@ fun ExpandableAudioPlayerSheet(
             color = containerColor,
             border = null,
             shadowElevation = elevation,
-            tonalElevation = (3 * (1f - currentFraction)).dp,
+            tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Layer 1: Full Audio Player
