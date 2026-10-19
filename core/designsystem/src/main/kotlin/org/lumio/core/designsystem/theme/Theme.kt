@@ -75,17 +75,28 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
 fun LumioTheme(
     themeMode: ThemeMode = ThemeMode.Dark,
     dynamicColor: Boolean = false,
+    customAccentColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val isDark = themeMode == ThemeMode.Dark
 
-    val colorScheme = when {
+    val rawColorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         isDark -> DarkColorScheme
         else -> LightColorScheme
+    }
+
+    val colorScheme = if (customAccentColor != null && !dynamicColor) {
+        rawColorScheme.copy(
+            primary = customAccentColor,
+            primaryContainer = customAccentColor.copy(alpha = 0.22f),
+            onPrimaryContainer = customAccentColor,
+        )
+    } else {
+        rawColorScheme
     }
 
     val isDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -114,6 +125,13 @@ fun LumioTheme(
             outlineVariant = colorScheme.outlineVariant,
             accent = colorScheme.primary,
             scrim = colorScheme.scrim,
+        )
+    } else if (customAccentColor != null) {
+        basePalette.copy(
+            primary = customAccentColor,
+            accent = customAccentColor,
+            primaryContainer = customAccentColor.copy(alpha = 0.18f),
+            onPrimaryContainer = customAccentColor,
         )
     } else {
         basePalette
