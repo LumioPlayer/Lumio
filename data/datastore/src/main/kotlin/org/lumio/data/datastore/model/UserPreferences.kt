@@ -64,6 +64,10 @@ data class GesturePreferences(
 data class AppearancePreferences(
     val theme: ThemeConfig = ThemeConfig.DARK,
     val dynamicColor: Boolean = false,
+    val customAccentColorHex: String? = null,
+    val customBackgroundUri: String? = null,
+    val backgroundGradientPreset: String? = null,
+    val backgroundDimLevel: Float = 0.80f,
 )
 
 @Serializable
@@ -90,6 +94,13 @@ data class LibraryPreferences(
 )
 
 @Serializable
+data class ProfilePreferences(
+    val username: String = "",
+    val avatarId: String = "avatar_1",
+    val customAvatarUri: String? = null,
+)
+
+@Serializable
 data class UserPreferences(
     val playback: PlaybackPreferences = PlaybackPreferences(),
     val video: VideoPreferences = VideoPreferences(),
@@ -100,5 +111,6 @@ data class UserPreferences(
     val privacy: PrivacyPreferences = PrivacyPreferences(),
     val advanced: AdvancedPreferences = AdvancedPreferences(),
     val library: LibraryPreferences = LibraryPreferences(),
+    val profile: ProfilePreferences = ProfilePreferences(),
     val isOnboardingCompleted: Boolean = false,
 )
