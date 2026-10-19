@@ -245,11 +245,10 @@ private fun LumioMiniPlayerLayout(
     )
 
     if (enableContainer) {
-        val cardShape = RoundedCornerShape(16.dp)
+        val cardShape = RoundedCornerShape(0.dp)
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
                 .graphicsLayer {
                     scaleX = pressScale
@@ -308,10 +307,10 @@ private fun LumioMiniPlayerLayout(
                     onClick = onClick,
                 ),
             shape = cardShape,
-            color = LumioTheme.colors.surfaceContainerHigh,
+            color = LumioTheme.colors.surfaceContainerLow,
             border = null,
-            shadowElevation = 10.dp,
-            tonalElevation = 3.dp,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
         ) {
             Box(
                 modifier = Modifier
@@ -377,6 +376,13 @@ private fun LumioMiniPlayerContent(
     Box(
         modifier = modifier.fillMaxWidth(),
     ) {
+            // Subtle top hairline divider
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+
             // Main Content Row (Height 62dp)
             Row(
                 modifier = Modifier
