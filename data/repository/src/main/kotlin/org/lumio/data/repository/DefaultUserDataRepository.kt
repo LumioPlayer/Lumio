@@ -132,6 +132,10 @@ class DefaultUserDataRepository @Inject constructor(
         dataStore.setCustomAccentColor(hex)
     }
 
+    override suspend fun setCustomFolderColor(hex: String?) {
+        dataStore.setCustomFolderColor(hex)
+    }
+
     override suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {
         dataStore.setCustomBackground(uri, gradientPreset, dimLevel)
     }
