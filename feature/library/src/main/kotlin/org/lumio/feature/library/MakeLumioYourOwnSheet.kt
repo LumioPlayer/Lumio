@@ -23,8 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -33,28 +33,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import org.lumio.core.designsystem.component.wallpaper.LumioWallpaperPresets
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.data.datastore.model.UserPreferences
@@ -76,11 +69,31 @@ val AvailableAccents = listOf(
     AccentPreset("#FFFFFF", "Monochrome", Color(0xFFFFFFFF)),
 )
 
+data class FolderColorPreset(
+    val hex: String?,
+    val name: String,
+    val color: Color,
+)
+
+val AvailableFolderColors = listOf(
+    FolderColorPreset(null, "Default Zinc", Color(0xFF27272A)),
+    FolderColorPreset("#F59E0B", "Amber Gold", Color(0xFFF59E0B)),
+    FolderColorPreset("#3B82F6", "Electric Blue", Color(0xFF3B82F6)),
+    FolderColorPreset("#10B981", "Emerald Mint", Color(0xFF10B981)),
+    FolderColorPreset("#FF2A6D", "Neon Pink", Color(0xFFFF2A6D)),
+    FolderColorPreset("#00E5FF", "Cyan Glow", Color(0xFF00E5FF)),
+    FolderColorPreset("#8B5CF6", "Royal Violet", Color(0xFF8B5CF6)),
+    FolderColorPreset("#F43F5E", "Rose Quartz", Color(0xFFF43F5E)),
+    FolderColorPreset("#F97316", "Sunset Coral", Color(0xFFF97316)),
+    FolderColorPreset("#E4E4E7", "Pure Silver", Color(0xFFE4E4E7)),
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudioCustomizerSheet(
+fun CustomizerSheet(
     preferences: UserPreferences,
     onSetCustomAccentColor: (String?) -> Unit,
+    onSetCustomFolderColor: (String?) -> Unit,
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
     onDismiss: () -> Unit,
@@ -89,81 +102,74 @@ fun StudioCustomizerSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val appearance = preferences.appearance
 
-    var stagedAccent by remember { mutableStateOf(appearance.customAccentColorHex) }
-    var stagedBgUri by remember { mutableStateOf(appearance.customBackgroundUri) }
-    var stagedPreset by remember { mutableStateOf(appearance.backgroundGradientPreset) }
-    var stagedDim by remember { androidx.compose.runtime.mutableFloatStateOf(appearance.backgroundDimLevel) }
+    val activeAccent = appearance.customAccentColorHex
+    val activeFolderColor = appearance.customFolderColorHex
+    val activeBgUri = appearance.customBackgroundUri
+    val activePreset = appearance.backgroundGradientPreset
+    val activeDim = appearance.backgroundDimLevel
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            stagedBgUri = uri.toString()
-            stagedPreset = null
+            onSetCustomBackground(uri.toString(), null, activeDim)
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0C0C0E),
+        containerColor = Color(0xFF0D0D10),
         contentColor = Color.White,
         modifier = modifier,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            // Header
+            // Header: Clean & un-cramped
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Studio Customizer",
-                            style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Tailor accents, ambient gradients & bespoke backdrops",
+                        text = "Customizer",
+                        style = LumioTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                        ),
+                        color = Color.White,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Live theme, folder & ambient palette",
                         style = LumioTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.6f),
                     )
                 }
 
-                OutlinedButton(
+                TextButton(
                     onClick = {
-                        stagedAccent = null
-                        stagedBgUri = null
-                        stagedPreset = null
-                        stagedDim = 0.80f
+                        onSetCustomAccentColor(null)
+                        onSetCustomFolderColor(null)
+                        onSetCustomBackground(null, null, 0.80f)
                     },
-                    border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.2f)),
-                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Reset",
-                        tint = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.size(14.dp),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Reset",
-                        style = LumioTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f),
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White.copy(alpha = 0.75f),
                     )
                 }
             }
@@ -173,32 +179,29 @@ fun StudioCustomizerSheet(
             // 1. Accent Color Section
             Text(
                 text = "ACCENT COLOR",
-                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                letterSpacing = 1.sp,
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                ),
+                color = Color.White.copy(alpha = 0.7f),
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 AvailableAccents.forEach { preset ->
-                    val isSelected = (stagedAccent ?: "#3B82F6").equals(preset.hex, ignoreCase = true)
+                    val isSelected = (activeAccent ?: "#3B82F6").equals(preset.hex, ignoreCase = true)
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(preset.color)
-                            .border(
-                                width = if (isSelected) 2.5.dp else 0.8.dp,
-                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.2f),
-                                shape = CircleShape,
-                            )
                             .clickable {
-                                stagedAccent = preset.hex
+                                onSetCustomAccentColor(preset.hex)
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -215,21 +218,84 @@ fun StudioCustomizerSheet(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // 2. Backdrop Style (Gradients & Custom Photo)
+            // 2. Folder Color Section
+            Text(
+                text = "FOLDER COLOR",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                ),
+                color = Color.White.copy(alpha = 0.7f),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Folder pocket & badge tint to match your chosen aesthetics",
+                style = LumioTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.5f),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AvailableFolderColors.forEach { preset ->
+                    val isSelected = if (preset.hex == null) {
+                        activeFolderColor == null
+                    } else {
+                        preset.hex.equals(activeFolderColor, ignoreCase = true)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(preset.color)
+                            .border(
+                                width = if (isSelected) 2.dp else 0.dp,
+                                color = if (isSelected) Color.White else Color.Transparent,
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                onSetCustomFolderColor(preset.hex)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = if (preset.hex == "#E4E4E7") Color.Black else Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // 3. Backdrop Style (Gradients & Custom Photo)
             Text(
                 text = "BACKDROP CANVAS",
-                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                letterSpacing = 1.sp,
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                ),
+                color = Color.White.copy(alpha = 0.7f),
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Choose a pure black AMOLED canvas, luxury gradient, or custom photo",
+                text = "Pure AMOLED, subtle luxury gradient, or custom photo",
                 style = LumioTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.6f),
+                color = Color.White.copy(alpha = 0.5f),
             )
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -238,36 +304,41 @@ fun StudioCustomizerSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val isDefaultAmoled = stagedBgUri.isNullOrBlank() && stagedPreset.isNullOrBlank()
+                val isDefaultAmoled = activeBgUri.isNullOrBlank() && activePreset.isNullOrBlank()
 
                 Surface(
                     onClick = {
-                        stagedBgUri = null
-                        stagedPreset = null
+                        onSetCustomBackground(null, null, activeDim)
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF141418),
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = if (isDefaultAmoled) 1.5.dp else 0.6.dp,
-                        color = if (isDefaultAmoled) Color.White else Color.White.copy(alpha = 0.12f),
-                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerLow,
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black)
                                 .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isDefaultAmoled) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "Pure AMOLED",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = if (isDefaultAmoled) Color.White else Color.White.copy(alpha = 0.7f),
                         )
                     }
@@ -280,40 +351,36 @@ fun StudioCustomizerSheet(
                         )
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF141418),
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = if (!stagedBgUri.isNullOrBlank()) 1.5.dp else 0.6.dp,
-                        color = if (!stagedBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.12f),
-                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerLow,
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Image,
                             contentDescription = "Pick Custom Photo",
-                            tint = if (!stagedBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.size(32.dp),
+                            tint = if (!activeBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(28.dp),
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = if (!stagedBgUri.isNullOrBlank()) "Photo Selected" else "Upload Photo",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (!stagedBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.7f),
+                            text = if (!activeBgUri.isNullOrBlank()) "Photo Active" else "Upload Photo",
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (!activeBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.7f),
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Ambient Gradient Presets
             Text(
                 text = "Ambient Gradients",
                 style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = Color.White.copy(alpha = 0.8f),
+                color = Color.White.copy(alpha = 0.75f),
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -324,22 +391,17 @@ fun StudioCustomizerSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LumioWallpaperPresets.presets.forEach { preset ->
-                    val isSelected = stagedBgUri.isNullOrBlank() &&
-                        preset.id.equals(stagedPreset, ignoreCase = true)
+                    val isSelected = activeBgUri.isNullOrBlank() &&
+                        preset.id.equals(activePreset, ignoreCase = true)
 
                     Surface(
                         onClick = {
-                            stagedBgUri = null
-                            stagedPreset = preset.id
+                            onSetCustomBackground(null, preset.id, activeDim)
                         },
                         modifier = Modifier
-                            .width(100.dp)
+                            .width(104.dp)
                             .height(64.dp),
                         shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(
-                            width = if (isSelected) 2.dp else 0.6.dp,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.15f),
-                        ),
                     ) {
                         Box(
                             modifier = Modifier
@@ -353,7 +415,7 @@ fun StudioCustomizerSheet(
                                 color = Color.White,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .background(Color.Black.copy(alpha = 0.50f))
                                     .padding(horizontal = 6.dp, vertical = 3.dp),
                             )
                             if (isSelected) {
@@ -379,12 +441,12 @@ fun StudioCustomizerSheet(
                 }
             }
 
-            // 3. Contrast Scrim Dim Level Slider (when custom background or gradient is active)
-            val hasBackdropActive = !stagedBgUri.isNullOrBlank() || !stagedPreset.isNullOrBlank()
+            // 4. Contrast Scrim Dim Level Slider
+            val hasBackdropActive = !activeBgUri.isNullOrBlank() || !activePreset.isNullOrBlank()
 
             if (hasBackdropActive) {
                 Spacer(modifier = Modifier.height(20.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
@@ -394,12 +456,14 @@ fun StudioCustomizerSheet(
                 ) {
                     Text(
                         text = "BACKDROP DIM SCRIM",
-                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        letterSpacing = 1.sp,
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.5.sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.7f),
                     )
                     Text(
-                        text = "${(stagedDim * 100).toInt()}%",
+                        text = "${(activeDim * 100).toInt()}%",
                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )
@@ -412,8 +476,8 @@ fun StudioCustomizerSheet(
                 )
 
                 Slider(
-                    value = stagedDim,
-                    onValueChange = { stagedDim = it },
+                    value = activeDim,
+                    onValueChange = onSetBackgroundDimLevel,
                     valueRange = 0.35f..0.95f,
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
@@ -424,47 +488,24 @@ fun StudioCustomizerSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Save & Apply and Cancel actions
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Done action (changes already applied live!)
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
             ) {
-                androidx.compose.material3.TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
-                }
-
-                Button(
-                    onClick = {
-                        onSetCustomAccentColor(stagedAccent)
-                        onSetCustomBackground(stagedBgUri, stagedPreset, stagedDim)
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black,
-                    ),
-                    modifier = Modifier
-                        .weight(1.5f)
-                        .height(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Save & Apply",
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Text(
+                    text = "Done",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -476,14 +517,37 @@ fun StudioCustomizerSheet(
 fun MakeLumioYourOwnSheet(
     preferences: UserPreferences,
     onSetCustomAccentColor: (String?) -> Unit,
+    onSetCustomFolderColor: (String?) -> Unit = {},
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    StudioCustomizerSheet(
+    CustomizerSheet(
         preferences = preferences,
         onSetCustomAccentColor = onSetCustomAccentColor,
+        onSetCustomFolderColor = onSetCustomFolderColor,
+        onSetCustomBackground = onSetCustomBackground,
+        onSetBackgroundDimLevel = onSetBackgroundDimLevel,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun StudioCustomizerSheet(
+    preferences: UserPreferences,
+    onSetCustomAccentColor: (String?) -> Unit,
+    onSetCustomFolderColor: (String?) -> Unit = {},
+    onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
+    onSetBackgroundDimLevel: (Float) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CustomizerSheet(
+        preferences = preferences,
+        onSetCustomAccentColor = onSetCustomAccentColor,
+        onSetCustomFolderColor = onSetCustomFolderColor,
         onSetCustomBackground = onSetCustomBackground,
         onSetBackgroundDimLevel = onSetBackgroundDimLevel,
         onDismiss = onDismiss,
