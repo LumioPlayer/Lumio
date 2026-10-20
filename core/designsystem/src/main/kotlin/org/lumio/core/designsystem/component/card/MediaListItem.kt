@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -577,9 +578,11 @@ fun FolderListItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TactileFolderEmblem(
-            category = resolveFolderCategory(folder.name, folder.isAudioOnly),
-            size = 44.dp,
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = LumioTheme.folderColor ?: LumioTheme.colors.onSurfaceVariant,
+            modifier = Modifier.size(28.dp),
         )
 
         Spacer(modifier = Modifier.width(14.dp))
@@ -587,7 +590,10 @@ fun FolderListItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = folder.name,
-                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                ),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -603,8 +609,11 @@ fun FolderListItem(
             }.ifBlank { "Folder" }
             Text(
                 text = subtext,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                style = LumioTheme.typography.bodySmall.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -613,8 +622,8 @@ fun FolderListItem(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
             contentDescription = null,
-            tint = LumioTheme.colors.outline.copy(alpha = 0.6f),
-            modifier = Modifier.size(14.dp),
+            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.3f),
+            modifier = Modifier.size(12.dp),
         )
     }
 }
@@ -654,9 +663,11 @@ fun FolderDetailedListItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TactileFolderEmblem(
-            category = resolveFolderCategory(folder.name, folder.isAudioOnly),
-            size = 52.dp,
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = LumioTheme.folderColor ?: LumioTheme.colors.onSurfaceVariant,
+            modifier = Modifier.size(32.dp),
         )
 
         Spacer(modifier = Modifier.width(14.dp))
@@ -664,7 +675,10 @@ fun FolderDetailedListItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = folder.name,
-                style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                ),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -672,8 +686,11 @@ fun FolderDetailedListItem(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = folder.path,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                style = LumioTheme.typography.bodySmall.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -690,8 +707,10 @@ fun FolderDetailedListItem(
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.outline,
+                    style = LumioTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                    ),
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.55f),
                 )
             }
         }
@@ -699,8 +718,8 @@ fun FolderDetailedListItem(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
             contentDescription = null,
-            tint = LumioTheme.colors.outline.copy(alpha = 0.6f),
-            modifier = Modifier.size(14.dp),
+            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.3f),
+            modifier = Modifier.size(12.dp),
         )
     }
 }

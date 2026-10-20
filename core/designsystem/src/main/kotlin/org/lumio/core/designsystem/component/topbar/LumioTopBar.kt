@@ -1,16 +1,27 @@
 package org.lumio.core.designsystem.component.topbar
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -19,11 +30,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.lumio.core.designsystem.component.logo.LumioLogo
@@ -39,6 +56,12 @@ fun LumioTopBar(
     onBackClick: (() -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
     onTitleLongClick: (() -> Unit)? = null,
+    isSearchActive: Boolean = false,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchActiveChange: (Boolean) -> Unit = {},
+    searchPlaceholder: String = "Search...",
+    onSearchImeAction: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
@@ -48,61 +71,145 @@ fun LumioTopBar(
     ),
     windowInsets: androidx.compose.foundation.layout.WindowInsets = TopAppBarDefaults.windowInsets,
 ) {
-    TopAppBar(
-        title = {
-            androidx.compose.foundation.layout.Row(
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                modifier = if (onTitleLongClick != null || onTitleClick != null) {
-                    Modifier.combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onTitleClick?.invoke() },
-                        onLongClick = { onTitleLongClick?.invoke() },
-                    )
-                } else Modifier,
-            ) {
-                if (showLogo || (title == "Lumio" && onBackClick == null)) {
-                    org.lumio.core.designsystem.component.logo.LumioLogo(
-                        size = 24.dp,
-                        modifier = Modifier.padding(end = 10.dp),
-                    )
-                }
-                Column {
-                    Text(
-                        text = title,
-                        style = LumioTheme.typography.titleLarge.copy(
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        ),
-                        color = LumioTheme.colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = LumioTheme.typography.bodyMedium,
-                            color = LumioTheme.colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+    AnimatedContent(
+        targetState = isSearchActive,
+        transitionSpec = {
+            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(150))
+        },
+        label = "LumioTopBarModeAnimation",
+    ) { searchActive ->
+        if (searchActive) {
+            val focusRequester = remember { FocusRequester() }
+            val keyboardController = LocalSoftwareKeyboardController.current
+
+            LaunchedEffect(Unit) {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
+
+            TopAppBar(
+                title = {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = searchPlaceholder,
+                                style = LumioTheme.typography.bodyLarge,
+                                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                            singleLine = true,
+                            textStyle = LumioTheme.typography.bodyLarge.copy(
+                                color = LumioTheme.colors.onSurface,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            cursorBrush = SolidColor(LumioTheme.colors.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboardController?.hide()
+                                    onSearchImeAction?.invoke()
+                                },
+                            ),
                         )
                     }
-                }
-            }
-        },
-        navigationIcon = {
-            if (onBackClick != null) {
-                IconButton(onClick = onBackClick) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-            }
-        },
-        actions = actions,
-        colors = colors,
-        windowInsets = windowInsets,
-        modifier = modifier,
-    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            onSearchActiveChange(false)
+                            onSearchQueryChange("")
+                            keyboardController?.hide()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Close search",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+                },
+                actions = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear query",
+                                tint = LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                colors = colors,
+                windowInsets = windowInsets,
+                modifier = modifier,
+            )
+        } else {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = if (onTitleLongClick != null || onTitleClick != null) {
+                            Modifier.combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onTitleClick?.invoke() },
+                                onLongClick = { onTitleLongClick?.invoke() },
+                            )
+                        } else Modifier,
+                    ) {
+                        if (showLogo || (title == "Lumio" && onBackClick == null)) {
+                            LumioLogo(
+                                size = 24.dp,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = title,
+                                style = LumioTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = LumioTheme.colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = LumioTheme.typography.bodyMedium,
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                },
+                navigationIcon = {
+                    if (onBackClick != null) {
+                        IconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    }
+                },
+                actions = actions,
+                colors = colors,
+                windowInsets = windowInsets,
+                modifier = modifier,
+            )
+        }
+    }
 }

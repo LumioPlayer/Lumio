@@ -30,8 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -194,78 +196,81 @@ fun SearchScreen(
             .statusBarsPadding()
             .padding(top = 8.dp),
     ) {
-        // Search Header Row
-        Row(
+        // Sleek Minimalist Search Bar (M3 Expressive)
+        Surface(
+            shape = CircleShape,
+            color = LumioTheme.colors.surfaceContainerHigh,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBackClick) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = LumioTheme.colors.onSurface,
-                )
-            }
-
-            OutlinedTextField(
-                value = localQuery,
-                onValueChange = { newText ->
-                    localQuery = newText
-                    onQueryChange(newText)
-                },
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester),
-                placeholder = {
-                    Text(
-                        text = "Search songs, videos, artists...",
-                        style = LumioTheme.typography.bodyMedium,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                },
-                leadingIcon = {
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBackClick) {
                     Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = LumioTheme.colors.onSurface,
                     )
-                },
-                trailingIcon = {
-                    if (localQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                localQuery = ""
-                                onClearQuery()
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear",
-                                tint = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (localQuery.isEmpty()) {
+                        Text(
+                            text = "Search songs, videos, artists...",
+                            style = LumioTheme.typography.bodyLarge,
+                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
+                        )
                     }
-                },
-                singleLine = true,
-                shape = LumioTheme.customShapes.pill,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = LumioTheme.colors.primary,
-                    unfocusedBorderColor = LumioTheme.colors.outlineVariant,
-                    focusedContainerColor = LumioTheme.colors.surfaceContainer,
-                    unfocusedContainerColor = LumioTheme.colors.surfaceContainer,
-                ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        keyboardController?.hide()
-                        if (localQuery.isNotBlank()) {
-                            onSaveRecent(localQuery)
-                        }
-                    },
-                ),
-            )
+                    BasicTextField(
+                        value = localQuery,
+                        onValueChange = { newText ->
+                            localQuery = newText
+                            onQueryChange(newText)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
+                        singleLine = true,
+                        textStyle = LumioTheme.typography.bodyLarge.copy(
+                            color = LumioTheme.colors.onSurface,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        cursorBrush = SolidColor(LumioTheme.colors.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                keyboardController?.hide()
+                                if (localQuery.isNotBlank()) {
+                                    onSaveRecent(localQuery)
+                                }
+                            },
+                        ),
+                    )
+                }
+                if (localQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            localQuery = ""
+                            onClearQuery()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         // Filter chips row
@@ -334,7 +339,6 @@ fun SearchScreen(
                 SearchSkeleton()
             }
             localQuery.isBlank() -> {
-                // Rich Idle / Discovery View
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -342,52 +346,45 @@ fun SearchScreen(
                         .padding(horizontal = LumioTheme.spacing.marginMobile)
                         .padding(bottom = 168.dp),
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Recent Searches Section
                     if (uiState.recentSearches.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Recent Searches",
-                                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = LumioTheme.colors.onSurface,
-                                )
-                            }
+                            Text(
+                                text = "Recent Searches",
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurfaceVariant,
+                            )
                             TextButton(onClick = onClearRecent) {
-                                Text("Clear", style = LumioTheme.typography.labelMedium, color = LumioTheme.colors.primary)
+                                Text("Clear all", style = LumioTheme.typography.labelMedium, color = LumioTheme.colors.primary)
                             }
                         }
 
                         FlowRow(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             uiState.recentSearches.forEach { term ->
                                 Surface(
-                                    shape = LumioTheme.customShapes.pill,
-                                    color = LumioTheme.colors.surfaceContainer,
-                                    border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    modifier = Modifier.clip(LumioTheme.customShapes.pill),
+                                    shape = CircleShape,
+                                    color = LumioTheme.colors.surfaceContainerLow,
+                                    modifier = Modifier.clip(CircleShape),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Default.History,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = term,
                                             style = LumioTheme.typography.bodyMedium,
@@ -397,13 +394,13 @@ fun SearchScreen(
                                                 onQueryChange(term)
                                             },
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Icon(
                                             imageVector = Icons.Default.Clear,
                                             contentDescription = "Remove",
                                             tint = LumioTheme.colors.onSurfaceVariant,
                                             modifier = Modifier
-                                                .size(16.dp)
+                                                .size(14.dp)
                                                 .clip(CircleShape)
                                                 .clickable { onRemoveRecent(term) },
                                         )
@@ -411,131 +408,32 @@ fun SearchScreen(
                                 }
                             }
                         }
-                    }
-
-                    // Curated Quick Searches & Formats
-                    val suggestionsToDisplay = (uiState.smartFilters.take(6).map { it.query to it.label } +
-                        listOf("4K" to "4K", "1080p" to "1080p", "FLAC" to "FLAC", "Lossless" to "Lossless"))
-                        .distinctBy { it.first }
-                        .take(8)
-
-                    if (suggestionsToDisplay.isNotEmpty()) {
-                        Text(
-                            text = "Explore & Formats",
-                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LumioTheme.colors.onSurface,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 100.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            suggestionsToDisplay.forEach { (query, label) ->
-                                Surface(
-                                    shape = LumioTheme.customShapes.control,
-                                    color = LumioTheme.colors.surfaceContainer,
-                                    border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    modifier = Modifier
-                                        .clip(LumioTheme.customShapes.control)
-                                        .clickable {
-                                            localQuery = query
-                                            onQueryChange(query)
-                                        },
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = LumioTheme.typography.labelLarge,
-                                        color = LumioTheme.colors.primary,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (uiState.topFolders.isNotEmpty()) {
-                        Text(
-                            text = "Browse Folders",
-                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LumioTheme.colors.onSurface,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            uiState.topFolders.forEach { folder ->
-                                Surface(
-                                    shape = LumioTheme.customShapes.pill,
-                                    color = LumioTheme.colors.surfaceContainer,
-                                    border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                                    modifier = Modifier
-                                        .clip(LumioTheme.customShapes.pill)
-                                        .clickable {
-                                            localQuery = folder.query
-                                            onQueryChange(folder.query)
-                                        },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Folder,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = "${folder.label} (${folder.count})",
-                                            style = LumioTheme.typography.labelMedium,
-                                            color = LumioTheme.colors.onSurface,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Library Scope Card
-                    Card(
-                        shape = LumioTheme.customShapes.cardLarge,
-                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
-                        colors = CardDefaults.cardColors(containerColor = LumioTheme.colors.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.primary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Column {
-                                Text(
-                                    text = "Library Overview",
-                                    style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LumioTheme.colors.onSurface,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(48.dp),
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                val countText = if (uiState.totalMediaCount > 0) {
-                                    "${uiState.totalMediaCount} files indexed. Search by title, artist, album, folder, or format (.flac, .mp4, .mkv)."
-                                } else {
-                                    "No indexed media files found yet. Check your media folders."
-                                }
                                 Text(
-                                    text = countText,
-                                    style = LumioTheme.typography.bodySmall,
+                                    text = "Search your media library",
+                                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                                     color = LumioTheme.colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "Find videos, tracks, artists, and folders",
+                                    style = LumioTheme.typography.bodySmall,
+                                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
                                 )
                             }
                         }

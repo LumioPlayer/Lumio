@@ -3,18 +3,13 @@ package org.lumio.core.designsystem.component.card
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,13 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -48,23 +36,9 @@ import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 
-fun getFolderCategoryIcon(folder: Folder): ImageVector {
-    if (folder.isAudioOnly) return Icons.Default.MusicNote
-    return getFolderCategoryIcon(folder.name)
-}
+fun getFolderCategoryIcon(folder: Folder): ImageVector = Icons.Rounded.Folder
 
-fun getFolderCategoryIcon(folderName: String): ImageVector {
-    val lower = folderName.lowercase()
-    return when {
-        "camera" in lower || "dcim" in lower -> Icons.Default.CameraAlt
-        "download" in lower -> Icons.Default.Download
-        "movie" in lower || "film" in lower || "cinema" in lower || "video" in lower -> Icons.Default.Movie
-        "music" in lower || "audio" in lower || "song" in lower || "podcast" in lower || "album" in lower || "track" in lower || "sound" in lower -> Icons.Default.MusicNote
-        "record" in lower || "screen" in lower -> Icons.Default.Videocam
-        "picture" in lower || "photo" in lower || "snap" in lower -> Icons.Default.PhotoLibrary
-        else -> Icons.Default.Folder
-    }
-}
+fun getFolderCategoryIcon(folderName: String): ImageVector = Icons.Rounded.Folder
 
 @Composable
 fun FolderCard(
@@ -75,7 +49,7 @@ fun FolderCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1.0f,
+        targetValue = if (isPressed) 0.97f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -83,11 +57,12 @@ fun FolderCard(
         label = "folderCardScale",
     )
 
-    val categoryIcon = getFolderCategoryIcon(folder)
+    val baseModifier = if (modifier == Modifier) Modifier.fillMaxWidth() else modifier
 
-    val baseModifier = if (modifier == Modifier) Modifier.width(160.dp) else modifier
-
-    Column(
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = LumioTheme.colors.surfaceContainerLow,
+        border = null,
         modifier = baseModifier
             .graphicsLayer {
                 scaleX = scale
@@ -99,79 +74,71 @@ fun FolderCard(
                 onClick = { onClick(folder) },
             ),
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 10f)
-                .clip(LumioTheme.customShapes.mediaCard)
-                .background(LumioTheme.colors.surfaceContainer)
-                .border(0.6.dp, Color.White.copy(alpha = 0.08f), LumioTheme.customShapes.mediaCard),
-            contentAlignment = Alignment.Center,
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // Bespoke Tactile Folder Center Emblem
-            TactileFolderEmblem(
-                category = resolveFolderCategory(folder.name, folder.isAudioOnly),
-                size = 62.dp,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = LumioTheme.folderColor ?: LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp),
+                )
 
-            // Material 3 Expressive Count Badge
-            if (folder.itemCount > 0) {
-                Surface(
-                    shape = LumioTheme.customShapes.pill,
-                    color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.85f),
-                    border = null,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = if (folder.itemCount == 1) "1 item" else "${folder.itemCount} items",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp,
-                            ),
-                            color = LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
+                if (folder.itemCount > 0) {
+                    Text(
+                        text = if (folder.itemCount == 1) "1 item" else "${folder.itemCount} items",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                        ),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
+                    )
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
+            Spacer(modifier = Modifier.height(12.dp))
 
-        Text(
-            text = folder.name,
-            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = LumioTheme.colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            Text(
+                text = folder.name,
+                style = LumioTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                ),
+                color = LumioTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
 
-        val subtitle = buildString {
-            if (folder.totalSizeBytes > 0L) {
-                append(FileSizeFormatter.formatBytes(folder.totalSizeBytes))
+            val subtitle = buildString {
+                if (folder.totalSizeBytes > 0L) {
+                    append(FileSizeFormatter.formatBytes(folder.totalSizeBytes))
+                }
+                val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
+                if (relativePath.isNotBlank() && relativePath != folder.name) {
+                    if (isNotEmpty()) append(" • ")
+                    append(relativePath)
+                }
+            }.ifBlank {
+                if (folder.itemCount > 0) "${folder.itemCount} items" else "Folder"
             }
-            val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
-            if (relativePath.isNotBlank() && relativePath != folder.name) {
-                if (isNotEmpty()) append(" • ")
-                append(relativePath)
-            }
-        }.ifBlank {
-            if (folder.itemCount > 0) "${folder.itemCount} items" else "Folder"
-        }
 
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = subtitle,
-            style = LumioTheme.typography.labelSmall,
-            color = LumioTheme.colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = LumioTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
