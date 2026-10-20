@@ -356,6 +356,13 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackEngine.decoderPriority.collect { priority ->
                 _uiState.update { it.copy(decoderPriority = priority) }
+                userDataRepository.setDecoderPriority(priority)
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.userMessages.collect { msg ->
+                _uiState.update { it.copy(subtitleNotificationMessage = msg) }
             }
         }
 
@@ -410,17 +417,59 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = targetItem
                 _uiState.update { it.copy(mediaItem = targetItem) }
                 loadLyricsFor(targetItem)
+                mediaRepository.updateLastPlayed(targetItem.id)
                 playbackEngine.playQueueIndex(activeQueueIdx)
                 if (startOver) {
                     _uiState.update { it.copy(resumePromptPositionMs = null) }
                     playbackEngine.seekTo(Duration.ZERO)
-                } else if (suppressResumePrompt) {
-                    _uiState.update { it.copy(resumePromptPositionMs = null) }
-                    val savedPos = mediaRepository.getPlaybackPosition(targetItem.id).first()
-                        ?: (if (targetItem.path.isNotBlank()) mediaRepository.getPlaybackPosition(targetItem.path).first() else null)
-                        ?: (if (targetItem.uri.isNotBlank()) mediaRepository.getPlaybackPosition(targetItem.uri).first() else null)
-                    if (savedPos != null && savedPos.positionMs > 0L) {
-                        playbackEngine.seekTo(savedPos.positionMs.milliseconds)
+                } else {
+                    val prefs = userDataRepository.userPreferences.first()
+                    val durMs = targetItem.durationMs
+                    val isLongAudio = targetItem.isAudio && durMs >= 15 * 60 * 1000L
+                    val savedPos = if (targetItem.isAudio && !isLongAudio && !suppressResumePrompt) null else {
+                        mediaRepository.getPlaybackPosition(targetItem.id).first()
+                            ?: (if (targetItem.path.isNotBlank()) mediaRepository.getPlaybackPosition(targetItem.path).first() else null)
+                            ?: (if (targetItem.uri.isNotBlank()) mediaRepository.getPlaybackPosition(targetItem.uri).first() else null)
+                            ?: mediaRepository.getPlaybackPosition(mediaItemId).first()
+                    }
+                    savedPos?.let {
+                        if (it.audioDelayMs != 0L) {
+                            setAudioDelay(it.audioDelayMs)
+                        }
+                        if (it.subtitleDelayMs != 0L) {
+                            setSubtitleDelay(it.subtitleDelayMs)
+                        }
+                    }
+                    val effectiveDur = if (targetItem.durationMs > 0L) targetItem.durationMs else (savedPos?.durationMs ?: 0L)
+                    val qualifiesForResume = shouldRememberPosition(targetItem, effectiveDur) || suppressResumePrompt
+                    val startPos = if (qualifiesForResume && savedPos != null) {
+                        val rewindTargetMs = (savedPos.positionMs - 3_000L).coerceAtLeast(0L)
+                        rewindTargetMs.milliseconds
+                    } else {
+                        Duration.ZERO
+                    }
+                    if (startPos > Duration.ZERO) {
+                        playbackEngine.seekTo(startPos)
+                    }
+                    val minPercent = prefs.playback.resumeMinPercent / 100f
+                    val maxPercent = prefs.playback.resumeMaxPercent / 100f
+                    val minPosMs = ((effectiveDur * minPercent).toLong()).coerceIn(5_000L, 30_000L)
+                    val maxPosMs = if (effectiveDur > 0L) (effectiveDur * maxPercent).toLong() else Long.MAX_VALUE
+                    val shouldShowResume = !suppressResumePrompt && qualifiesForResume && savedPos != null &&
+                        savedPos.positionMs >= minPosMs &&
+                        savedPos.positionMs <= maxPosMs &&
+                        (effectiveDur <= 0L || savedPos.positionMs < effectiveDur - 15_000L)
+                    if (shouldShowResume) {
+                        savedPos?.let { pos ->
+                            _uiState.update { it.copy(resumePromptPositionMs = pos.positionMs) }
+                        }
+                        resumePromptJob?.cancel()
+                        resumePromptJob = viewModelScope.launch {
+                            delay(5000L)
+                            _uiState.update { it.copy(resumePromptPositionMs = null) }
+                        }
+                    } else {
+                        _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
                 }
                 playbackEngine.play()
@@ -474,6 +523,7 @@ class PlayerViewModel @Inject constructor(
 
             if (item != null) {
                 currentMediaItem = item
+                mediaRepository.updateLastPlayed(item.id)
                 val isLongAudio = item.isAudio && item.durationMs >= 15 * 60 * 1000L
                 val savedPos = if (item.isAudio && !isLongAudio && !suppressResumePrompt) null else {
                     mediaRepository.getPlaybackPosition(item.id).first()
@@ -795,6 +845,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun selectSubtitleTrack(trackId: String?) {
+        resetControlsHideTimer()
         if (trackId == null || trackId == "off") {
             playbackEngine.selectSubtitleTrack(null)
             _uiState.update {
@@ -1137,6 +1188,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleABRepeat() {
+        resetControlsHideTimer()
         val current = _uiState.value.currentPosition
         val start = _uiState.value.abRepeatStart
         val end = _uiState.value.abRepeatEnd
@@ -1306,6 +1358,7 @@ class PlayerViewModel @Inject constructor(
             org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
         }
         setDecoderPriority(next)
+        resetControlsHideTimer()
     }
 
     fun toggleControlsVisibility() {
@@ -1354,6 +1407,7 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleRemainingTime() {
         _uiState.update { it.copy(showRemainingTime = !it.showRemainingTime) }
+        resetControlsHideTimer()
     }
 
     private var hudMessageJob: kotlinx.coroutines.Job? = null
@@ -1363,6 +1417,12 @@ class PlayerViewModel @Inject constructor(
             _uiState.update { it.copy(hudMessage = message) }
             delay(1800L)
             _uiState.update { it.copy(hudMessage = null) }
+        }
+    }
+
+    fun resetControlsHideTimer() {
+        if (_uiState.value.isControlsVisible && _uiState.value.isPlaying && !_uiState.value.isInPipMode) {
+            scheduleControlsHide()
         }
     }
 
@@ -1380,6 +1440,7 @@ class PlayerViewModel @Inject constructor(
             VideoResizeMode.ORIGINAL -> "Original (100%)"
         }
         showHudMessage("Aspect Ratio: $modeLabel")
+        resetControlsHideTimer()
     }
 
     fun setResizeMode(mode: VideoResizeMode) {
@@ -1389,6 +1450,7 @@ class PlayerViewModel @Inject constructor(
                 zoomResetTrigger = it.zoomResetTrigger + 1L,
             )
         }
+        resetControlsHideTimer()
     }
 
     fun resetZoom() {

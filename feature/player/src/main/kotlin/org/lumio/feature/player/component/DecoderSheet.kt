@@ -161,7 +161,7 @@ fun DecoderSheet(
                     text = when (currentPriority) {
                         org.lumio.core.model.playback.DecoderPriority.AUTO -> "HW with SW fallback"
                         org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "MediaCodec (SoC)"
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "FFmpeg (CPU)"
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Software (CPU)"
                     },
                     style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.onSurfaceVariant,

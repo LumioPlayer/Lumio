@@ -1,11 +1,16 @@
 package org.lumio.feature.player.component
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +26,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -32,6 +38,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.graphics.SolidColor
 import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,6 +128,25 @@ fun QueueSheet(
 ) {
     val initialScrollIndex = remember(currentIndex, queue.size) {
         (currentIndex - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    }
+    var isSearchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val indexedQueue = remember(queue) {
+        queue.mapIndexed { index, item -> Pair(index, item) }
+    }
+
+    val filteredQueue = remember(indexedQueue, searchQuery) {
+        if (searchQuery.isBlank()) {
+            indexedQueue
+        } else {
+            val q = searchQuery.trim()
+            indexedQueue.filter { (_, item) ->
+                item.title.contains(q, ignoreCase = true) ||
+                    (item.artist?.contains(q, ignoreCase = true) == true) ||
+                    (item.album?.contains(q, ignoreCase = true) == true)
+            }
+        }
     }
     val activeItem = currentMediaItem ?: queue.getOrNull(currentIndex)
     val activeArtUri = activeItem?.let { it.uri.ifBlank { it.path } }
@@ -311,7 +338,7 @@ fun QueueSheet(
                     }
             }
 
-            // Up Next Sub-header with Edit/Done Toggle
+            // Up Next Sub-header with Search Toggle & Close
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -332,13 +359,36 @@ fun QueueSheet(
                         color = LumioTheme.colors.onSurfaceVariant,
                     )
                     Text(
-                        text = "•  ${queue.size} track${if (queue.size != 1) "s" else ""}",
+                        text = if (searchQuery.isNotBlank()) {
+                            "•  ${filteredQueue.size}/${queue.size} match${if (filteredQueue.size != 1) "es" else ""}"
+                        } else {
+                            "•  ${queue.size} track${if (queue.size != 1) "s" else ""}"
+                        },
                         style = LumioTheme.typography.labelSmall,
                         color = LumioTheme.colors.primary,
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (queue.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                isSearchActive = !isSearchActive
+                                if (!isSearchActive) searchQuery = ""
+                            },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search Queue",
+                                tint = if (isSearchActive) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.size(28.dp),
@@ -349,6 +399,66 @@ fun QueueSheet(
                             tint = LumioTheme.colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isSearchActive,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = LumioTheme.colors.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = LumioTheme.typography.bodyMedium.copy(color = LumioTheme.colors.onSurface),
+                            cursorBrush = SolidColor(LumioTheme.colors.primary),
+                            decorationBox = { innerTextField ->
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Filter queue...",
+                                        style = LumioTheme.typography.bodyMedium,
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                    )
+                                }
+                                innerTextField()
+                            },
+                        )
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(22.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -368,6 +478,19 @@ fun QueueSheet(
                         color = LumioTheme.colors.onSurfaceVariant,
                     )
                 }
+            } else if (filteredQueue.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No matching tracks in queue",
+                        style = LumioTheme.typography.bodyMedium,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
             } else {
                 val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
 
@@ -376,7 +499,10 @@ fun QueueSheet(
                     modifier = Modifier.weight(1f, fill = true),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { realIndex, item ->
+                    items(
+                        items = filteredQueue,
+                        key = { (realIndex, item) -> "${item.id}_$realIndex" },
+                    ) { (realIndex, item) ->
                         val isCurrentPlaying = realIndex == currentIndex
                         val isPlayed = realIndex < currentIndex
                         val rowAlpha = if (isPlayed && !isCurrentPlaying) 0.60f else 1.0f

@@ -50,4 +50,5 @@ sealed interface PlayerAction {
     data class SetMenuOpen(val isOpen: Boolean) : PlayerAction
     data object CycleDecoderPriority : PlayerAction
     data object ToggleSubtitles : PlayerAction
+    data object ResetControlsHide : PlayerAction
 }

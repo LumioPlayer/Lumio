@@ -76,13 +76,13 @@ fun SubtitleOverlay(
     var copiedFeedback by remember { mutableStateOf(false) }
     var totalSwipeX by remember { mutableFloatStateOf(0f) }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier) {
         // 1. Dual / Secondary Subtitle (Top Bilingual Display)
         if (hasSecondary && uiState.activeSecondarySubtitleCueText != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 44.dp, start = 24.dp, end = 24.dp),
+                    .padding(top = 16.dp, start = 24.dp, end = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -123,8 +123,8 @@ fun SubtitleOverlay(
             }
 
             val offsetPadding = (style.verticalOffsetPercent * 1.5f).dp
-            val topPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.TOP) 32.dp + offsetPadding else 16.dp
-            val bottomPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.BOTTOM) 36.dp + offsetPadding else 16.dp
+            val topPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.TOP) 16.dp + offsetPadding else 12.dp
+            val bottomPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.BOTTOM) 20.dp + offsetPadding else 12.dp
 
             val textColor = style.color.composeColor.copy(alpha = style.opacity.coerceIn(0.1f, 1.0f))
 

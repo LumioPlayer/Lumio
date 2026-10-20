@@ -161,6 +161,12 @@ class Media3PlaybackEngine @Inject constructor(
     private val _currentCuesText = MutableStateFlow<String?>(null)
     override val currentCuesText: StateFlow<String?> = _currentCuesText.asStateFlow()
 
+    private val _userMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    override val userMessages: SharedFlow<String> = _userMessages.asSharedFlow()
+
+    @Volatile
+    private var decoderFallbackAttemptedMediaId: String? = null
+
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
             if (_player == null) {
@@ -183,12 +189,12 @@ class Media3PlaybackEngine @Inject constructor(
             when (priority) {
                 org.lumio.core.model.playback.DecoderPriority.AUTO -> decoders
                 org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> {
-                    val hw = decoders.filter { it.hardwareAccelerated }
-                    if (hw.isNotEmpty()) hw else decoders
+                    val (hw, sw) = decoders.partition { it.hardwareAccelerated }
+                    if (hw.isNotEmpty()) hw + sw else decoders
                 }
                 org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
-                    val sw = decoders.filter { it.softwareOnly || !it.hardwareAccelerated }
-                    if (sw.isNotEmpty()) sw else decoders
+                    val (sw, hw) = decoders.partition { it.softwareOnly || !it.hardwareAccelerated }
+                    if (sw.isNotEmpty()) sw + hw else decoders
                 }
             }
         }
@@ -278,6 +284,23 @@ class Media3PlaybackEngine @Inject constructor(
                         audioSessionId: Int,
                     ) {
                         _audioSessionId.value = audioSessionId
+                    }
+
+                    override fun onVideoDecoderInitialized(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        decoderName: String,
+                        initializedTimestampMs: Long,
+                        initializationDurationMs: Long,
+                    ) {
+                        LumioLog.i(TAG, "Video decoder initialized: $decoderName (current priority: ${_decoderPriority.value})")
+                        if (_decoderPriority.value == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                            val isSoftware = decoderName.startsWith("c2.android.") || decoderName.startsWith("OMX.google.")
+                            if (!isSoftware) {
+                                LumioLog.w(TAG, "Software decoding requested, but $decoderName (hardware) was selected as format exceeds software capabilities.")
+                                _decoderPriority.value = org.lumio.core.model.playback.DecoderPriority.AUTO
+                                _userMessages.tryEmit("Software decoding not supported for this video format. Using hardware decoder.")
+                            }
+                        }
                     }
                 })
             }
@@ -575,10 +598,20 @@ class Media3PlaybackEngine @Inject constructor(
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 
-            if (isDecoderFailure && _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                LumioLog.w(TAG, "Decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to software decoding...")
-                setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
-                return
+            val currentMediaId = _currentMedia.value?.id
+            if (isDecoderFailure && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
+                decoderFallbackAttemptedMediaId = currentMediaId
+                if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                    LumioLog.w(TAG, "Hardware decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to software decoding...")
+                    _userMessages.tryEmit("Hardware decoder failed. Falling back to software...")
+                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
+                    return
+                } else {
+                    LumioLog.w(TAG, "Software decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to hardware decoding...")
+                    _userMessages.tryEmit("Software decoder failed. Falling back to hardware...")
+                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.AUTO)
+                    return
+                }
             }
             val domainError = mapExoPlayerError(error)
             _state.value = PlaybackState.Error(domainError)
@@ -722,6 +755,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
+        decoderFallbackAttemptedMediaId = null
         _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
         if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
@@ -863,6 +897,7 @@ class Media3PlaybackEngine @Inject constructor(
         queue: List<org.lumio.core.model.media.MediaItem>,
         startPosition: Duration,
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
+        decoderFallbackAttemptedMediaId = null
         _currentMedia.value = item
         _chapterFractions.value = emptyList()
         val effectiveQueue = if (queue.none { it.id == item.id }) queue + item else queue
@@ -1585,6 +1620,7 @@ class Media3PlaybackEngine @Inject constructor(
                     )
                 }
             }
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> PlaybackError.UnsupportedFormat(
                 mimeType = sampleMime,

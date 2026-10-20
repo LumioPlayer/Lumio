@@ -296,7 +296,7 @@ fun PlayerRoute(
         } else if (isAudio) {
             LumioAudioPlayer(
                 uiState = uiState,
-                onBackClick = onBackClick,
+                onBackClick = handleBack,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onPlayNext = viewModel::playNext,
                 onPlayPrevious = viewModel::playPrevious,
@@ -415,6 +415,7 @@ fun PlayerRoute(
                         is PlayerAction.SetMenuOpen -> viewModel.setMenuOpen(action.isOpen)
                         PlayerAction.CycleDecoderPriority -> viewModel.cycleDecoderPriority()
                         PlayerAction.ToggleSubtitles -> viewModel.toggleSubtitles()
+                        PlayerAction.ResetControlsHide -> viewModel.resetControlsHideTimer()
                     }
                 },
             )
@@ -931,6 +932,7 @@ fun PlayerScreen(
                         delay(1000L)
                         doubleTapFeedback = null
                     }
+                    onAction(PlayerAction.ResetControlsHide)
                     onAction(PlayerAction.SeekByFast(delta, fast = true))
                 },
                 onBrightnessDrag = { onAction(PlayerAction.BrightnessDrag(it)) },
@@ -1013,6 +1015,27 @@ fun PlayerScreen(
             )
         }
 
+        // Subtitle Frame Modifier: anchors subtitles directly to the active video frame in both portrait and landscape
+        val videoAspectRatio = when (uiState.resizeMode) {
+            VideoResizeMode.RATIO_16_9 -> 16f / 9f
+            VideoResizeMode.RATIO_4_3 -> 4f / 3f
+            VideoResizeMode.ORIGINAL, VideoResizeMode.FIT -> {
+                val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width
+                val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height
+                if (w != null && h != null && h > 0) w.toFloat() / h.toFloat() else null
+            }
+            else -> null
+        }
+
+        val subtitleFrameModifier = if (videoAspectRatio != null && videoAspectRatio > 0f) {
+            Modifier
+                .fillMaxSize()
+                .wrapContentSize(Alignment.Center)
+                .aspectRatio(videoAspectRatio)
+        } else {
+            Modifier.fillMaxSize()
+        }
+
         // Layer 2.4: Decoupled ExoPlayer Embedded SubtitleView (fallback for bitmap subtitles or when Compose overlay is inactive)
         val shouldShowEmbeddedSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null && uiState.activeSubtitleCueText == null
         if (shouldShowEmbeddedSubs && activePlayerView != null) {
@@ -1037,44 +1060,54 @@ fun PlayerScreen(
                 }
             }
 
-            AndroidView(
-                factory = { ctx ->
-                    androidx.media3.ui.SubtitleView(ctx).apply {
-                        setUserDefaultStyle()
-                        setUserDefaultTextSize()
-                        embeddedSubView = this
-                    }
-                },
-                update = { subView ->
-                    embeddedSubView = subView
-                    val style = CaptionStyleCompat(
-                        uiState.subtitleStyle.foregroundArgb,
-                        uiState.subtitleStyle.background.argbColor,
-                        android.graphics.Color.TRANSPARENT,
-                        uiState.subtitleStyle.edgeType.media3Type,
-                        android.graphics.Color.BLACK,
-                        null,
-                    )
-                    subView.setStyle(style)
-                    subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
-                    subView.setApplyEmbeddedStyles(true)
-                    val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
-                    subView.setBottomPaddingFraction(bottomFraction)
-                },
-                onRelease = {
-                    embeddedSubView = null
-                },
+            Box(
                 modifier = Modifier.fillMaxSize(),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        androidx.media3.ui.SubtitleView(ctx).apply {
+                            setUserDefaultStyle()
+                            setUserDefaultTextSize()
+                            embeddedSubView = this
+                        }
+                    },
+                    update = { subView ->
+                        embeddedSubView = subView
+                        val style = CaptionStyleCompat(
+                            uiState.subtitleStyle.foregroundArgb,
+                            uiState.subtitleStyle.background.argbColor,
+                            android.graphics.Color.TRANSPARENT,
+                            uiState.subtitleStyle.edgeType.media3Type,
+                            android.graphics.Color.BLACK,
+                            null,
+                        )
+                        subView.setStyle(style)
+                        subView.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, uiState.subtitleStyle.effectiveSizeSp)
+                        subView.setApplyEmbeddedStyles(true)
+                        val bottomFraction = 0.08f + (uiState.subtitleStyle.verticalOffsetPercent / 100f) * 0.4f
+                        subView.setBottomPaddingFraction(bottomFraction)
+                    },
+                    onRelease = {
+                        embeddedSubView = null
+                    },
+                    modifier = subtitleFrameModifier,
+                )
+            }
         }
 
         // Layer 2.5: Synchronized Subtitle Overlay (above gestures so horizontal swipe and tap-to-inspect work cleanly)
-        SubtitleOverlay(
-            uiState = uiState,
+        Box(
             modifier = Modifier.fillMaxSize(),
-            onPrevCue = { onAction(PlayerAction.SeekToPreviousSubtitleCue) },
-            onNextCue = { onAction(PlayerAction.SeekToNextSubtitleCue) },
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            SubtitleOverlay(
+                uiState = uiState,
+                modifier = subtitleFrameModifier,
+                onPrevCue = { onAction(PlayerAction.SeekToPreviousSubtitleCue) },
+                onNextCue = { onAction(PlayerAction.SeekToNextSubtitleCue) },
+            )
+        }
 
         // Layer 3: Controls Overlay
         if (!isInPip) {
@@ -1120,6 +1153,7 @@ fun PlayerScreen(
                 onMenuOpenChange = { onAction(PlayerAction.SetMenuOpen(it)) },
                 onCycleDecoderPriority = { onAction(PlayerAction.CycleDecoderPriority) },
                 onToggleSubtitles = { onAction(PlayerAction.ToggleSubtitles) },
+                onUserInteraction = { onAction(PlayerAction.ResetControlsHide) },
             )
         }
 
@@ -1690,6 +1724,7 @@ fun PlayerScreen(
                 PlayerAction.CycleDecoderPriority -> onCycleDecoderPriority()
                 is PlayerAction.SetMenuOpen -> Unit
                 PlayerAction.ToggleSubtitles -> Unit
+                PlayerAction.ResetControlsHide -> Unit
             }
         },
         modifier = modifier,

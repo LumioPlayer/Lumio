@@ -33,6 +33,9 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableErrors = MutableSharedFlow<PlaybackError>()
     override val errors: SharedFlow<PlaybackError> = mutableErrors.asSharedFlow()
 
+    val mutableUserMessages = MutableSharedFlow<String>()
+    override val userMessages: SharedFlow<String> = mutableUserMessages.asSharedFlow()
+
     val mutableCurrentMedia = MutableStateFlow<org.lumio.core.model.media.MediaItem?>(null)
     override val currentMedia: StateFlow<org.lumio.core.model.media.MediaItem?> = mutableCurrentMedia.asStateFlow()
 

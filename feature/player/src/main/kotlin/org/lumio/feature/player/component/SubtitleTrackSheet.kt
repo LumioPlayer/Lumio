@@ -158,6 +158,11 @@ fun SubtitleTrackSheet(
     val tracks = uiState.tracksState.subtitleTracks
     val selectedTrackId = uiState.tracksState.selectedSubtitleTrackId
 
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val maxModalHeight = if (isLandscape) (configuration.screenHeightDp * 0.88f).dp.coerceAtMost(320.dp) else 520.dp
+    val tabContentHeight = if (isLandscape) (configuration.screenHeightDp * 0.55f).dp.coerceAtMost(200.dp) else 340.dp
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -169,7 +174,7 @@ fun SubtitleTrackSheet(
             modifier = Modifier
                 .widthIn(min = 320.dp, max = 440.dp)
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 480.dp)
+                .heightIn(max = maxModalHeight)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             shape = RoundedCornerShape(16.dp),
             color = Color(0xFF16161A).copy(alpha = 0.98f),
@@ -281,7 +286,7 @@ fun SubtitleTrackSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp)
+                            .heightIn(max = tabContentHeight)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
                     ) {
@@ -594,7 +599,7 @@ fun SubtitleTrackSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp)
+                            .heightIn(max = tabContentHeight)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
                     ) {
@@ -791,7 +796,7 @@ fun SubtitleTrackSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 400.dp)
+                            .heightIn(max = tabContentHeight)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
                     ) {
@@ -910,7 +915,7 @@ fun SubtitleTrackSheet(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         IconButton(
-                                            onClick = { onSetScale(((style.scale - 0.1f) * 10).roundToInt() / 10f.coerceAtLeast(0.7f)) },
+                                            onClick = { onSetScale((((style.scale - 0.1f) * 10).roundToInt() / 10f).coerceIn(0.7f, 1.8f)) },
                                             modifier = Modifier.size(28.dp),
                                         ) {
                                             Icon(
@@ -921,7 +926,7 @@ fun SubtitleTrackSheet(
                                             )
                                         }
                                         IconButton(
-                                            onClick = { onSetScale(((style.scale + 0.1f) * 10).roundToInt() / 10f.coerceAtMost(1.8f)) },
+                                            onClick = { onSetScale((((style.scale + 0.1f) * 10).roundToInt() / 10f).coerceIn(0.7f, 1.8f)) },
                                             modifier = Modifier.size(28.dp),
                                         ) {
                                             Icon(
@@ -932,6 +937,32 @@ fun SubtitleTrackSheet(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Scale Presets
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(0.8f to "80%", 1.0f to "100%", 1.2f to "120%", 1.5f to "150%").forEach { (scVal, scLabel) ->
+                                val isScSelected = kotlin.math.abs(style.scale - scVal) < 0.05f
+                                Surface(
+                                    onClick = { onSetScale(scVal) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isScSelected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = scLabel,
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isScSelected) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                        color = if (isScSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                    )
                                 }
                             }
                         }
@@ -1085,7 +1116,7 @@ fun SubtitleTrackSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp)
+                            .heightIn(max = tabContentHeight)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                     ) {

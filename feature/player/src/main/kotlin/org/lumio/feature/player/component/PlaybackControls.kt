@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,6 @@ import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import org.lumio.core.designsystem.component.player.PlayPauseMorphIcon
 import org.lumio.core.platform.util.findActivity
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import org.lumio.feature.player.PlayerQuickAction
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -169,6 +169,7 @@ fun PlaybackControls(
     onMenuOpenChange: (Boolean) -> Unit = {},
     onCycleDecoderPriority: () -> Unit = {},
     onToggleSubtitles: () -> Unit = {},
+    onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -208,6 +209,14 @@ fun PlaybackControls(
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                onUserInteraction()
+                            }
+                        }
+                    }
                     .animateEnterExit(
                         enter = slideInVertically(
                             initialOffsetY = { -it },
@@ -503,7 +512,7 @@ fun PlaybackControls(
                                     )
 
                                     DropdownMenuItem(
-                                        text = { Text("Subtitle Styling...", color = Color.White) },
+                                        text = { Text("Subtitle Settings", color = Color.White) },
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Default.Tune,
@@ -852,6 +861,14 @@ fun PlaybackControls(
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    onUserInteraction()
+                                }
+                            }
+                        }
                         .animateEnterExit(
                             enter = scaleIn(
                                 initialScale = 0.68f,
@@ -979,6 +996,14 @@ fun PlaybackControls(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    onUserInteraction()
+                                }
+                            }
+                        }
                         .animateEnterExit(
                             enter = slideInVertically(
                                 initialOffsetY = { it },
@@ -1201,9 +1226,16 @@ fun PlaybackControls(
                                     }
                                     when (action) {
                                         PlayerQuickAction.SUBTITLES -> {
+                                            val subTracks = uiState.tracksState.subtitleTracks
                                             val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
                                             IconButton(
-                                                onClick = onToggleSubtitles,
+                                                onClick = {
+                                                    if (subTracks.size > 1) {
+                                                        onShowSheet(ActiveSheet.SUBTITLE_TRACKS)
+                                                    } else {
+                                                        onToggleSubtitles()
+                                                    }
+                                                },
                                                 modifier = Modifier.size(38.dp),
                                             ) {
                                                 Icon(
@@ -1584,7 +1616,7 @@ private fun AspectRatioMenuButton(
         VideoResizeMode.FILL -> "Stretch"
         VideoResizeMode.RATIO_16_9 -> "16:9"
         VideoResizeMode.RATIO_4_3 -> "4:3"
-        VideoResizeMode.ORIGINAL -> "1:1"
+        VideoResizeMode.ORIGINAL -> "Orig"
     }
 
     Box(modifier = modifier) {

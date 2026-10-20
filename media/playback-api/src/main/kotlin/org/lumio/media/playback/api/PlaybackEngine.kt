@@ -34,6 +34,8 @@ interface PlaybackEngine {
         get() = kotlinx.coroutines.flow.MutableStateFlow(emptyList())
     val currentCuesText: StateFlow<String?>
         get() = kotlinx.coroutines.flow.MutableStateFlow(null)
+    val userMessages: SharedFlow<String>
+        get() = kotlinx.coroutines.flow.MutableSharedFlow()
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)

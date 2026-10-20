@@ -195,11 +195,6 @@ fun LumioAudioPlayer(
         animationSpec = tween(700),
         label = "secondaryColorAnim",
     )
-    val animatedDarkBase by animateColorAsState(
-        targetValue = palette.darkBaseColor,
-        animationSpec = tween(700),
-        label = "darkBaseColorAnim",
-    )
 
     var isVolumeVisible by remember { mutableStateOf(false) }
     var isDraggingVolume by remember { mutableStateOf(false) }
@@ -239,20 +234,20 @@ fun LumioAudioPlayer(
 
     val isDark = LumioTheme.colors.background.luminance() < 0.5f
     val backgroundBrush = if (isDark) {
+        // Pristine OLED backdrop with a soft, subtle ambient tint at the top app bar
         Brush.verticalGradient(
-            0.0f to animatedDominant.copy(alpha = 0.50f),
-            0.32f to animatedSecondary.copy(alpha = 0.28f),
-            0.65f to animatedDarkBase.copy(alpha = 0.88f),
-            1.0f to LumioTheme.colors.background,
+            0.0f to animatedDominant.copy(alpha = 0.16f),
+            0.25f to animatedSecondary.copy(alpha = 0.06f),
+            0.55f to Color.Transparent,
+            1.0f to Color.Transparent,
         )
     } else {
-        // Luminous modern light aesthetic: transitions from a soft pastel aura
-        // down into a pristine, high-contrast surface container with zero dark-base contamination
+        // Luminous modern light aesthetic with a soft ambient aura
         Brush.verticalGradient(
-            0.0f to animatedDominant.copy(alpha = 0.24f),
-            0.30f to animatedSecondary.copy(alpha = 0.10f),
-            0.65f to LumioTheme.colors.surfaceContainerLowest.copy(alpha = 0.85f),
-            1.0f to LumioTheme.colors.background,
+            0.0f to animatedDominant.copy(alpha = 0.14f),
+            0.30f to animatedSecondary.copy(alpha = 0.05f),
+            0.60f to Color.Transparent,
+            1.0f to Color.Transparent,
         )
     }
 
@@ -352,7 +347,7 @@ fun LumioAudioPlayer(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 1. Top Bar: Collapse Button, Centered Bigger Logo, Player Actions Menu
+            // 1. Top Bar: Collapse Button, Clean Spacious Center, Direct Search & Player Actions Menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -370,136 +365,93 @@ fun LumioAudioPlayer(
                     )
                 }
 
-                // Contextual "Playing From" header matching modern audio player standards
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp),
-                ) {
-                    Text(
-                        text = "PLAYING FROM".uppercase(),
-                        style = LumioTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.2.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = item?.folderName ?: item?.album ?: "Library",
-                        style = LumioTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = LumioTheme.colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Spacer(modifier = Modifier.weight(1f))
 
-                Box {
-                    IconButton(onClick = { showActionMenu = true }) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(onClick = onSearchClick) {
                         Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Player Actions",
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Library",
                             tint = LumioTheme.colors.onSurface,
                             modifier = Modifier.size(24.dp),
                         )
                     }
 
-                    DropdownMenu(
-                        expanded = showActionMenu,
-                        onDismissRequest = { showActionMenu = false },
-                        modifier = Modifier
-                            .background(LumioTheme.colors.surfaceContainerHigh)
-                            .heightIn(max = 340.dp),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.EQUALIZER)
-                            },
-                        )
-                        if (item?.isVideo == true) {
+                    Box {
+                        IconButton(onClick = { showActionMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Player Actions",
+                                tint = LumioTheme.colors.onSurface,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showActionMenu,
+                            onDismissRequest = { showActionMenu = false },
+                            modifier = Modifier
+                                .background(LumioTheme.colors.surfaceContainerHigh)
+                                .heightIn(max = 340.dp),
+                        ) {
                             DropdownMenuItem(
-                                text = { Text("Switch to Video", color = LumioTheme.colors.onSurface) },
+                                text = { Text("Equalizer", color = LumioTheme.colors.onSurface) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Videocam, contentDescription = null, tint = LumioTheme.colors.primary)
+                                    Icon(Icons.Default.Tune, contentDescription = null, tint = LumioTheme.colors.primary)
                                 },
                                 onClick = {
                                     showActionMenu = false
-                                    onToggleAudioMode()
+                                    onShowSheet(ActiveSheet.EQUALIZER)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Playback Speed", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Speed, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.SPEED)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sleep Timer", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Timer, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.SLEEP_TIMER)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Audio Output", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                    )
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.AUDIO_OUTPUT)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Media Information", color = LumioTheme.colors.onSurface) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onShowSheet(ActiveSheet.MEDIA_INFO)
                                 },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Lyrics", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Mic, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.LYRICS)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Audio Output", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                )
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.AUDIO_OUTPUT)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Playback Speed", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Speed, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.SPEED)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Sleep Timer", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Timer, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.SLEEP_TIMER)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Search Library", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onSearchClick()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Media Information", color = LumioTheme.colors.onSurface) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Info, contentDescription = null, tint = LumioTheme.colors.onSurfaceVariant)
-                            },
-                            onClick = {
-                                showActionMenu = false
-                                onShowSheet(ActiveSheet.MEDIA_INFO)
-                            },
-                        )
                     }
                 }
             }
@@ -602,14 +554,19 @@ fun LumioAudioPlayer(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        // Ambient radial glow behind artwork
+                        // Ambient radial glow blooming organically behind the artwork
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1.35f
+                                    scaleY = 1.35f
+                                }
                                 .background(
                                     Brush.radialGradient(
                                         colors = listOf(
-                                            animatedDominant.copy(alpha = 0.35f),
+                                            animatedDominant.copy(alpha = 0.45f),
+                                            animatedSecondary.copy(alpha = 0.18f),
                                             Color.Transparent,
                                         ),
                                     ),

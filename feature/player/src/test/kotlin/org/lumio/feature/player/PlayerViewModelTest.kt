@@ -52,6 +52,7 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun clearPlaybackPosition(mediaItemId: String) {
         positions.value = positions.value - mediaItemId
     }
+    override suspend fun updateLastPlayed(mediaItemId: String, timestamp: Long) {}
     override suspend fun toggleFavorite(mediaItemId: String) {
         val current = favorites.value
         if (current.any { it.id == mediaItemId }) {
@@ -67,8 +68,10 @@ private class FakeMediaRepository : MediaRepository {
     override fun getPlaylists(): Flow<List<Playlist>> = flowOf(emptyList())
     override fun getPlaylist(id: String): Flow<Playlist?> = flowOf(null)
     override suspend fun createPlaylist(title: String, description: String?): String = "p1"
+    override suspend fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>, description: String?): String = "p1"
     override suspend fun deletePlaylist(id: String) {}
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
+    override suspend fun addMediaListToPlaylist(playlistId: String, mediaItemIds: List<String>) {}
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) {}
     override suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int) {}
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = flowOf(emptyList())
@@ -430,6 +433,27 @@ class PlayerViewModelTest {
         // Video resumes from saved position with 3-second context rewind (45s - 3s = 42s), prompt is suppressed
         assertThat(mockEngine.position.value).isEqualTo(42.seconds)
         assertThat(viewModel.uiState.value.resumePromptPositionMs).isNull()
+    }
+
+    @Test
+    fun loadMedia_activeQueueItem_resumesFromSavedPosition() = runTest(testDispatcher) {
+        val videoItem1 = MediaItem(id = "vid-q1", title = "Video 1", mimeType = "video/mp4")
+        val videoItem2 = MediaItem(id = "vid-q2", title = "Video 2", mimeType = "video/mp4")
+        val savedPosition2 = PlaybackPosition(mediaItemId = "vid-q2", positionMs = 50_000L, durationMs = 200_000L)
+
+        fakeMediaRepo.items.value = listOf(videoItem1, videoItem2)
+        fakeMediaRepo.positions.value = mapOf("vid-q2" to savedPosition2)
+
+        // Seed mock engine active queue
+        mockEngine.mutableQueue.value = listOf(videoItem1, videoItem2)
+
+        // Load videoItem2 which already exists within active queue
+        viewModel.loadMedia("vid-q2")
+        runCurrent()
+
+        // Must resume from saved position with 3-second context rewind (50s - 3s = 47s)
+        assertThat(mockEngine.position.value).isEqualTo(47.seconds)
+        assertThat(viewModel.uiState.value.mediaItem).isEqualTo(videoItem2)
     }
 
     @Test
