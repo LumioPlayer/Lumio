@@ -12,7 +12,6 @@ sealed interface SettingsDialog {
     data object DecoderPriority : SettingsDialog
     data object ViewMode : SettingsDialog
     data object ClearHistoryConfirm : SettingsDialog
-    data object Trash : SettingsDialog
     data object StorageDetective : SettingsDialog
     data object Telemetry : SettingsDialog
     data object Licenses : SettingsDialog

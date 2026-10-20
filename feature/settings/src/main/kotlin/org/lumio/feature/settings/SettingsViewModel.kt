@@ -30,12 +30,6 @@ class SettingsViewModel @Inject constructor(
         initialValue = UserPreferences(),
     )
 
-    val trashItems: StateFlow<List<MediaItem>> = mediaRepository.getTrashItems().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
-
     private val _storageAudit = MutableStateFlow<StorageAuditResult?>(null)
     val storageAudit: StateFlow<StorageAuditResult?> = _storageAudit.asStateFlow()
 
@@ -184,20 +178,6 @@ class SettingsViewModel @Inject constructor(
             } finally {
                 _isRescanning.value = false
             }
-        }
-    }
-
-    fun restoreFromTrash(item: MediaItem) {
-        viewModelScope.launch {
-            mediaRepository.restoreFromTrash(item.id)
-            _actionFeedback.value = "Restored '${item.title}' to library"
-        }
-    }
-
-    fun emptyTrash() {
-        viewModelScope.launch {
-            mediaRepository.emptyTrash()
-            _actionFeedback.value = "Trash emptied permanently"
         }
     }
 

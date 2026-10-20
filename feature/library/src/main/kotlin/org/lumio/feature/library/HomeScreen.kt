@@ -219,10 +219,6 @@ fun HomeRoute(
         onDeleteMedia = executeDeleteMedia,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
-        onMoveToTrash = { item ->
-            viewModel.moveToTrash(item)
-            android.widget.Toast.makeText(context, "Moved to Trash (safe for 7 days)", android.widget.Toast.LENGTH_SHORT).show()
-        },
         onRefresh = requestPermissionOrRescan,
         onRequestPermission = {
             permissionLauncher.launch(PermissionUtils.getRequiredMediaPermissions())
@@ -252,7 +248,6 @@ fun HomeScreen(
     onDeleteMedia: (MediaItem) -> Unit = {},
     onAddToPlaylist: (org.lumio.core.model.playlist.Playlist, MediaItem) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
-    onMoveToTrash: (MediaItem) -> Unit = {},
     onRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -494,7 +489,6 @@ fun HomeScreen(
             onDetails = { onMediaDetailsClick(item) },
             onDelete = { onDeleteMedia(item) },
             onAddToPlaylist = { addToPlaylistItem = item },
-            onMoveToTrash = { onMoveToTrash(item) },
         )
     }
 

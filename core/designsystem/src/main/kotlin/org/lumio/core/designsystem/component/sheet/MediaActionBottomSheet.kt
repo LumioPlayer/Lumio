@@ -55,7 +55,6 @@ fun MediaActionBottomSheet(
     onPlayAsAudio: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
-    onMoveToTrash: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LumioBottomSheet(
@@ -149,22 +148,10 @@ fun MediaActionBottomSheet(
                 )
             }
 
-            // Move to Trash
-            if (onMoveToTrash != null) {
-                MediaActionRow(
-                    icon = Icons.Default.DeleteOutline,
-                    label = "Move to trash",
-                    onClick = {
-                        onDismiss()
-                        onMoveToTrash()
-                    },
-                )
-            }
-
             // Delete Action
             MediaActionRow(
                 icon = Icons.Default.Delete,
-                label = "Delete permanently",
+                label = "Delete",
                 iconTint = LumioTheme.colors.error,
                 textColor = LumioTheme.colors.error,
                 onClick = {

@@ -74,7 +74,6 @@ import org.lumio.data.datastore.model.UserPreferences
 import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.feature.settings.dialog.SettingsDialog
 import org.lumio.feature.settings.dialog.StorageDetectiveDialog
-import org.lumio.feature.settings.dialog.TrashBinDialog
 import java.util.Locale
 
 @Composable
@@ -85,7 +84,6 @@ fun SettingsRoute(
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isRescanning by viewModel.isRescanning.collectAsStateWithLifecycle()
-    val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
     val storageAudit by viewModel.storageAudit.collectAsStateWithLifecycle()
     val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.actionFeedback.collectAsStateWithLifecycle()
@@ -118,7 +116,6 @@ fun SettingsRoute(
         SettingsScreen(
             prefs = prefs,
             isRescanning = isRescanning,
-            trashItems = trashItems,
             storageAudit = storageAudit,
             isAuditing = isAuditing,
             onThemeChange = viewModel::setTheme,
@@ -140,8 +137,6 @@ fun SettingsRoute(
             onClearWatchHistory = viewModel::clearWatchHistory,
             onRescanMedia = viewModel::rescanMedia,
             onViewModeChange = viewModel::setViewMode,
-            onRestoreFromTrash = viewModel::restoreFromTrash,
-            onEmptyTrash = viewModel::emptyTrash,
             onAuditStorage = viewModel::auditStorage,
             onCleanGhosts = viewModel::cleanGhosts,
             onDeleteDuplicate = { item ->
@@ -161,7 +156,6 @@ fun SettingsRoute(
 fun SettingsScreen(
     prefs: UserPreferences,
     isRescanning: Boolean,
-    trashItems: List<MediaItem> = emptyList(),
     storageAudit: StorageAuditResult? = null,
     isAuditing: Boolean = false,
     onThemeChange: (ThemeConfig) -> Unit,
@@ -183,8 +177,6 @@ fun SettingsScreen(
     onClearWatchHistory: () -> Unit,
     onRescanMedia: () -> Unit,
     onViewModeChange: (String) -> Unit = {},
-    onRestoreFromTrash: (MediaItem) -> Unit = {},
-    onEmptyTrash: () -> Unit = {},
     onAuditStorage: () -> Unit = {},
     onCleanGhosts: () -> Unit = {},
     onDeleteDuplicate: (MediaItem) -> Unit = {},
@@ -357,13 +349,6 @@ fun SettingsScreen(
                             }
                             activeDialog = SettingsDialog.StorageDetective
                         },
-                    )
-                    SettingsDivider()
-                    SettingsClickableItem(
-                        title = "Trash Bin (7-Day Safety Net)",
-                        subtitle = if (trashItems.isEmpty()) "Empty • Deleted items stay safe for 7 days"
-                        else "${trashItems.size} item(s) pending auto-purge",
-                        onClick = { activeDialog = SettingsDialog.Trash },
                     )
                     SettingsDivider()
                     SettingsSwitchItem(
@@ -592,14 +577,6 @@ fun SettingsScreen(
                     }
                 },
                 containerColor = LumioTheme.colors.surfaceContainerHigh,
-            )
-        }
-        SettingsDialog.Trash -> {
-            TrashBinDialog(
-                items = trashItems,
-                onRestore = onRestoreFromTrash,
-                onEmptyTrash = onEmptyTrash,
-                onDismiss = { activeDialog = null },
             )
         }
         SettingsDialog.StorageDetective -> {

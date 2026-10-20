@@ -231,15 +231,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun moveToTrash(item: org.lumio.core.model.media.MediaItem) {
-        viewModelScope.launch {
-            if (playbackEngine?.currentMedia?.value?.id == item.id) {
-                playbackEngine.stop()
-            }
-            mediaRepository.moveToTrash(item.id)
-        }
-    }
-
     val playlists: StateFlow<List<org.lumio.core.model.playlist.Playlist>> = mediaRepository.getPlaylists().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
