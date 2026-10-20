@@ -33,11 +33,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -190,30 +192,6 @@ class VideosViewModel @Inject constructor(
         initialValue = emptyList(),
     )
 
-    val resumeVideo: StateFlow<Pair<MediaItem, PlaybackPosition>?> = combine(
-        allVideos,
-        positions,
-        userDataRepository.userPreferences,
-    ) { videos, posMap, prefs ->
-        val videoMap = videos.associateBy { it.id }
-        val minRatio = prefs.playback.resumeMinPercent / 100f
-        val maxRatio = prefs.playback.resumeMaxPercent / 100f
-        posMap.values
-            .filter { pos ->
-                val total = pos.durationMs
-                total > 0 && (pos.positionMs.toFloat() / total.toFloat()) in minRatio..maxRatio
-            }
-            .maxByOrNull { it.updatedAt }
-            ?.let { pos ->
-                val item = videoMap[pos.mediaItemId]
-                if (item != null) item to pos else null
-            }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = null,
-    )
-
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.videoViewMode }
         .stateIn(
@@ -295,10 +273,21 @@ class VideosViewModel @Inject constructor(
         }
     }
 
+    fun addMultipleToPlaylist(playlistId: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.addMediaListToPlaylist(playlistId, mediaItemIds)
+        }
+    }
+
     fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
         viewModelScope.launch {
-            val playlistId = mediaRepository.createPlaylist(title)
-            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            mediaRepository.createPlaylistWithMedia(title, listOf(mediaItemId))
+        }
+    }
+
+    fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.createPlaylistWithMedia(title, mediaItemIds)
         }
     }
 
@@ -342,7 +331,7 @@ class VideosViewModel @Inject constructor(
 fun VideosRoute(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onPlayAsAudio: (MediaItem) -> Unit = {},
@@ -353,7 +342,6 @@ fun VideosRoute(
     val videos by viewModel.filteredVideos.collectAsStateWithLifecycle()
     val videoFolders by viewModel.videoFolders.collectAsStateWithLifecycle()
     val positions by viewModel.positions.collectAsStateWithLifecycle()
-    val resumeVideo by viewModel.resumeVideo.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -375,7 +363,6 @@ fun VideosRoute(
         videos = videos,
         folders = videoFolders,
         positions = positions,
-        resumeVideo = resumeVideo,
         playlists = playlists,
         categories = viewModel.categories,
         selectedCategory = selectedCategory,
@@ -392,9 +379,9 @@ fun VideosRoute(
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, items ->
-            items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+            viewModel.addMultipleToPlaylist(playlist.id, items.map { it.id })
         },
-        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onCreatePlaylistAndAdd = { title, items -> viewModel.createPlaylistWithMedia(title, items.map { it.id }) },
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -422,7 +409,6 @@ fun VideosScreen(
     videos: List<MediaItem>,
     folders: List<Folder>,
     positions: Map<String, PlaybackPosition>,
-    resumeVideo: Pair<MediaItem, PlaybackPosition>?,
     playlists: List<Playlist> = emptyList(),
     categories: List<String>,
     selectedCategory: String,
@@ -432,7 +418,7 @@ fun VideosScreen(
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onPlayAsAudio: (MediaItem) -> Unit = {},
@@ -441,7 +427,7 @@ fun VideosScreen(
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
-    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -474,12 +460,43 @@ fun VideosScreen(
     }
 
     val isSelectionActive = selectedItemIds.isNotEmpty()
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val displayedVideos = remember(videos, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            videos.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.folderName.contains(q, ignoreCase = true)
+            }
+        } else {
+            videos
+        }
+    }
+
+    val displayedFolders = remember(folders, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            folders.filter {
+                it.name.contains(q, ignoreCase = true)
+            }
+        } else {
+            folders
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(isSelectionActive) {
         onSelectionModeActiveChanged(isSelectionActive)
     }
 
-    BackHandler(enabled = selectedItemIds.isNotEmpty()) {
-        selectedItemIds = emptySet()
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || isSearchActive) {
+        if (selectedItemIds.isNotEmpty()) {
+            selectedItemIds = emptySet()
+        } else if (isSearchActive) {
+            isSearchActive = false
+            searchQuery = ""
+        }
     }
 
     // Rename Dialog
@@ -549,7 +566,7 @@ fun VideosScreen(
                 selectedItemIds = emptySet()
             },
             onCreatePlaylist = { name ->
-                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                onCreatePlaylistAndAdd(name, targetItems)
                 batchPlaylistTargetItems = null
                 selectedItemIds = emptySet()
             },
@@ -565,7 +582,7 @@ fun VideosScreen(
                 playlistTargetItem = null
             },
             onCreatePlaylist = { name ->
-                onCreatePlaylistAndAdd(name, target)
+                onCreatePlaylistAndAdd(name, listOf(target))
                 playlistTargetItem = null
             },
             onDismiss = { playlistTargetItem = null },
@@ -630,8 +647,18 @@ fun VideosScreen(
             LumioTopBar(
                 title = "Videos",
                 subtitle = "${videos.size} videos",
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onSearchActiveChange = { isSearchActive = it },
+                searchPlaceholder = "Search videos & folders...",
+                onSearchImeAction = {
+                    if (searchQuery.isNotBlank()) {
+                        onSearchClick(searchQuery)
+                    }
+                },
                 actions = {
-                    IconButton(onClick = onSearchClick) {
+                    IconButton(onClick = { isSearchActive = true }) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search Videos",
@@ -696,30 +723,64 @@ fun VideosScreen(
             }
         }
 
-        // Resume Watching Card (Hero Banner) when viewing All category
-        if (selectedCategory == "All" && resumeVideo != null) {
-            val (media, pos) = resumeVideo
-            ResumeWatchingBanner(
-                mediaItem = media,
-                position = pos,
-                onClick = { onMediaClick(media) },
-                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-            )
+        // Search in All Media Library Bridge Banner (VLC style)
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = LumioTheme.colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
+                    .clickable { onSearchClick(searchQuery) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Search for \"$searchQuery\" in all library",
+                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
 
         val isFoldersTab = selectedCategory == "Folders"
 
-        if (isLoading && videos.isEmpty() && folders.isEmpty()) {
+        if (isLoading && displayedVideos.isEmpty() && displayedFolders.isEmpty()) {
             if (isFoldersTab) {
                 FoldersSkeleton(viewMode = viewMode)
             } else {
                 MediaListItemSkeleton()
             }
         } else if (isFoldersTab) {
-            if (folders.isEmpty()) {
+            if (displayedFolders.isEmpty()) {
+                val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No folders matching '$searchQuery'" else "No folders containing video files found on this device."
                 EmptyState(
                     title = "No Video Folders",
-                    description = "No folders containing video files found on this device.",
+                    description = emptySubtitle,
                 )
             } else {
                 when (viewMode) {
@@ -728,7 +789,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(folders, key = { it.id }) { folder ->
+                            items(displayedFolders, key = { it.id }) { folder ->
                                 FolderListItem(
                                     folder = folder,
                                     onClick = onFolderClick,
@@ -742,7 +803,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(folders, key = { it.id }) { folder ->
+                            items(displayedFolders, key = { it.id }) { folder ->
                                 FolderDetailedListItem(
                                     folder = folder,
                                     onClick = onFolderClick,
@@ -764,7 +825,7 @@ fun VideosScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(folders, key = { it.id }) { folder ->
+                            items(displayedFolders, key = { it.id }) { folder ->
                                 FolderCard(
                                     folder = folder,
                                     onClick = onFolderClick,
@@ -775,10 +836,11 @@ fun VideosScreen(
                 }
             }
         } else {
-            if (videos.isEmpty()) {
+            if (displayedVideos.isEmpty()) {
+                val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos matching '$selectedCategory' found on this device."
                 EmptyState(
                     title = "No $selectedCategory Videos",
-                    description = "No videos matching '$selectedCategory' found on this device.",
+                    description = emptySubtitle,
                 )
             } else {
                 when (viewMode) {
@@ -787,7 +849,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(videos, key = { it.id }) { item ->
+                            items(displayedVideos, key = { it.id }) { item ->
                                 MediaListItem(
                                     mediaItem = item,
                                     onClick = { clickedItem ->
@@ -813,7 +875,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(videos, key = { it.id }) { item ->
+                            items(displayedVideos, key = { it.id }) { item ->
                                 MediaDetailedListItem(
                                     mediaItem = item,
                                     onClick = { clickedItem ->
@@ -847,7 +909,7 @@ fun VideosScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(videos, key = { it.id }) { item ->
+                            items(displayedVideos, key = { it.id }) { item ->
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = { clickedItem ->
@@ -900,108 +962,5 @@ fun VideosScreen(
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp),
         )
-    }
-}
-
-@Composable
-private fun ResumeWatchingBanner(
-    mediaItem: MediaItem,
-    position: PlaybackPosition,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val progress = position.progressPercentage / 100f
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        shape = LumioTheme.customShapes.cardLarge,
-        color = LumioTheme.colors.surfaceContainerHigh,
-        tonalElevation = 2.dp,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 84.dp, height = 52.dp)
-                        .clip(LumioTheme.customShapes.control)
-                        .background(LumioTheme.colors.surfaceContainerHighest),
-                ) {
-                    AsyncImage(
-                        model = mediaItem.uri.ifBlank { mediaItem.path },
-                        contentDescription = mediaItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.3f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.size(26.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.onPrimary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "RESUME WATCHING",
-                        style = LumioTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                        ),
-                        color = LumioTheme.colors.primary,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = mediaItem.title,
-                        style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = LumioTheme.colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val remainingMs = (position.durationMs - position.positionMs).coerceAtLeast(0L)
-                    val remainingMin = remainingMs / 60_000L
-                    val timeText = if (remainingMin > 0) "$remainingMin min left" else "Almost finished"
-                    Text(
-                        text = timeText,
-                        style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                }
-            }
-
-            if (progress > 0f) {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp),
-                    color = LumioTheme.colors.primary,
-                    trackColor = LumioTheme.colors.surfaceContainerHighest,
-                )
-            }
-        }
     }
 }

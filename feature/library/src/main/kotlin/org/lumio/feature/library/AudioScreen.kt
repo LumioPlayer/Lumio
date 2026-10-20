@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Album
@@ -285,10 +286,21 @@ class AudioViewModel @Inject constructor(
         }
     }
 
+    fun addMultipleToPlaylist(playlistId: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.addMediaListToPlaylist(playlistId, mediaItemIds)
+        }
+    }
+
     fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
         viewModelScope.launch {
-            val playlistId = mediaRepository.createPlaylist(title)
-            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            mediaRepository.createPlaylistWithMedia(title, listOf(mediaItemId))
+        }
+    }
+
+    fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.createPlaylistWithMedia(title, mediaItemIds)
         }
     }
 
@@ -332,7 +344,7 @@ class AudioViewModel @Inject constructor(
 fun AudioRoute(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
@@ -382,9 +394,9 @@ fun AudioRoute(
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, items ->
-            items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+            viewModel.addMultipleToPlaylist(playlist.id, items.map { it.id })
         },
-        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onCreatePlaylistAndAdd = { title, items -> viewModel.createPlaylistWithMedia(title, items.map { it.id }) },
         onPlayQueue = viewModel::playQueue,
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
@@ -413,7 +425,7 @@ fun AudioRoute(
 fun MusicRoute(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
@@ -446,7 +458,7 @@ fun AudioScreen(
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
@@ -454,7 +466,7 @@ fun AudioScreen(
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
-    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -490,15 +502,66 @@ fun AudioScreen(
     }
 
     val isSelectionActive = selectedItemIds.isNotEmpty()
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val displayedSongs = remember(songs, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            songs.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    (it.artist?.contains(q, ignoreCase = true) == true) ||
+                    (it.album?.contains(q, ignoreCase = true) == true)
+            }
+        } else {
+            songs
+        }
+    }
+    val displayedAlbums = remember(albums, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            albums.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    (it.artist?.contains(q, ignoreCase = true) == true)
+            }
+        } else {
+            albums
+        }
+    }
+    val displayedArtists = remember(artists, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            artists.filter {
+                it.name.contains(q, ignoreCase = true)
+            }
+        } else {
+            artists
+        }
+    }
+    val displayedFolders = remember(folders, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            folders.filter {
+                it.name.contains(q, ignoreCase = true)
+            }
+        } else {
+            folders
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(isSelectionActive) {
         onSelectionModeActiveChanged(isSelectionActive)
     }
 
-    BackHandler(enabled = selectedItemIds.isNotEmpty() || activeAlbumDetail != null || activeArtistDetail != null) {
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || activeAlbumDetail != null || activeArtistDetail != null || isSearchActive) {
         when {
+            selectedItemIds.isNotEmpty() -> selectedItemIds = emptySet()
+            isSearchActive -> {
+                isSearchActive = false
+                searchQuery = ""
+            }
             activeAlbumDetail != null -> activeAlbumDetail = null
             activeArtistDetail != null -> activeArtistDetail = null
-            else -> selectedItemIds = emptySet()
         }
     }
 
@@ -569,7 +632,7 @@ fun AudioScreen(
                 selectedItemIds = emptySet()
             },
             onCreatePlaylist = { name ->
-                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                onCreatePlaylistAndAdd(name, targetItems)
                 batchPlaylistTargetItems = null
                 selectedItemIds = emptySet()
             },
@@ -585,7 +648,7 @@ fun AudioScreen(
                 playlistTargetItem = null
             },
             onCreatePlaylist = { name ->
-                onCreatePlaylistAndAdd(name, target)
+                onCreatePlaylistAndAdd(name, listOf(target))
                 playlistTargetItem = null
             },
             onDismiss = { playlistTargetItem = null },
@@ -884,8 +947,18 @@ fun AudioScreen(
             LumioTopBar(
                 title = "Audio",
                 subtitle = "${songs.size} tracks",
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onSearchActiveChange = { isSearchActive = it },
+                searchPlaceholder = "Search tracks, albums, artists...",
+                onSearchImeAction = {
+                    if (searchQuery.isNotBlank()) {
+                        onSearchClick(searchQuery)
+                    }
+                },
                 actions = {
-                    IconButton(onClick = onSearchClick) {
+                    IconButton(onClick = { isSearchActive = true }) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search Audio",
@@ -893,30 +966,30 @@ fun AudioScreen(
                         )
                     }
 
-                IconButton(
-                    onClick = {
-                        val nextMode = when (viewMode) {
-                            "LIST" -> "DETAILED"
-                            "DETAILED" -> "GRID"
-                            else -> "LIST"
+                    IconButton(
+                        onClick = {
+                            val nextMode = when (viewMode) {
+                                "LIST" -> "DETAILED"
+                                "DETAILED" -> "GRID"
+                                else -> "LIST"
+                            }
+                            onViewModeChange(nextMode)
+                        },
+                    ) {
+                        val icon = when (viewMode) {
+                            "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                            "DETAILED" -> Icons.Default.ViewStream
+                            else -> Icons.Default.GridView
                         }
-                        onViewModeChange(nextMode)
-                    },
-                ) {
-                    val icon = when (viewMode) {
-                        "LIST" -> Icons.AutoMirrored.Filled.ViewList
-                        "DETAILED" -> Icons.Default.ViewStream
-                        else -> Icons.Default.GridView
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = "View Mode",
+                            tint = LumioTheme.colors.onSurface,
+                        )
                     }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = "View Mode",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-            },
-        )
-    }
+                },
+            )
+        }
 
         // Hero Controls Bar: "Play All" and "Shuffle"
         if (songs.isNotEmpty()) {
@@ -1024,15 +1097,60 @@ fun AudioScreen(
             }
         }
 
-        if (isLoading && songs.isEmpty()) {
+        // Search in All Media Library Bridge Banner (VLC style)
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = LumioTheme.colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
+                    .clickable { onSearchClick(searchQuery) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Search for \"$searchQuery\" in all library",
+                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = LumioTheme.colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+
+        if (isLoading && displayedSongs.isEmpty()) {
             MediaListItemSkeleton()
         } else {
             when (selectedCategory) {
                 "Albums" -> {
-                    if (albums.isEmpty()) {
+                    if (displayedAlbums.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No albums matching '$searchQuery'" else "No audio albums found on this device."
                         EmptyState(
                             title = "No Albums",
-                            description = "No audio albums found on this device.",
+                            description = emptySub,
                         )
                     } else {
                         LazyVerticalGrid(
@@ -1047,7 +1165,7 @@ fun AudioScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(albums, key = { it.name }) { album ->
+                            items(displayedAlbums, key = { it.name }) { album ->
                                 AlbumCard(
                                     album = album,
                                     onClick = {
@@ -1059,17 +1177,18 @@ fun AudioScreen(
                     }
                 }
                 "Artists" -> {
-                    if (artists.isEmpty()) {
+                    if (displayedArtists.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No artists matching '$searchQuery'" else "No artists found in audio library."
                         EmptyState(
                             title = "No Artists",
-                            description = "No artists found in audio library.",
+                            description = emptySub,
                         )
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(artists, key = { it.name }) { artist ->
+                            items(displayedArtists, key = { it.name }) { artist ->
                                 ArtistListItem(
                                     artist = artist,
                                     onClick = {
@@ -1082,10 +1201,11 @@ fun AudioScreen(
                     }
                 }
                 "Folders" -> {
-                    if (folders.isEmpty()) {
+                    if (displayedFolders.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No folders matching '$searchQuery'" else "No folders containing audio files found on this device."
                         EmptyState(
                             title = "No Audio Folders",
-                            description = "No folders containing audio files found on this device.",
+                            description = emptySub,
                         )
                     } else {
                         when (viewMode) {
@@ -1094,7 +1214,7 @@ fun AudioScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(folders, key = { it.id }) { folder ->
+                                    items(displayedFolders, key = { it.id }) { folder ->
                                         FolderListItem(
                                             folder = folder,
                                             onClick = onFolderClick,
@@ -1108,7 +1228,7 @@ fun AudioScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(folders, key = { it.id }) { folder ->
+                                    items(displayedFolders, key = { it.id }) { folder ->
                                         FolderDetailedListItem(
                                             folder = folder,
                                             onClick = onFolderClick,
@@ -1130,7 +1250,7 @@ fun AudioScreen(
                                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(folders, key = { it.id }) { folder ->
+                                    items(displayedFolders, key = { it.id }) { folder ->
                                         FolderCard(
                                             folder = folder,
                                             onClick = onFolderClick,
@@ -1143,10 +1263,11 @@ fun AudioScreen(
                 }
                 else -> {
                     // "All Tracks"
-                    if (songs.isEmpty()) {
+                    if (displayedSongs.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No tracks matching '$searchQuery'" else "No playable audio tracks found on this device."
                         EmptyState(
                             title = "No Audio Found",
-                            description = "No playable audio tracks found on this device.",
+                            description = emptySub,
                         )
                     } else {
                         when (viewMode) {
@@ -1163,15 +1284,15 @@ fun AudioScreen(
                                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(songs, key = { it.id }) { item ->
+                                    items(displayedSongs, key = { it.id }) { item ->
                                         MediaCard(
                                             mediaItem = item,
                                             onClick = { clickedItem ->
                                                 if (selectedItemIds.isNotEmpty()) {
                                                     selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                                                 } else {
-                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
-                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
+                                                    val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
                                                     onMediaClick(clickedItem)
                                                 }
                                             },
@@ -1189,15 +1310,15 @@ fun AudioScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(songs, key = { it.id }) { item ->
+                                    items(displayedSongs, key = { it.id }) { item ->
                                         MediaDetailedListItem(
                                             mediaItem = item,
                                             onClick = { clickedItem ->
                                                 if (selectedItemIds.isNotEmpty()) {
                                                     selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                                                 } else {
-                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
-                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
+                                                    val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
                                                     onMediaClick(clickedItem)
                                                 }
                                             },
@@ -1217,15 +1338,15 @@ fun AudioScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(songs, key = { it.id }) { item ->
+                                    items(displayedSongs, key = { it.id }) { item ->
                                         MediaListItem(
                                             mediaItem = item,
                                             onClick = { clickedItem ->
                                                 if (selectedItemIds.isNotEmpty()) {
                                                     selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                                                 } else {
-                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
-                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
+                                                    val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
                                                     onMediaClick(clickedItem)
                                                 }
                                             },

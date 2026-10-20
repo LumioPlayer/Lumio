@@ -178,4 +178,7 @@ interface MediaDao {
 
     @Query("DELETE FROM media_items WHERE id NOT IN (:validIds)")
     suspend fun deleteStaleItems(validIds: List<String>)
+
+    @Query("UPDATE media_items SET lastPlayedAt = :timestamp, playCount = playCount + 1 WHERE id = :id OR uri = :id OR path = :id")
+    suspend fun updateLastPlayed(id: String, timestamp: Long)
 }

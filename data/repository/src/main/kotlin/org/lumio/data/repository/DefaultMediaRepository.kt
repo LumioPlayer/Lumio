@@ -222,6 +222,7 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun savePlaybackPosition(position: PlaybackPosition) = withContext(ioDispatcher) {
         playbackPositionDao.upsertPosition(position.asEntity())
+        mediaDao.updateLastPlayed(position.mediaItemId, position.updatedAt)
         val completedPct = if (position.durationMs > 0) {
             (position.positionMs.toFloat() / position.durationMs.toFloat()).coerceIn(0f, 1f)
         } else {
@@ -239,6 +240,10 @@ class DefaultMediaRepository @Inject constructor(
 
     override suspend fun clearPlaybackPosition(mediaItemId: String) = withContext(ioDispatcher) {
         playbackPositionDao.deletePosition(mediaItemId)
+    }
+
+    override suspend fun updateLastPlayed(mediaItemId: String, timestamp: Long) = withContext(ioDispatcher) {
+        mediaDao.updateLastPlayed(mediaItemId, timestamp)
     }
 
     override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
@@ -278,12 +283,24 @@ class DefaultMediaRepository @Inject constructor(
         } catch (_: Exception) {}
         val existingItems = mediaDao.getAllMediaItems().first()
         val existingLookup = mutableMapOf<String, String>()
+        val existingMap = existingItems.associateBy { it.id }
         existingItems.forEach { entity ->
             if (entity.uri.isNotBlank()) existingLookup[entity.uri] = entity.id
             if (entity.path.isNotBlank()) existingLookup[entity.path] = entity.id
         }
         val result = mediaStoreScanner.performFullScan(existingLookup)
-        mediaDao.upsertMediaItems(result.items)
+        val mergedItems = result.items.map { item ->
+            val existing = existingMap[item.id]
+            if (existing != null && (existing.lastPlayedAt != null || existing.playCount > 0)) {
+                item.copy(
+                    lastPlayedAt = existing.lastPlayedAt,
+                    playCount = existing.playCount,
+                )
+            } else {
+                item
+            }
+        }
+        mediaDao.upsertMediaItems(mergedItems)
         mediaDao.upsertMediaFiles(result.files)
         folderDao.upsertFolders(result.folders)
 
@@ -338,17 +355,34 @@ class DefaultMediaRepository @Inject constructor(
     override fun getPlaylist(id: String): Flow<Playlist?> =
         playlistDao.getPlaylist(id).map { it?.asExternalModel() }
 
-    override suspend fun createPlaylist(title: String, description: String?): String = withContext(ioDispatcher) {
+    override suspend fun createPlaylist(title: String, description: String?): String =
+        createPlaylistWithMedia(title, emptyList(), description)
+
+    override suspend fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>, description: String?): String = withContext(ioDispatcher) {
+        val trimmed = title.trim()
+        val finalTitle = if (trimmed.isBlank()) "New Playlist" else trimmed
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val entity = PlaylistEntity(
             id = id,
-            title = title,
+            title = finalTitle,
             description = description,
             createdAt = now,
             updatedAt = now,
         )
         playlistDao.upsertPlaylist(entity)
+        if (mediaItemIds.isNotEmpty()) {
+            val distinctIds = mediaItemIds.distinct()
+            val entries = distinctIds.mapIndexed { idx, mediaId ->
+                PlaylistEntryEntity(
+                    playlistId = id,
+                    mediaItemId = mediaId,
+                    position = idx,
+                    addedAt = now,
+                )
+            }
+            playlistDao.insertEntries(entries)
+        }
         id
     }
 
@@ -356,16 +390,26 @@ class DefaultMediaRepository @Inject constructor(
         playlistDao.deletePlaylist(id)
     }
 
-    override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+    override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) =
+        addMediaListToPlaylist(playlistId, listOf(mediaItemId))
+
+    override suspend fun addMediaListToPlaylist(playlistId: String, mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        if (mediaItemIds.isEmpty()) return@withContext
         val existing = playlistDao.getEntries(playlistId)
-        val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
-        val entry = PlaylistEntryEntity(
-            playlistId = playlistId,
-            mediaItemId = mediaItemId,
-            position = nextPos,
-            addedAt = System.currentTimeMillis(),
-        )
-        playlistDao.insertEntries(listOf(entry))
+        val existingSet = existing.map { it.mediaItemId }.toSet()
+        val newItems = mediaItemIds.distinct().filter { it !in existingSet }
+        if (newItems.isEmpty()) return@withContext
+        var startPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+        val now = System.currentTimeMillis()
+        val entries = newItems.map { mediaId ->
+            PlaylistEntryEntity(
+                playlistId = playlistId,
+                mediaItemId = mediaId,
+                position = startPos++,
+                addedAt = now,
+            )
+        }
+        playlistDao.insertEntries(entries)
     }
 
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
@@ -387,48 +431,18 @@ class DefaultMediaRepository @Inject constructor(
     override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
         playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
 
-    // --- Trash (7-day safety net) ---
-    override fun getTrashItems(): Flow<List<MediaItem>> =
-        combine(
-            mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
-            trashDao.getTrashedIds(),
-        ) { items, trashed ->
-            val trashedSet = trashed.toHashSet()
-            items.filter { it.id in trashedSet }
-        }
+    // --- Trash (Deprecated - direct permanent deletion used) ---
+    override fun getTrashItems(): Flow<List<MediaItem>> = kotlinx.coroutines.flow.flowOf(emptyList())
 
     override suspend fun moveToTrash(mediaItemId: String) = withContext(ioDispatcher) {
-        val item = mediaDao.getMediaItemWithDetails(mediaItemId).first()
-        val originalPath = item?.files?.firstOrNull()?.path
-        trashDao.insertTrash(
-            TrashEntity(
-                mediaItemId = mediaItemId,
-                trashedAt = System.currentTimeMillis(),
-                originalPath = originalPath,
-            ),
-        )
+        deleteMediaItem(mediaItemId)
     }
 
-    override suspend fun restoreFromTrash(mediaItemId: String) = withContext(ioDispatcher) {
-        trashDao.restoreItem(mediaItemId)
-    }
+    override suspend fun restoreFromTrash(mediaItemId: String) = Unit
 
-    override suspend fun emptyTrash() = withContext(ioDispatcher) {
-        val trashedIds = trashDao.getTrashedIdList()
-        trashedIds.forEach { id ->
-            deleteMediaItem(id)
-        }
-        trashDao.emptyTrash()
-    }
+    override suspend fun emptyTrash() = Unit
 
-    override suspend fun purgeOldTrash(retentionDays: Int) = withContext(ioDispatcher) {
-        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(retentionDays.toLong())
-        val expired = trashDao.getExpiredTrash(cutoff)
-        expired.forEach { item ->
-            deleteMediaItem(item.mediaItemId)
-        }
-        trashDao.deleteExpiredTrash(cutoff)
-    }
+    override suspend fun purgeOldTrash(retentionDays: Int) = Unit
 
 
 

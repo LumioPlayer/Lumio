@@ -166,10 +166,21 @@ class FolderViewModel @Inject constructor(
         }
     }
 
+    fun addMultipleToPlaylist(playlistId: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.addMediaListToPlaylist(playlistId, mediaItemIds)
+        }
+    }
+
     fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
         viewModelScope.launch {
-            val playlistId = mediaRepository.createPlaylist(title)
-            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            mediaRepository.createPlaylistWithMedia(title, listOf(mediaItemId))
+        }
+    }
+
+    fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.createPlaylistWithMedia(title, mediaItemIds)
         }
     }
 
@@ -251,9 +262,9 @@ fun FolderRoute(
         onPlayAsAudio = onPlayAsAudio,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, mediaItems ->
-            mediaItems.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+            viewModel.addMultipleToPlaylist(playlist.id, mediaItems.map { it.id })
         },
-        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onCreatePlaylistAndAdd = { title, items -> viewModel.createPlaylistWithMedia(title, items.map { it.id }) },
         onPlayQueue = viewModel::playQueue,
         onDeleteMedia = { item ->
             pendingDeleteItems = listOf(item)
@@ -299,7 +310,7 @@ fun FolderScreen(
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
-    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -341,7 +352,7 @@ fun FolderScreen(
                 selectedItemIds = emptySet()
             },
             onCreatePlaylist = { name ->
-                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                onCreatePlaylistAndAdd(name, targetItems)
                 batchPlaylistTargetItems = null
                 selectedItemIds = emptySet()
             },
@@ -357,7 +368,7 @@ fun FolderScreen(
                 playlistTargetItem = null
             },
             onCreatePlaylist = { name ->
-                onCreatePlaylistAndAdd(name, target)
+                onCreatePlaylistAndAdd(name, listOf(target))
                 playlistTargetItem = null
             },
             onDismiss = { playlistTargetItem = null },
@@ -392,52 +403,16 @@ fun FolderScreen(
                     selectedItemIds = emptySet()
                 },
             )
-        } else if (isSearchActive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { isSearchActive = false; searchQuery = "" }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Close search",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search in $folderTitle...", style = LumioTheme.typography.bodyMedium) },
-                    singleLine = true,
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear",
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    },
-                    shape = LumioTheme.customShapes.pill,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LumioTheme.colors.primary,
-                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
-                        focusedContainerColor = LumioTheme.colors.surfaceContainer,
-                        unfocusedContainerColor = LumioTheme.colors.surfaceContainer,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-            }
         } else {
             LumioTopBar(
                 title = folderTitle,
                 subtitle = if (isLoading) "Loading..." else "${items.size} items",
                 onBackClick = onBackClick,
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onSearchActiveChange = { isSearchActive = it },
+                searchPlaceholder = "Search in $folderTitle...",
                 actions = {
                     IconButton(onClick = { isSearchActive = true }) {
                         Icon(
