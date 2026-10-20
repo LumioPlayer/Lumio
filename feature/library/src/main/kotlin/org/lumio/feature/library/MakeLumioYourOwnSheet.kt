@@ -3,6 +3,7 @@ package org.lumio.feature.library
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,9 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,16 +43,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import org.lumio.core.designsystem.component.wallpaper.LumioWallpaperPresets
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
 
 data class AccentPreset(
@@ -76,7 +86,7 @@ data class FolderColorPreset(
 )
 
 val AvailableFolderColors = listOf(
-    FolderColorPreset(null, "Default Zinc", Color(0xFF27272A)),
+    FolderColorPreset(null, "Default Zinc", Color(0xFF71717A)),
     FolderColorPreset("#F59E0B", "Amber Gold", Color(0xFFF59E0B)),
     FolderColorPreset("#3B82F6", "Electric Blue", Color(0xFF3B82F6)),
     FolderColorPreset("#10B981", "Emerald Mint", Color(0xFF10B981)),
@@ -96,6 +106,7 @@ fun CustomizerSheet(
     onSetCustomFolderColor: (String?) -> Unit,
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
+    onSetThemeMode: (ThemeConfig) -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -116,11 +127,36 @@ fun CustomizerSheet(
         }
     }
 
+    // Dynamic colors for live mockup preview
+    val previewAccentColor = remember(activeAccent) {
+        if (activeAccent != null) {
+            try {
+                Color(android.graphics.Color.parseColor(activeAccent))
+            } catch (_: Throwable) {
+                Color(0xFF3B82F6)
+            }
+        } else {
+            Color(0xFF3B82F6)
+        }
+    }
+
+    val previewFolderColor = remember(activeFolderColor) {
+        if (activeFolderColor != null) {
+            try {
+                Color(android.graphics.Color.parseColor(activeFolderColor))
+            } catch (_: Throwable) {
+                Color(0xFF71717A)
+            }
+        } else {
+            Color(0xFF71717A)
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0D0D10),
-        contentColor = Color.White,
+        containerColor = LumioTheme.colors.surfaceContainer,
+        contentColor = LumioTheme.colors.onSurface,
         modifier = modifier,
     ) {
         Column(
@@ -129,7 +165,7 @@ fun CustomizerSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            // Header: Clean & un-cramped
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -137,18 +173,18 @@ fun CustomizerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Customizer",
+                        text = "Lumio Studio",
                         style = LumioTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,
                         ),
-                        color = Color.White,
+                        color = LumioTheme.colors.onSurface,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Live theme, folder & ambient palette",
+                        text = "Customize theme, folder aesthetics & ambient canvas",
                         style = LumioTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
                     )
                 }
 
@@ -162,28 +198,257 @@ fun CustomizerSheet(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.75f),
+                        tint = LumioTheme.colors.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Reset",
                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = LumioTheme.colors.onSurfaceVariant,
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // 1. Accent Color Section
+            // 1. Studio Live Mockup Preview Card
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = LumioTheme.colors.surfaceContainerLowest,
+                border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(130.dp),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Wallpaper inside preview
+                    if (!activeBgUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = activeBgUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = activeDim.coerceIn(0.2f, 0.95f))),
+                        )
+                    } else if (activePreset != null) {
+                        val preset = LumioWallpaperPresets.getPreset(activePreset)
+                        if (preset != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Brush.verticalGradient(preset.colors)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = (activeDim * 0.5f).coerceIn(0.1f, 0.8f))),
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(LumioTheme.colors.background),
+                        )
+                    }
+
+                    // Simulated app content
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        // Mini Header / Top Bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(previewAccentColor),
+                                )
+                                Text(
+                                    text = "Lumio Library",
+                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LumioTheme.colors.onSurface,
+                                )
+                            }
+
+                            Surface(
+                                shape = LumioTheme.customShapes.pill,
+                                color = previewAccentColor.copy(alpha = 0.20f),
+                                border = BorderStroke(0.6.dp, previewAccentColor.copy(alpha = 0.50f)),
+                            ) {
+                                Text(
+                                    text = "Live Preview",
+                                    style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                    color = previewAccentColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+
+                        // Mini Content: Preview Folder Card + Mini Button
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = LumioTheme.colors.surfaceContainerLow.copy(alpha = 0.85f),
+                                border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Folder,
+                                        contentDescription = null,
+                                        tint = previewFolderColor,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Camera Videos",
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = LumioTheme.colors.onSurface,
+                                        )
+                                        Text(
+                                            text = "18 files • 4.2 GB",
+                                            style = LumioTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                            color = LumioTheme.colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = previewAccentColor,
+                                modifier = Modifier.height(34.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Play",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (previewAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 2. Theme Mode Switcher (Dark / Light)
+            Text(
+                text = "THEME MODE",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(LumioTheme.colors.surfaceContainerLow)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val isDark = appearance.theme == ThemeConfig.DARK
+                val isLight = appearance.theme == ThemeConfig.LIGHT
+
+                Surface(
+                    onClick = { onSetThemeMode(ThemeConfig.DARK) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (isDark) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DarkMode,
+                            contentDescription = null,
+                            tint = if (isDark) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Dark Mode",
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isDark) FontWeight.Bold else FontWeight.Normal),
+                            color = if (isDark) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { onSetThemeMode(ThemeConfig.LIGHT) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (isLight) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LightMode,
+                            contentDescription = null,
+                            tint = if (isLight) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Light Mode",
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isLight) FontWeight.Bold else FontWeight.Normal),
+                            color = if (isLight) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = LumioTheme.colors.outlineVariant, thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 3. Accent Color Section
             Text(
                 text = "ACCENT COLOR",
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
                 ),
-                color = Color.White.copy(alpha = 0.7f),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
             )
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -191,58 +456,75 @@ fun CustomizerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AvailableAccents.forEach { preset ->
                     val isSelected = (activeAccent ?: "#3B82F6").equals(preset.hex, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(preset.color)
-                            .clickable {
-                                onSetCustomAccentColor(preset.hex)
-                            },
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        onClick = { onSetCustomAccentColor(preset.hex) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                        border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.height(44.dp),
                     ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = if (preset.hex == "#FFFFFF") Color.Black else Color.White,
-                                modifier = Modifier.size(20.dp),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(preset.color)
+                                    .border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.3f)), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = if (preset.color.luminance() > 0.5f) Color.Black else Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.name,
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium),
+                                color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
             Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = LumioTheme.colors.outlineVariant, thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // 2. Folder Color Section
+            // 4. Folder Color Section: Literal Folders in Different Colors
             Text(
                 text = "FOLDER COLOR",
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
                 ),
-                color = Color.White.copy(alpha = 0.7f),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Folder pocket & badge tint to match your chosen aesthetics",
+                text = "Folder styling applied directly across Folders and Library screens",
                 style = LumioTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.5f),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AvailableFolderColors.forEach { preset ->
                     val isSelected = if (preset.hex == null) {
@@ -251,60 +533,95 @@ fun CustomizerSheet(
                         preset.hex.equals(activeFolderColor, ignoreCase = true)
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(preset.color)
-                            .border(
-                                width = if (isSelected) 2.dp else 0.dp,
-                                color = if (isSelected) Color.White else Color.Transparent,
-                                shape = CircleShape,
-                            )
-                            .clickable {
-                                onSetCustomFolderColor(preset.hex)
-                            },
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        onClick = { onSetCustomFolderColor(preset.hex) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                        border = if (isSelected) {
+                            BorderStroke(1.5.dp, LumioTheme.colors.primary)
+                        } else {
+                            BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f))
+                        },
+                        modifier = Modifier.width(88.dp),
                     ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = if (preset.hex == "#E4E4E7") Color.Black else Color.White,
-                                modifier = Modifier.size(20.dp),
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier.size(42.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = preset.name,
+                                    tint = preset.color,
+                                    modifier = Modifier.size(38.dp),
+                                )
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(LumioTheme.colors.primary),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.onPrimary,
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Text(
+                                text = preset.name,
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
             Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = LumioTheme.colors.outlineVariant, thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // 3. Backdrop Style (Gradients & Custom Photo)
+            // 5. Backdrop Style (Gradients & Custom Photo)
             Text(
                 text = "BACKDROP CANVAS",
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
                 ),
-                color = Color.White.copy(alpha = 0.7f),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Pure AMOLED, subtle luxury gradient, or custom photo",
+                text = "Default background, subtle ambient gradient, or custom photo",
                 style = LumioTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.5f),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Pure AMOLED and Custom Photo options
+            // Default and Custom Photo options
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val isDefaultAmoled = activeBgUri.isNullOrBlank() && activePreset.isNullOrBlank()
+                val isDefault = activeBgUri.isNullOrBlank() && activePreset.isNullOrBlank()
 
                 Surface(
                     onClick = {
@@ -313,6 +630,7 @@ fun CustomizerSheet(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
                     color = LumioTheme.colors.surfaceContainerLow,
+                    border = if (isDefault) BorderStroke(1.5.dp, LumioTheme.colors.primary) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant),
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -322,24 +640,24 @@ fun CustomizerSheet(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black)
-                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+                                .background(LumioTheme.colors.background)
+                                .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (isDefaultAmoled) {
+                            if (isDefault) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = LumioTheme.colors.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Pure AMOLED",
+                            text = "Default",
                             style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isDefaultAmoled) Color.White else Color.White.copy(alpha = 0.7f),
+                            color = if (isDefault) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                         )
                     }
                 }
@@ -353,6 +671,7 @@ fun CustomizerSheet(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
                     color = LumioTheme.colors.surfaceContainerLow,
+                    border = if (!activeBgUri.isNullOrBlank()) BorderStroke(1.5.dp, LumioTheme.colors.primary) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant),
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -361,14 +680,14 @@ fun CustomizerSheet(
                         Icon(
                             imageVector = Icons.Default.Image,
                             contentDescription = "Pick Custom Photo",
-                            tint = if (!activeBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.8f),
+                            tint = if (!activeBgUri.isNullOrBlank()) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
                             modifier = Modifier.size(28.dp),
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (!activeBgUri.isNullOrBlank()) "Photo Active" else "Upload Photo",
                             style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (!activeBgUri.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.7f),
+                            color = if (!activeBgUri.isNullOrBlank()) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                         )
                     }
                 }
@@ -380,7 +699,7 @@ fun CustomizerSheet(
             Text(
                 text = "Ambient Gradients",
                 style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = Color.White.copy(alpha = 0.75f),
+                color = LumioTheme.colors.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -402,6 +721,7 @@ fun CustomizerSheet(
                             .width(104.dp)
                             .height(64.dp),
                         shape = RoundedCornerShape(10.dp),
+                        border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
                     ) {
                         Box(
                             modifier = Modifier
@@ -425,13 +745,13 @@ fun CustomizerSheet(
                                         .padding(4.dp)
                                         .size(16.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White),
+                                        .background(LumioTheme.colors.primary),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = Color.Black,
+                                        tint = LumioTheme.colors.onPrimary,
                                         modifier = Modifier.size(12.dp),
                                     )
                                 }
@@ -441,12 +761,12 @@ fun CustomizerSheet(
                 }
             }
 
-            // 4. Contrast Scrim Dim Level Slider
+            // Dim Scrim Slider
             val hasBackdropActive = !activeBgUri.isNullOrBlank() || !activePreset.isNullOrBlank()
 
             if (hasBackdropActive) {
                 Spacer(modifier = Modifier.height(20.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant, thickness = 0.5.dp)
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
@@ -460,19 +780,19 @@ fun CustomizerSheet(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.5.sp,
                         ),
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
                     )
                     Text(
                         text = "${(activeDim * 100).toInt()}%",
                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        color = LumioTheme.colors.onSurface,
                     )
                 }
 
                 Text(
                     text = "Controls dark scrim intensity to guarantee text legibility",
                     style = LumioTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
                 )
 
                 Slider(
@@ -480,9 +800,9 @@ fun CustomizerSheet(
                     onValueChange = onSetBackgroundDimLevel,
                     valueRange = 0.35f..0.95f,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                        thumbColor = LumioTheme.colors.primary,
+                        activeTrackColor = LumioTheme.colors.primary,
+                        inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -490,13 +810,13 @@ fun CustomizerSheet(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Done action (changes already applied live!)
+            // Done action (changes applied live!)
             Button(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black,
+                    containerColor = LumioTheme.colors.primary,
+                    contentColor = LumioTheme.colors.onPrimary,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -520,6 +840,7 @@ fun MakeLumioYourOwnSheet(
     onSetCustomFolderColor: (String?) -> Unit = {},
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
+    onSetThemeMode: (ThemeConfig) -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -529,6 +850,7 @@ fun MakeLumioYourOwnSheet(
         onSetCustomFolderColor = onSetCustomFolderColor,
         onSetCustomBackground = onSetCustomBackground,
         onSetBackgroundDimLevel = onSetBackgroundDimLevel,
+        onSetThemeMode = onSetThemeMode,
         onDismiss = onDismiss,
         modifier = modifier,
     )
@@ -541,6 +863,7 @@ fun StudioCustomizerSheet(
     onSetCustomFolderColor: (String?) -> Unit = {},
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
+    onSetThemeMode: (ThemeConfig) -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -550,6 +873,7 @@ fun StudioCustomizerSheet(
         onSetCustomFolderColor = onSetCustomFolderColor,
         onSetCustomBackground = onSetCustomBackground,
         onSetBackgroundDimLevel = onSetBackgroundDimLevel,
+        onSetThemeMode = onSetThemeMode,
         onDismiss = onDismiss,
         modifier = modifier,
     )

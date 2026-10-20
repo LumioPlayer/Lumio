@@ -131,6 +131,12 @@ class ProfileViewModel @Inject constructor(
             userDataRepository.setBackgroundDimLevel(dimLevel)
         }
     }
+
+    fun setTheme(theme: org.lumio.data.datastore.model.ThemeConfig) {
+        viewModelScope.launch {
+            userDataRepository.setTheme(theme)
+        }
+    }
 }
 
 @Composable
@@ -152,6 +158,7 @@ fun ProfileRoute(
         onSetCustomFolderColor = viewModel::setCustomFolderColor,
         onSetCustomBackground = viewModel::setCustomBackground,
         onSetBackgroundDimLevel = viewModel::setBackgroundDimLevel,
+        onSetThemeMode = viewModel::setTheme,
         onPlaylistsClick = onPlaylistsClick,
         onFavoritesClick = onFavoritesClick,
         onHistoryClick = onHistoryClick,
@@ -170,6 +177,7 @@ fun ProfileScreen(
     onSetCustomFolderColor: (String?) -> Unit,
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
     onSetBackgroundDimLevel: (Float) -> Unit,
+    onSetThemeMode: (org.lumio.data.datastore.model.ThemeConfig) -> Unit = {},
     onPlaylistsClick: () -> Unit,
     onFavoritesClick: () -> Unit,
     onHistoryClick: () -> Unit,
@@ -192,6 +200,7 @@ fun ProfileScreen(
             onSetCustomFolderColor = onSetCustomFolderColor,
             onSetCustomBackground = onSetCustomBackground,
             onSetBackgroundDimLevel = onSetBackgroundDimLevel,
+            onSetThemeMode = onSetThemeMode,
             onDismiss = { showCustomizerSheet = false },
         )
     }
@@ -255,7 +264,7 @@ fun ProfileScreen(
                         customAvatarUri = customAvatarUri,
                         size = 64.dp,
                         showBorderRing = true,
-                        ringColor = Color.White.copy(alpha = 0.25f),
+                        ringColor = LumioTheme.colors.outlineVariant,
                     )
 
                     Spacer(modifier = Modifier.width(16.dp))
@@ -476,7 +485,7 @@ private fun EditProfileBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0D0D10),
+        containerColor = LumioTheme.colors.surfaceContainer,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
@@ -513,7 +522,7 @@ private fun EditProfileBottomSheet(
                         customAvatarUri = selectedCustomUri,
                         size = 80.dp,
                         showBorderRing = true,
-                        ringColor = Color.White.copy(alpha = 0.25f),
+                        ringColor = LumioTheme.colors.outlineVariant,
                     )
                     IconButton(
                         onClick = {
@@ -524,12 +533,12 @@ private fun EditProfileBottomSheet(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF27272A)),
+                            .background(LumioTheme.colors.surfaceContainerHighest),
                     ) {
                         Icon(
                             imageVector = Icons.Default.PhotoCamera,
                             contentDescription = "Pick Photo",
-                            tint = Color.White,
+                            tint = LumioTheme.colors.onSurface,
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -549,10 +558,10 @@ private fun EditProfileBottomSheet(
                     label = { Text("Display Name") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White,
-                        unfocusedBorderColor = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-                        focusedLabelColor = Color.White,
-                        cursorColor = Color.White,
+                        focusedBorderColor = LumioTheme.colors.primary,
+                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
+                        focusedLabelColor = LumioTheme.colors.primary,
+                        cursorColor = LumioTheme.colors.primary,
                     ),
                     modifier = Modifier.weight(1f),
                 )
@@ -608,7 +617,7 @@ private fun EditProfileBottomSheet(
                             avatarId = preset.id,
                             size = 50.dp,
                             showBorderRing = isSelected,
-                            ringColor = Color.White,
+                            ringColor = LumioTheme.colors.primary,
                         )
                     }
                 }
@@ -636,8 +645,8 @@ private fun EditProfileBottomSheet(
                     },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black,
+                        containerColor = LumioTheme.colors.primary,
+                        contentColor = LumioTheme.colors.onPrimary,
                     ),
                     modifier = Modifier
                         .weight(1.5f)
