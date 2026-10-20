@@ -49,7 +49,7 @@ fun CircularAvatarView(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     showBorderRing: Boolean = false,
-    ringColor: Color = Color.White,
+    ringColor: Color = LumioTheme.colors.primary,
 ) {
     val preset = remember(avatarId) {
         ProfileIdentity.getPreset(avatarId)

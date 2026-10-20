@@ -94,7 +94,7 @@ fun LumioBottomNavigation(
 
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.08f),
+                color = LumioTheme.colors.outlineVariant,
             )
 
             Row(
@@ -117,7 +117,7 @@ fun LumioBottomNavigation(
                     )
 
                     val iconColor by animateColorAsState(
-                        targetValue = if (selected) Color.White else LumioTheme.colors.onSurfaceVariant,
+                        targetValue = if (selected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
                         animationSpec = tween(180),
                         label = "bottomNavIconColor",
                     )
@@ -145,7 +145,7 @@ fun LumioBottomNavigation(
                                 customAvatarUri = profileCustomAvatarUri,
                                 size = 24.dp,
                                 showBorderRing = selected,
-                                ringColor = Color.White,
+                                ringColor = LumioTheme.colors.primary,
                                 modifier = Modifier.graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale

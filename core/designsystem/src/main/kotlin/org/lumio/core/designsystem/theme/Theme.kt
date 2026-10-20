@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -38,6 +39,11 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = LumioOnSurface,
     surfaceVariant = LumioSurfaceContainerHighest,
     onSurfaceVariant = LumioOnSurfaceVariant,
+    surfaceContainerLowest = LumioSurfaceContainerLowest,
+    surfaceContainerLow = LumioSurfaceContainerLow,
+    surfaceContainer = LumioSurfaceContainer,
+    surfaceContainerHigh = LumioSurfaceContainerHigh,
+    surfaceContainerHighest = LumioSurfaceContainerHighest,
     outline = LumioOutline,
     outlineVariant = LumioOutlineVariant,
     error = LumioError,
@@ -63,6 +69,11 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
     onSurface = LumioLightOnSurface,
     surfaceVariant = LumioLightSurfaceContainerHighest,
     onSurfaceVariant = LumioLightOnSurfaceVariant,
+    surfaceContainerLowest = LumioLightSurfaceContainerLowest,
+    surfaceContainerLow = LumioLightSurfaceContainerLow,
+    surfaceContainer = LumioLightSurfaceContainer,
+    surfaceContainerHigh = LumioLightSurfaceContainerHigh,
+    surfaceContainerHighest = LumioLightSurfaceContainerHighest,
     outline = LumioLightOutline,
     outlineVariant = LumioLightOutlineVariant,
     error = Color(0xFFBA1A1A),
@@ -93,8 +104,10 @@ fun LumioTheme(
     }
 
     val colorScheme = if (customAccentColor != null && !dynamicColor) {
+        val dynamicOnPrimary = if (customAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
         rawColorScheme.copy(
             primary = customAccentColor,
+            onPrimary = dynamicOnPrimary,
             primaryContainer = customAccentColor.copy(alpha = 0.22f),
             onPrimaryContainer = customAccentColor,
         )
@@ -130,8 +143,10 @@ fun LumioTheme(
             scrim = colorScheme.scrim,
         )
     } else if (customAccentColor != null) {
+        val dynamicOnPrimary = if (customAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
         basePalette.copy(
             primary = customAccentColor,
+            onPrimary = dynamicOnPrimary,
             accent = customAccentColor,
             primaryContainer = customAccentColor.copy(alpha = 0.18f),
             onPrimaryContainer = customAccentColor,

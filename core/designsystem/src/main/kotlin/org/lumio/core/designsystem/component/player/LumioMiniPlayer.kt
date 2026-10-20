@@ -98,7 +98,7 @@ fun LumioMiniPlayer(
     onSeek: ((Duration) -> Unit)? = null,
     enableContainer: Boolean = true,
 ) {
-    if (mediaItem == null || !mediaItem.isAudio) return
+    if (mediaItem == null) return
 
     val progressProvider = {
         val dur = durationProvider()
@@ -379,7 +379,7 @@ private fun LumioMiniPlayerContent(
             // Subtle top hairline divider
             androidx.compose.material3.HorizontalDivider(
                 thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.08f),
+                color = LumioTheme.colors.outlineVariant,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
@@ -504,7 +504,7 @@ private fun LumioMiniPlayerContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    if (item.isAudio && onPreviousClick != null) {
+                    if (onPreviousClick != null) {
                         IconButton(
                             onClick = onPreviousClick,
                             modifier = Modifier.size(36.dp),
@@ -533,8 +533,8 @@ private fun LumioMiniPlayerContent(
                         )
                     }
 
-                    // Next Track Action (for Audio)
-                    if (item.isAudio && onNextClick != null) {
+                    // Next Track Action
+                    if (onNextClick != null) {
                         IconButton(
                             onClick = onNextClick,
                             modifier = Modifier.size(36.dp),

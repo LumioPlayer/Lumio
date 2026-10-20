@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import org.lumio.core.designsystem.theme.LumioTheme
 
 data class GradientPreset(
     val id: String,
@@ -71,7 +72,7 @@ fun LumioWallpaperBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(LumioTheme.colors.background),
     ) {
         if (!customBackgroundUri.isNullOrBlank()) {
             AsyncImage(
