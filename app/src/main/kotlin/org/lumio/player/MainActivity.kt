@@ -228,6 +228,12 @@ class MainActivity : FragmentActivity() {
                 else -> null
             }
 
+            if (isAudioGuessed == false) {
+                PlayerActivity.start(this, uriStr, isExternal = true)
+                finish()
+                return
+            }
+
             externalMediaUri.value = uriStr
             externalMediaMimeType.value = rawMimeType
             externalMediaIsAudio.value = isAudioGuessed

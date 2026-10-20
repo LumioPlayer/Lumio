@@ -105,6 +105,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".PlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- MediaSession Service for background playback -->
         <service
             android:name="org.lumio.media.playback.media3.service.LumioPlaybackService"

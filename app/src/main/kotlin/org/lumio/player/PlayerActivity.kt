@@ -1,0 +1,289 @@
+package org.lumio.player
+
+import android.Manifest
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.ThemeMode
+import org.lumio.core.model.media.MediaItem
+import org.lumio.data.datastore.model.ThemeConfig
+import org.lumio.data.repository.UserDataRepository
+import org.lumio.feature.player.PlayerRoute
+import org.lumio.feature.player.PlayerViewModel
+import javax.inject.Inject
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+
+@AndroidEntryPoint
+class PlayerActivity : FragmentActivity() {
+
+    @Inject
+    lateinit var userDataRepository: UserDataRepository
+
+    @Inject
+    lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
+
+    private val playerViewModel: PlayerViewModel by viewModels()
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_PLAY_PAUSE -> {
+                    val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+                    if (isPlaying) {
+                        playbackEngine.pause()
+                    } else {
+                        playbackEngine.play()
+                    }
+                }
+                ACTION_PIP_REWIND -> {
+                    val currentPos = playbackEngine.position.value
+                    playbackEngine.seekTo((currentPos - 10000L.milliseconds).coerceAtLeast(Duration.ZERO))
+                }
+                ACTION_PIP_FORWARD -> {
+                    val currentPos = playbackEngine.position.value
+                    val dur = playbackEngine.duration.value
+                    playbackEngine.seekTo((currentPos + 10000L.milliseconds).coerceAtMost(dur))
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PIP_PLAY_PAUSE)
+            addAction(ACTION_PIP_REWIND)
+            addAction(ACTION_PIP_FORWARD)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(pipReceiver, filter)
+        }
+
+        lifecycleScope.launch {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                combine(playbackEngine.currentMedia, playbackEngine.state) { media, state ->
+                    Pair(media, (state as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true)
+                }.collect { (media, isPlaying) ->
+                    updatePictureInPictureParams(media, isPlaying)
+                }
+            }
+        }
+
+        val mediaItemId = intent.getStringExtra(EXTRA_MEDIA_ID)
+        val isExternal = intent.getBooleanExtra(EXTRA_IS_EXTERNAL, false)
+        val startOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
+        val suppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
+
+        setContent {
+            val preferences by userDataRepository.userPreferences.collectAsStateWithLifecycle(
+                initialValue = userDataRepository.getCachedPreferences(),
+            )
+            val themeMode = when (preferences.appearance.theme) {
+                ThemeConfig.LIGHT -> ThemeMode.Light
+                else -> ThemeMode.Dark
+            }
+
+            LumioTheme(
+                themeMode = themeMode,
+                dynamicColor = preferences.appearance.dynamicColor,
+            ) {
+                PlayerRoute(
+                    mediaItemId = mediaItemId ?: "",
+                    initialIsAudio = false,
+                    startOver = startOver,
+                    suppressResumePrompt = suppressResumePrompt,
+                    viewModel = playerViewModel,
+                    onAudioModeMinimized = {
+                        finish()
+                    },
+                    onBackClick = {
+                        finish()
+                    },
+                    onSearchClick = {
+                        finish()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val newMediaId = intent.getStringExtra(EXTRA_MEDIA_ID)
+        if (!newMediaId.isNullOrBlank()) {
+            val startOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
+            val suppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
+            playerViewModel.loadMedia(
+                mediaItemId = newMediaId,
+                startOver = startOver,
+                suppressResumePrompt = suppressResumePrompt,
+                callerMimeType = "video/*",
+            )
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        playerViewModel.setPipMode(isInPictureInPictureMode)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val currentMedia = playbackEngine.currentMedia.value
+            val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+            if (currentMedia != null && !currentMedia.isAudio && isPlaying) {
+                try {
+                    val w = (currentMedia.width ?: 16).coerceAtLeast(1)
+                    val h = (currentMedia.height ?: 9).coerceAtLeast(1)
+                    val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
+                    val rational = Rational((clampedRatio * 1000).toInt(), 1000)
+                    val pipBuilder = PictureInPictureParams.Builder()
+                        .setAspectRatio(rational)
+                        .setActions(createPipActions(isPlaying))
+                    enterPictureInPictureMode(pipBuilder.build())
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun updatePictureInPictureParams(media: MediaItem?, isPlaying: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val pipBuilder = PictureInPictureParams.Builder()
+                val w = (media?.width ?: 16).coerceAtLeast(1)
+                val h = (media?.height ?: 9).coerceAtLeast(1)
+                val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
+                val rational = Rational((clampedRatio * 1000).toInt(), 1000)
+                pipBuilder.setAspectRatio(rational)
+                pipBuilder.setActions(createPipActions(isPlaying))
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val canAutoEnter = media != null && !media.isAudio && isPlaying
+                    pipBuilder.setAutoEnterEnabled(canAutoEnter)
+                    pipBuilder.setSeamlessResizeEnabled(true)
+                }
+
+                setPictureInPictureParams(pipBuilder.build())
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun createPipActions(isPlaying: Boolean): List<RemoteAction> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
+
+        val actions = mutableListOf<RemoteAction>()
+
+        val rewIntent = PendingIntent.getBroadcast(
+            this,
+            1,
+            Intent(ACTION_PIP_REWIND).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val rewIcon = Icon.createWithResource(this, android.R.drawable.ic_media_rew)
+        actions.add(RemoteAction(rewIcon, "Rewind 10s", "Rewind 10 seconds", rewIntent))
+
+        val playPauseIntent = PendingIntent.getBroadcast(
+            this,
+            2,
+            Intent(ACTION_PIP_PLAY_PAUSE).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val playPauseIcon = if (isPlaying) {
+            Icon.createWithResource(this, android.R.drawable.ic_media_pause)
+        } else {
+            Icon.createWithResource(this, android.R.drawable.ic_media_play)
+        }
+        val playPauseDesc = if (isPlaying) "Pause" else "Play"
+        actions.add(RemoteAction(playPauseIcon, playPauseDesc, playPauseDesc, playPauseIntent))
+
+        val ffIntent = PendingIntent.getBroadcast(
+            this,
+            3,
+            Intent(ACTION_PIP_FORWARD).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val ffIcon = Icon.createWithResource(this, android.R.drawable.ic_media_ff)
+        actions.add(RemoteAction(ffIcon, "Forward 10s", "Forward 10 seconds", ffIntent))
+
+        return actions
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            unregisterReceiver(pipReceiver)
+        } catch (_: Exception) {}
+    }
+
+    companion object {
+        const val EXTRA_MEDIA_ID = "extra_media_id"
+        const val EXTRA_IS_EXTERNAL = "extra_is_external"
+        const val EXTRA_START_OVER = "extra_start_over"
+        const val EXTRA_SUPPRESS_RESUME_PROMPT = "extra_suppress_resume_prompt"
+
+        const val ACTION_PIP_PLAY_PAUSE = "org.lumio.player.PIP_PLAY_PAUSE"
+        const val ACTION_PIP_REWIND = "org.lumio.player.PIP_REWIND"
+        const val ACTION_PIP_FORWARD = "org.lumio.player.PIP_FORWARD"
+
+        fun start(
+            context: Context,
+            mediaItemId: String,
+            isExternal: Boolean = false,
+            startOver: Boolean = false,
+            suppressResumePrompt: Boolean = false,
+        ) {
+            val intent = Intent(context, PlayerActivity::class.java).apply {
+                putExtra(EXTRA_MEDIA_ID, mediaItemId)
+                putExtra(EXTRA_IS_EXTERNAL, isExternal)
+                putExtra(EXTRA_START_OVER, startOver)
+                putExtra(EXTRA_SUPPRESS_RESUME_PROMPT, suppressResumePrompt)
+            }
+            context.startActivity(intent)
+        }
+    }
+}

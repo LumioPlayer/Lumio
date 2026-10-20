@@ -157,15 +157,15 @@ fun LumioApp(
     val isOnboardingCompleted by viewModel.isOnboardingCompleted.collectAsStateWithLifecycle()
     val sheetState = rememberAudioPlayerSheetState()
     val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val handleMediaClick: (MediaItem, Boolean?) -> Unit = { item, forceAudio ->
         val isAudio = forceAudio ?: item.isAudio
         if (isAudio) {
             playerViewModel.loadMedia(item.id, callerMimeType = if (forceAudio == true) "audio/*" else null)
-            sheetState.expand(coroutineScope)
         } else {
             sheetState.collapse(coroutineScope)
-            navController.navigate(Route.Player(encodeMediaId(item.id), isAudio = false))
+            org.lumio.player.PlayerActivity.start(context, item.id)
         }
     }
 
@@ -222,26 +222,11 @@ fun LumioApp(
 
     LaunchedEffect(initialMediaUri, isExternalLaunch) {
         if (!initialMediaUri.isNullOrBlank() && isExternalLaunch) {
-            val encoded = encodeMediaId(initialMediaUri)
-            val currentRouteName = navController.currentBackStackEntry?.destination?.route
             if (initialMediaIsAudio == true) {
                 playerViewModel.loadMedia(initialMediaUri, callerMimeType = initialMediaMimeType)
                 sheetState.expand(coroutineScope)
             } else {
-                if (currentRouteName?.contains("Player") != true) {
-                    navController.navigate(
-                        Route.Player(
-                            mediaItemId = encoded,
-                            isAudio = false,
-                            isExternal = true,
-                        ),
-                    ) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            inclusive = true
-                        }
-                        launchSingleTop = true
-                    }
-                }
+                org.lumio.player.PlayerActivity.start(context, initialMediaUri, isExternal = true)
             }
             onResetInitialMediaUri()
         }
@@ -626,7 +611,7 @@ private fun MainTabsScreen(
                 0 -> FoldersRoute(
                     onMediaClick = { item -> onMediaClick(item, null) },
                     onBackClick = { },
-                    onSearchClick = { navController.navigate(Route.Search(filter = "FOLDERS")) },
+                    onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = "FOLDERS")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
                 )
@@ -634,7 +619,7 @@ private fun MainTabsScreen(
                     onMediaClick = { item -> onMediaClick(item, false) },
                     onPlayAsAudio = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSearchClick = { navController.navigate(Route.Search(filter = "VIDEOS")) },
+                    onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = null)) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
@@ -642,7 +627,7 @@ private fun MainTabsScreen(
                 2 -> AudioRoute(
                     onMediaClick = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSearchClick = { navController.navigate(Route.Search(filter = "AUDIO")) },
+                    onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = "AUDIO")) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
