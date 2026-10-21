@@ -45,7 +45,9 @@ class OpenSubtitlesService @Inject constructor() {
             if (!query.isNullOrBlank()) {
                 queryParams.add("query=${URLEncoder.encode(query, "UTF-8")}")
             }
-            queryParams.add("languages=${URLEncoder.encode(language, "UTF-8")}")
+            if (!language.isNullOrBlank()) {
+                queryParams.add("languages=${URLEncoder.encode(language, "UTF-8")}")
+            }
 
             if (queryParams.isEmpty()) {
                 return@withContext Result.success(emptyList())
