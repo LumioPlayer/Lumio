@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,13 @@ import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -378,7 +386,7 @@ fun FolderScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(Color.Transparent),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
         if (selectedItemIds.isNotEmpty()) {
@@ -538,25 +546,29 @@ fun FolderScreen(
         }
     }
 
-        MultiSelectBottomDock(
-            selectedCount = selectedItemIds.size,
-            onShare = {
-                val selected = items.filter { it.id in selectedItemIds }
-                shareMediaItems(context, selected)
-                selectedItemIds = emptySet()
-            },
-            onAddToPlaylist = {
-                batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
-            },
-            onDelete = {
-                val selected = items.filter { it.id in selectedItemIds }
-                onDeleteMediaItems(selected)
-                selectedItemIds = emptySet()
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 76.dp),
-        )
+        AnimatedVisibility(
+            visible = selectedItemIds.isNotEmpty(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            LumioSelectionBottomBar(
+                selectedCount = selectedItemIds.size,
+                onShare = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
+                },
+                onDelete = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        }
     }
 
     actionSheetItem?.let { item ->
@@ -567,14 +579,24 @@ fun FolderScreen(
                 actionSheetItem = null
                 onMediaClick(item)
             },
-            onPlayAsAudio = {
+            onPlayAsAudio = if (!item.isAudio) {
+                {
+                    actionSheetItem = null
+                    onPlayAsAudio(item)
+                }
+            } else null,
+            onShare = {
                 actionSheetItem = null
-                onPlayAsAudio(item)
+                shareMediaItems(context, listOf(item))
             },
             onAddToPlaylist = {
                 val target = actionSheetItem
                 actionSheetItem = null
                 playlistTargetItem = target
+            },
+            onOpenWith = {
+                actionSheetItem = null
+                org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onDetails = { },
             onDelete = {

@@ -11,6 +11,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -663,10 +670,23 @@ fun AudioScreen(
                 activeBottomSheetItem = null
                 onMediaClick(item)
             },
+            onShare = {
+                activeBottomSheetItem = null
+                shareMediaItems(context, listOf(item))
+            },
             onAddToPlaylist = {
                 val target = activeBottomSheetItem
                 activeBottomSheetItem = null
                 playlistTargetItem = target
+            },
+            onRename = {
+                activeBottomSheetItem = null
+                renameDialogItem = item
+                renameInputText = item.title
+            },
+            onOpenWith = {
+                activeBottomSheetItem = null
+                org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onDelete = {
                 val target = activeBottomSheetItem
@@ -1367,34 +1387,37 @@ fun AudioScreen(
         }
     }
 
-        MultiSelectBottomDock(
-            selectedCount = selectedItemIds.size,
-            onRename = {
-                val singleItem = songs.firstOrNull { it.id in selectedItemIds }
-                if (singleItem != null) {
-                    val srcFile = java.io.File(singleItem.path.ifBlank { singleItem.uri })
-                    renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
-                    renameDialogItem = singleItem
-                }
-            },
-            onShare = {
-                val selected = songs.filter { it.id in selectedItemIds }
-                shareMediaItems(context, selected)
-                selectedItemIds = emptySet()
-            },
-            onAddToPlaylist = {
-                batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
-            },
-            onDelete = {
-                val selected = songs.filter { it.id in selectedItemIds }
-                onDeleteMediaItems(selected)
-                selectedItemIds = emptySet()
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        )
+        AnimatedVisibility(
+            visible = selectedItemIds.isNotEmpty(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            LumioSelectionBottomBar(
+                selectedCount = selectedItemIds.size,
+                onRename = {
+                    val singleItem = songs.firstOrNull { it.id in selectedItemIds }
+                    if (singleItem != null) {
+                        val srcFile = java.io.File(singleItem.path.ifBlank { singleItem.uri })
+                        renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
+                        renameDialogItem = singleItem
+                    }
+                },
+                onShare = {
+                    val selected = songs.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
+                },
+                onDelete = {
+                    val selected = songs.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        }
     }
 }
 

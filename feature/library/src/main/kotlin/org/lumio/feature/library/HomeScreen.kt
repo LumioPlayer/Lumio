@@ -486,6 +486,8 @@ fun HomeScreen(
             onDismiss = { actionSheetItem = null },
             onPlay = { onMediaClick(item) },
             onPlayAsAudio = { onPlayAsAudio(item) },
+            onShare = { shareMediaItems(context, listOf(item)) },
+            onOpenWith = { org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item) },
             onDetails = { onMediaDetailsClick(item) },
             onDelete = { onDeleteMedia(item) },
             onAddToPlaylist = { addToPlaylistItem = item },

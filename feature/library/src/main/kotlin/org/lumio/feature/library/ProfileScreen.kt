@@ -95,9 +95,8 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             val cached = userDataRepository.getCachedPreferences()
             if (cached.profile.username.isBlank()) {
-                val randomName = ProfileIdentity.generateRandomUsername()
-                val randomAvatar = ProfileIdentity.generateRandomAvatarId()
-                userDataRepository.updateProfile(randomName, randomAvatar)
+                val stableAvatar = cached.profile.avatarId.ifBlank { "avatar_1" }
+                userDataRepository.updateProfile("Lumio User", stableAvatar)
             }
         }
     }
@@ -145,6 +144,7 @@ fun ProfileRoute(
     onFavoritesClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onCustomizeClick: () -> Unit = {},
     onPlayStream: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -163,6 +163,7 @@ fun ProfileRoute(
         onFavoritesClick = onFavoritesClick,
         onHistoryClick = onHistoryClick,
         onSettingsClick = onSettingsClick,
+        onCustomizeClick = onCustomizeClick,
         onPlayStream = onPlayStream,
         modifier = modifier,
     )
@@ -182,28 +183,16 @@ fun ProfileScreen(
     onFavoritesClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onCustomizeClick: () -> Unit = {},
     onPlayStream: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showStreamDialog by remember { mutableStateOf(false) }
     var showEditProfileSheet by remember { mutableStateOf(false) }
-    var showCustomizerSheet by remember { mutableStateOf(false) }
 
     val username = preferences.profile.username.ifBlank { "Lumio User" }
     val avatarId = preferences.profile.avatarId.ifBlank { "avatar_1" }
     val customAvatarUri = preferences.profile.customAvatarUri
-
-    if (showCustomizerSheet) {
-        CustomizerSheet(
-            preferences = preferences,
-            onSetCustomAccentColor = onSetCustomAccentColor,
-            onSetCustomFolderColor = onSetCustomFolderColor,
-            onSetCustomBackground = onSetCustomBackground,
-            onSetBackgroundDimLevel = onSetBackgroundDimLevel,
-            onSetThemeMode = onSetThemeMode,
-            onDismiss = { showCustomizerSheet = false },
-        )
-    }
 
     if (showStreamDialog) {
         NetworkStreamDialog(
@@ -231,20 +220,11 @@ fun ProfileScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(Color.Transparent),
     ) {
         LumioTopBar(
             title = "Profile",
             subtitle = "Your local media persona",
-            actions = {
-                IconButton(onClick = onSettingsClick) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-            },
         )
 
         LazyColumn(
@@ -349,7 +329,7 @@ fun ProfileScreen(
                         icon = Icons.Default.Palette,
                         title = "Customizer",
                         subtitle = "Accent, folder & background palette",
-                        onClick = { showCustomizerSheet = true },
+                        onClick = onCustomizeClick,
                     )
                     ProfileDivider()
                     ProfileClickableItem(
@@ -474,11 +454,13 @@ private fun EditProfileBottomSheet(
     var selectedAvatarId by remember { mutableStateOf(currentAvatarId) }
     var selectedCustomUri by remember { mutableStateOf(currentCustomUri) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            selectedCustomUri = uri.toString()
+            val saved = org.lumio.core.platform.storage.WallpaperStorageHelper.saveCustomAvatar(context, uri)
+            selectedCustomUri = saved ?: uri.toString()
         }
     }
 

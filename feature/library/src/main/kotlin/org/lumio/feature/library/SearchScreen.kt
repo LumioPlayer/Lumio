@@ -1,5 +1,6 @@
 package org.lumio.feature.library
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -192,7 +193,7 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background)
+            .background(Color.Transparent)
             .statusBarsPadding()
             .padding(top = 8.dp),
     ) {

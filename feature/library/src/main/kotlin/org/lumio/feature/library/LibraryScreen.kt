@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import org.lumio.core.designsystem.component.card.CardFormat
@@ -306,6 +307,7 @@ fun LibraryScreen(
     var addToPlaylistItem by remember { mutableStateOf<MediaItem?>(null) }
     var localViewModeOverride by remember { mutableStateOf<String?>(null) }
     val effectiveViewMode = localViewModeOverride ?: if (isAudioTab || selectedCategory == "Audio" || selectedCategory == "All Songs") "LIST" else viewMode
+    val context = LocalContext.current
 
     val categoryFiltered = remember(items, selectedCategory, isVideoTab, isAudioTab) {
         when {
@@ -658,6 +660,14 @@ fun LibraryScreen(
             onPlay = {
                 actionSheetItem = null
                 onMediaClick(item)
+            },
+            onShare = {
+                actionSheetItem = null
+                shareMediaItems(context, listOf(item))
+            },
+            onOpenWith = {
+                actionSheetItem = null
+                org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onAddToPlaylist = {
                 actionSheetItem = null

@@ -102,6 +102,13 @@ import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
@@ -657,6 +664,7 @@ fun FoldersRoute(
     onBackClick: () -> Unit,
     onSearchClick: (String?) -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: FoldersViewModel = hiltViewModel(),
@@ -740,6 +748,7 @@ fun FoldersRoute(
                 },
             )
         },
+        onMediaDetailsClick = onMediaDetailsClick,
         modifier = modifier,
     )
 }
@@ -764,6 +773,7 @@ fun FoldersScreen(
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     onSearchClick: (String?) -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
@@ -794,8 +804,8 @@ fun FoldersScreen(
 
     val displayedSubfolders = remember(contents.subfolders, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
-            val q = searchQuery.trim()
-            contents.subfolders.filter { it.name.contains(q, ignoreCase = true) }
+            // When user is searching for files, do not show folders
+            emptyList()
         } else {
             contents.subfolders
         }
@@ -803,15 +813,17 @@ fun FoldersScreen(
     val displayedMediaFiles = remember(contents.mediaFiles, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
             val q = searchQuery.trim()
-            contents.mediaFiles.filter { it.title.contains(q, ignoreCase = true) }
+            contents.mediaFiles.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.path.substringAfterLast("/").contains(q, ignoreCase = true)
+            }
         } else {
             contents.mediaFiles
         }
     }
     val displayedAllMediaFolders = remember(allMediaFolders, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
-            val q = searchQuery.trim()
-            allMediaFolders.filter { it.name.contains(q, ignoreCase = true) }
+            emptyList()
         } else {
             allMediaFolders
         }
@@ -1072,19 +1084,38 @@ fun FoldersScreen(
                 activeBottomSheetItem = null
                 onMediaClick(item)
             },
-            onPlayAsAudio = {
+            onPlayAsAudio = if (!item.isAudio) {
+                {
+                    activeBottomSheetItem = null
+                    val sameType = contents.mediaFiles.filter { it.isAudio }
+                    val index = sameType.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+                    onPlayQueue(sameType, index, false)
+                    onMediaClick(item)
+                }
+            } else null,
+            onShare = {
                 activeBottomSheetItem = null
-                val sameType = contents.mediaFiles.filter { it.isAudio }
-                val index = sameType.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
-                onPlayQueue(sameType, index, false)
-                onMediaClick(item)
+                shareMediaItems(context, listOf(item))
             },
             onAddToPlaylist = {
                 val target = activeBottomSheetItem
                 activeBottomSheetItem = null
                 playlistTargetItem = target
             },
-            onDetails = { },
+            onRename = {
+                activeBottomSheetItem = null
+                renameDialogItem = item
+                renameInputText = item.title
+            },
+            onOpenWith = {
+                activeBottomSheetItem = null
+                org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
+            },
+            onDetails = {
+                val target = activeBottomSheetItem
+                activeBottomSheetItem = null
+                if (target != null) onMediaDetailsClick(target)
+            },
             onDelete = {
                 val target = activeBottomSheetItem
                 activeBottomSheetItem = null
@@ -1280,7 +1311,7 @@ fun FoldersScreen(
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },
                     onSearchActiveChange = { isSearchActive = it },
-                    searchPlaceholder = "Search files & folders...",
+                    searchPlaceholder = "Search files...",
                     onSearchImeAction = {
                         if (searchQuery.isNotBlank()) {
                             onSearchClick(searchQuery)
@@ -1343,7 +1374,7 @@ fun FoldersScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Search for \"$searchQuery\" in all library",
+                                text = "Search for \"$searchQuery\" in all media files",
                                 style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = LumioTheme.colors.onSurface,
                                 maxLines = 1,
@@ -1448,7 +1479,7 @@ fun FoldersScreen(
             if (contents.isLoading) {
                 FoldersSkeleton(viewMode = viewMode)
             } else if (totalItems == 0) {
-                val emptyDesc = if (isSearchActive && searchQuery.isNotBlank()) "No files or folders matching '$searchQuery'" else "No playable media files found in this location."
+                val emptyDesc = if (isSearchActive && searchQuery.isNotBlank()) "No media files matching '$searchQuery'" else "No playable media files found in this location."
                 EmptyState(
                     title = "No files found",
                     description = emptyDesc,
@@ -1737,43 +1768,46 @@ fun FoldersScreen(
             }
         }
 
-        // Floating contextual bottom action dock
-        MultiSelectBottomDock(
-            selectedCount = selectedItemIds.size,
-            onRename = {
-                val singleItem = contents.mediaFiles.firstOrNull { it.id in selectedItemIds }
-                if (singleItem != null) {
-                    val srcFile = File(singleItem.path.ifBlank { singleItem.uri })
-                    renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
-                    renameDialogItem = singleItem
-                }
-            },
-            onCopy = {
-                folderPickerSelectedPath = null
-                folderPickerMode = "COPY"
-            },
-            onMove = {
-                folderPickerSelectedPath = null
-                folderPickerMode = "MOVE"
-            },
-            onShare = {
-                val selected = contents.mediaFiles.filter { it.id in selectedItemIds }
-                shareMediaItems(context, selected)
-                selectedItemIds = emptySet()
-            },
-            onAddToPlaylist = {
-                batchPlaylistTargetItems = contents.mediaFiles.filter { it.id in selectedItemIds }
-            },
-            onDelete = {
-                val selected = contents.mediaFiles.filter { it.id in selectedItemIds }
-                onDeleteMediaItems(selected)
-                selectedItemIds = emptySet()
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        )
+        // Bottom selection action bar smoothly replacing bottom nav
+        AnimatedVisibility(
+            visible = selectedItemIds.isNotEmpty(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            LumioSelectionBottomBar(
+                selectedCount = selectedItemIds.size,
+                onRename = {
+                    val singleItem = contents.mediaFiles.firstOrNull { it.id in selectedItemIds }
+                    if (singleItem != null) {
+                        val srcFile = File(singleItem.path.ifBlank { singleItem.uri })
+                        renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
+                        renameDialogItem = singleItem
+                    }
+                },
+                onCopy = {
+                    folderPickerSelectedPath = null
+                    folderPickerMode = "COPY"
+                },
+                onMove = {
+                    folderPickerSelectedPath = null
+                    folderPickerMode = "MOVE"
+                },
+                onShare = {
+                    val selected = contents.mediaFiles.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = contents.mediaFiles.filter { it.id in selectedItemIds }
+                },
+                onDelete = {
+                    val selected = contents.mediaFiles.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        }
     }
 }
 
