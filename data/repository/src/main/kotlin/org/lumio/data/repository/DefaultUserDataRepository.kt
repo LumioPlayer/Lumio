@@ -143,4 +143,12 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setBackgroundDimLevel(dimLevel: Float) {
         dataStore.setBackgroundDimLevel(dimLevel)
     }
+
+    override suspend fun setBackgroundBlurRadius(radius: Float) {
+        dataStore.setBackgroundBlurRadius(radius)
+    }
+
+    override suspend fun setCardGlassmorphism(enabled: Boolean) {
+        dataStore.setCardGlassmorphism(enabled)
+    }
 }

@@ -40,4 +40,6 @@ interface UserDataRepository {
     suspend fun setCustomFolderColor(hex: String?)
     suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float)
     suspend fun setBackgroundDimLevel(dimLevel: Float)
+    suspend fun setBackgroundBlurRadius(radius: Float)
+    suspend fun setCardGlassmorphism(enabled: Boolean)
 }

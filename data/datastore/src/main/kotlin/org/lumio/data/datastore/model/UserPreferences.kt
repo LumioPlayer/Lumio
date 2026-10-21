@@ -69,6 +69,8 @@ data class AppearancePreferences(
     val customBackgroundUri: String? = null,
     val backgroundGradientPreset: String? = null,
     val backgroundDimLevel: Float = 0.80f,
+    val backgroundBlurRadius: Float = 0f,
+    val cardGlassmorphism: Boolean = false,
 )
 
 @Serializable
@@ -96,7 +98,7 @@ data class LibraryPreferences(
 
 @Serializable
 data class ProfilePreferences(
-    val username: String = "",
+    val username: String = "Lumio User",
     val avatarId: String = "avatar_1",
     val customAvatarUri: String? = null,
 )
