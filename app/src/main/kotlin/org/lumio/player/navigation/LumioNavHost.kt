@@ -491,6 +491,18 @@ fun LumioApp(
             ) {
                 SettingsRoute(
                     onBackClick = { navController.popBackStack() },
+                    onCustomizeClick = { navController.navigate(Route.Customize) },
+                )
+            }
+
+            composable<Route.Customize>(
+                enterTransition = { childScreenEnter() },
+                exitTransition = { childScreenExit() },
+                popEnterTransition = { childScreenPopEnter() },
+                popExitTransition = { childScreenPopExit() },
+            ) {
+                org.lumio.feature.library.CustomizeRoute(
+                    onBackClick = { navController.popBackStack() },
                 )
             }
 
@@ -555,6 +567,10 @@ fun LumioApp(
                 sheetState.collapse(coroutineScope)
                 navController.navigate(Route.Search(filter = "AUDIO"))
             },
+            onVideoModeRequested = { videoItem ->
+                sheetState.collapse(coroutineScope)
+                org.lumio.player.PlayerActivity.start(context, videoItem.id)
+            },
         )
     }
 }
@@ -611,8 +627,9 @@ private fun MainTabsScreen(
                 0 -> FoldersRoute(
                     onMediaClick = { item -> onMediaClick(item, null) },
                     onBackClick = { },
-                    onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = "FOLDERS")) },
+                    onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = null)) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
+                    onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
                 )
                 1 -> VideosRoute(
@@ -637,12 +654,18 @@ private fun MainTabsScreen(
                     onFavoritesClick = { navController.navigate(Route.Favorites) },
                     onHistoryClick = { navController.navigate(Route.History) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
+                    onCustomizeClick = { navController.navigate(Route.Customize) },
                     onPlayStream = { item -> onMediaClick(item, null) },
                 )
             }
         }
 
-        if (showBottomBar) {
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             val currentTab = tabs[pagerState.currentPage]
             LumioBottomNavigation(
                 currentDestination = currentTab,
@@ -656,7 +679,6 @@ private fun MainTabsScreen(
                 },
                 profileAvatarId = userPreferences.profile.avatarId,
                 profileCustomAvatarUri = userPreferences.profile.customAvatarUri,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }

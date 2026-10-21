@@ -20,6 +20,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -50,6 +52,10 @@ class PlayerActivity : FragmentActivity() {
     lateinit var playbackEngine: org.lumio.media.playback.api.PlaybackEngine
 
     private val playerViewModel: PlayerViewModel by viewModels()
+
+    private var activeMediaItemId by mutableStateOf("")
+    private var activeStartOver by mutableStateOf(false)
+    private var activeSuppressResumePrompt by mutableStateOf(false)
 
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -103,18 +109,23 @@ class PlayerActivity : FragmentActivity() {
 
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                combine(playbackEngine.currentMedia, playbackEngine.state) { media, state ->
-                    Pair(media, (state as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true)
-                }.collect { (media, isPlaying) ->
+                combine(playbackEngine.currentMedia, playbackEngine.state, playbackEngine.isAudioOnlyMode) { media, state, audioOnly ->
+                    Triple(media, (state as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true, audioOnly)
+                }.collect { (media, isPlaying, audioOnly) ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
+                        if (media != null && (media.isAudio || audioOnly)) {
+                            finish()
+                            return@collect
+                        }
+                    }
                     updatePictureInPictureParams(media, isPlaying)
                 }
             }
         }
 
-        val mediaItemId = intent.getStringExtra(EXTRA_MEDIA_ID)
-        val isExternal = intent.getBooleanExtra(EXTRA_IS_EXTERNAL, false)
-        val startOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
-        val suppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
+        activeMediaItemId = intent.getStringExtra(EXTRA_MEDIA_ID) ?: ""
+        activeStartOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
+        activeSuppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
 
         setContent {
             val preferences by userDataRepository.userPreferences.collectAsStateWithLifecycle(
@@ -130,10 +141,10 @@ class PlayerActivity : FragmentActivity() {
                 dynamicColor = preferences.appearance.dynamicColor,
             ) {
                 PlayerRoute(
-                    mediaItemId = mediaItemId ?: "",
+                    mediaItemId = activeMediaItemId,
                     initialIsAudio = false,
-                    startOver = startOver,
-                    suppressResumePrompt = suppressResumePrompt,
+                    startOver = activeStartOver,
+                    suppressResumePrompt = activeSuppressResumePrompt,
                     viewModel = playerViewModel,
                     onAudioModeMinimized = {
                         finish()
@@ -157,6 +168,18 @@ class PlayerActivity : FragmentActivity() {
         if (!newMediaId.isNullOrBlank()) {
             val startOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
             val suppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
+
+            activeMediaItemId = newMediaId
+            activeStartOver = startOver
+            activeSuppressResumePrompt = suppressResumePrompt
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
+                val bringToFront = Intent(this, PlayerActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                startActivity(bringToFront)
+            }
+
             playerViewModel.loadMedia(
                 mediaItemId = newMediaId,
                 startOver = startOver,
@@ -278,6 +301,7 @@ class PlayerActivity : FragmentActivity() {
             suppressResumePrompt: Boolean = false,
         ) {
             val intent = Intent(context, PlayerActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_MEDIA_ID, mediaItemId)
                 putExtra(EXTRA_IS_EXTERNAL, isExternal)
                 putExtra(EXTRA_START_OVER, startOver)

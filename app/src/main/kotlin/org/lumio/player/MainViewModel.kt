@@ -76,6 +76,10 @@ class MainViewModel @Inject constructor(
 
     fun completeOnboarding() {
         viewModelScope.launch {
+            val cached = userDataRepository.getCachedPreferences()
+            if (cached.profile.username.isBlank()) {
+                userDataRepository.updateProfile("Lumio User", "avatar_1")
+            }
             userDataRepository.setOnboardingCompleted(true)
         }
     }
