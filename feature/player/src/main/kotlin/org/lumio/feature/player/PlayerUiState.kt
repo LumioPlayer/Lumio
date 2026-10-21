@@ -21,6 +21,7 @@ enum class ActiveSheet {
     AUDIO_TRACKS,
     SUBTITLE_TRACKS,
     SUBTITLE_STYLES,
+    ONLINE_SUBTITLES,
     SPEED,
     ASPECT_RATIO,
     SLEEP_TIMER,

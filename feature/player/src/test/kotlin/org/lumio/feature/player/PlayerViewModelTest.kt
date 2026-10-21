@@ -134,6 +134,8 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setCustomFolderColor(hex: String?) {}
     override suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {}
     override suspend fun setBackgroundDimLevel(dimLevel: Float) {}
+    override suspend fun setBackgroundBlurRadius(radius: Float) {}
+    override suspend fun setCardGlassmorphism(enabled: Boolean) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

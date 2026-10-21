@@ -306,6 +306,12 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            playbackEngine.isAudioOnlyMode.collect { audioOnly ->
+                _uiState.update { it.copy(forceAudioMode = audioOnly) }
+            }
+        }
+
+        viewModelScope.launch {
             playbackEngine.audioSessionId.collect { sessionId ->
                 try {
                     equalizerController?.attachAudioSession(sessionId)
@@ -780,6 +786,7 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleAudioMode() {
         val newMode = !_uiState.value.forceAudioMode
+        playbackEngine.setAudioOnlyMode(newMode)
         if (newMode) {
             detachVideoOutput()
         }
@@ -792,6 +799,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setAudioMode(enabled: Boolean, showNotification: Boolean = false) {
+        playbackEngine.setAudioOnlyMode(enabled)
         if (enabled) {
             detachVideoOutput()
         }
@@ -1879,6 +1887,14 @@ class PlayerViewModel @Inject constructor(
     fun playQueueIndex(index: Int) {
         currentTargetMediaId = null
         playbackEngine.playQueueIndex(index)
+    }
+
+    fun addToQueue(item: MediaItem) {
+        playbackEngine.addToQueue(item)
+    }
+
+    fun playNext(item: MediaItem) {
+        playbackEngine.playNext(item)
     }
 
     fun toggleFavorite() {
