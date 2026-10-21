@@ -146,9 +146,11 @@ fun LumioBottomNavigation(
                                 size = 24.dp,
                                 showBorderRing = selected,
                                 ringColor = LumioTheme.colors.primary,
+                                iconTint = iconColor,
                                 modifier = Modifier.graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
+                                    alpha = if (selected) 1f else 0.72f
                                 },
                             )
                         } else {
