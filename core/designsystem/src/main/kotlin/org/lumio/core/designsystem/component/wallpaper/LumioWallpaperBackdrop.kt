@@ -12,6 +12,10 @@ import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import org.lumio.core.designsystem.theme.LumioTheme
 
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+
 data class GradientPreset(
     val id: String,
     val name: String,
@@ -62,12 +66,16 @@ fun LumioWallpaperBackdrop(
     customBackgroundUri: String?,
     gradientPresetId: String?,
     dimLevel: Float,
+    blurRadius: Float = 0f,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val activePreset = remember(gradientPresetId) {
         LumioWallpaperPresets.getPreset(gradientPresetId)
     }
+
+    val isDark = LumioTheme.colors.background.luminance() < 0.5f
+    val scrimColor = if (isDark) Color.Black else Color(0xFF1E293B)
 
     Box(
         modifier = modifier
@@ -79,13 +87,15 @@ fun LumioWallpaperBackdrop(
                 model = customBackgroundUri,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (blurRadius > 0.5f) Modifier.blur(blurRadius.dp) else Modifier),
             )
             // Contrast protection scrim
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dimLevel.coerceIn(0.2f, 0.95f))),
+                    .background(scrimColor.copy(alpha = dimLevel.coerceIn(0.15f, 0.95f))),
             )
         } else if (activePreset != null) {
             val gradientBrush = remember(activePreset) {
@@ -94,13 +104,14 @@ fun LumioWallpaperBackdrop(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(gradientBrush),
+                    .background(gradientBrush)
+                    .then(if (blurRadius > 0.5f) Modifier.blur(blurRadius.dp) else Modifier),
             )
             // Subtle ambient scrim
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = (dimLevel * 0.5f).coerceIn(0.1f, 0.8f))),
+                    .background(scrimColor.copy(alpha = (dimLevel * 0.5f).coerceIn(0.1f, 0.8f))),
             )
         }
 

@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -372,19 +374,64 @@ fun MediaCard(
 
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
-        // Title
+        // Title (Normal weight, clean modern font)
         Text(
             text = mediaItem.title,
-            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
             color = LumioTheme.colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
 
-        // Metadata Subtitle
-        val subtitleText = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.artist, mediaItem.album, mediaItem.folderName) {
-            if (mediaItem.isAudio) {
+        // Metadata: MX Player Rectangular Pills for Video (Size & Date)
+        if (mediaItem.isVideo) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .padding(top = 3.dp),
+            ) {
+                if (mediaItem.sizeBytes > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = formatBytes(mediaItem.sizeBytes),
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.1.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                if (mediaItem.addedAt > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = formatDate(mediaItem.addedAt),
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.1.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            val subtitleText = remember(mediaItem.id, mediaItem.artist, mediaItem.album, mediaItem.folderName) {
                 buildString {
                     if (!mediaItem.artist.isNullOrBlank()) append(mediaItem.artist)
                     if (!mediaItem.album.isNullOrBlank()) {
@@ -395,31 +442,18 @@ fun MediaCard(
                         append(mediaItem.folderName)
                     }
                 }
-            } else {
-                buildString {
-                    mediaItem.formattedResolution?.let { append(it) }
-                    if (mediaItem.sizeBytes > 0) {
-                        val mb = mediaItem.sizeBytes / (1024.0 * 1024.0)
-                        val sizeFormatted = if (mb >= 1000) "%.1f GB".format(mb / 1024.0) else "${mb.toInt()} MB"
-                        if (isNotEmpty()) append(" • ")
-                        append(sizeFormatted)
-                    } else if (mediaItem.folderName.isNotBlank()) {
-                        if (isNotEmpty()) append(" • ")
-                        append(mediaItem.folderName)
-                    }
-                }
             }
-        }
 
-        if (subtitleText.isNotBlank()) {
-            Text(
-                text = subtitleText,
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
+            if (subtitleText.isNotBlank()) {
+                Text(
+                    text = subtitleText,
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            }
         }
     }
 }

@@ -58,7 +58,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return ""
     val kb = bytes / 1024.0
     val mb = kb / 1024.0
@@ -75,9 +75,10 @@ private val dateFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
 }
 
-private fun formatDate(timestamp: Long): String {
+internal fun formatDate(timestamp: Long): String {
     if (timestamp <= 0) return ""
-    return dateFormatThreadLocal.get()?.format(Date(timestamp)) ?: ""
+    val millis = if (timestamp < 1000000000000L) timestamp * 1000L else timestamp
+    return dateFormatThreadLocal.get()?.format(Date(millis)) ?: ""
 }
 
 /**
@@ -231,32 +232,72 @@ fun MediaListItem(
 
         Spacer(modifier = Modifier.width(14.dp))
 
-        // Title & Subtitle
+        // Title & Subtitle / MX Player Pills
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = mediaItem.title,
-                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            val subtitle = buildString {
-                mediaItem.artist?.let { append(it) }
-                if (mediaItem.durationMs > 0) {
-                    if (isNotEmpty()) append(" • ")
-                    append(TimeFormatter.formatDuration(mediaItem.durationMs))
+            Spacer(modifier = Modifier.height(3.dp))
+            if (mediaItem.isVideo) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (mediaItem.sizeBytes > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(3.dp),
+                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = formatBytes(mediaItem.sizeBytes),
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (mediaItem.addedAt > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(3.dp),
+                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = formatDate(mediaItem.addedAt),
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                 }
-            }.ifBlank {
-                if (mediaItem.isVideo) "Video" else "Audio Track"
+            } else {
+                val subtitle = buildString {
+                    mediaItem.artist?.let { append(it) }
+                    if (mediaItem.durationMs > 0) {
+                        if (isNotEmpty()) append(" • ")
+                        append(TimeFormatter.formatDuration(mediaItem.durationMs))
+                    }
+                }.ifBlank { "Audio Track" }
+                Text(
+                    text = subtitle,
+                    style = LumioTheme.typography.labelSmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = subtitle,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
 
         Spacer(modifier = Modifier.width(8.dp))
@@ -446,85 +487,118 @@ fun MediaDetailedListItem(
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = mediaItem.title,
-                    style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-
-                // Format badge (e.g. FLAC, MP3, 1080p, MP4)
-                val formatBadge = when {
-                    !mediaItem.formattedResolution.isNullOrBlank() -> mediaItem.formattedResolution
-                    !mediaItem.container.isNullOrBlank() -> mediaItem.container?.uppercase()
-                    mediaItem.path.contains(".") -> mediaItem.path.substringAfterLast(".").uppercase().take(4)
-                    else -> null
-                }
-                if (formatBadge != null) {
-                    Surface(
-                        shape = LumioTheme.customShapes.indicator,
-                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 2.dp),
-                    ) {
-                        Text(
-                            text = formatBadge,
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            val artistAlbum = remember(mediaItem.id, mediaItem.artist, mediaItem.album) {
-                buildString {
-                    mediaItem.artist?.let { append(it) }
-                    if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
-                        append(" • ")
-                    }
-                    mediaItem.album?.let { append(it) }
-                }.ifBlank {
-                    if (mediaItem.isVideo) "Video" else "Audio Track"
-                }
-            }
-
             Text(
-                text = artistAlbum,
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                text = mediaItem.title,
+                style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
+                color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // Metadata row: size • date • duration
-            val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
-                val metaParts = mutableListOf<String>()
-                if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
-                if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
-                if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
-                metaParts.joinToString("  •  ")
-            }
+            if (mediaItem.isVideo) {
+                // MX Player Style: File Size & Date in sleek rectangular pills
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (mediaItem.sizeBytes > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = formatBytes(mediaItem.sizeBytes),
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
 
-            if (metaFormatted.isNotEmpty()) {
+                    if (mediaItem.addedAt > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = formatDate(mediaItem.addedAt),
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+
+                    val res = mediaItem.formattedResolution
+                    if (!res.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.40f),
+                            border = BorderStroke(0.5.dp, LumioTheme.colors.primary.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = res,
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                val artistAlbum = remember(mediaItem.id, mediaItem.artist, mediaItem.album) {
+                    buildString {
+                        mediaItem.artist?.let { append(it) }
+                        if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
+                            append(" • ")
+                        }
+                        mediaItem.album?.let { append(it) }
+                    }.ifBlank { "Audio Track" }
+                }
+
                 Text(
-                    text = metaFormatted,
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.outline,
+                    text = artistAlbum,
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+
+                Spacer(modifier = Modifier.height(3.dp))
+
+                val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
+                    val metaParts = mutableListOf<String>()
+                    if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
+                    if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
+                    if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+                    metaParts.joinToString("  •  ")
+                }
+
+                if (metaFormatted.isNotEmpty()) {
+                    Text(
+                        text = metaFormatted,
+                        style = LumioTheme.typography.labelSmall,
+                        color = LumioTheme.colors.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
