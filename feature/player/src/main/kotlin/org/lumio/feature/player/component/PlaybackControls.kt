@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FastForward
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -175,9 +177,10 @@ fun PlaybackControls(
     var showMoreMenu by remember { mutableStateOf(false) }
     var settingsSubmenu by remember { mutableStateOf<SettingsSubmenu?>(null) }
     var isAudioTrackMenuOpen by remember { mutableStateOf(false) }
+    var isSubtitleMenuOpen by remember { mutableStateOf(false) }
     var isAspectRatioMenuOpen by remember { mutableStateOf(false) }
 
-    val isAnyMenuOpen = showMoreMenu || isAudioTrackMenuOpen || isAspectRatioMenuOpen
+    val isAnyMenuOpen = showMoreMenu || isAudioTrackMenuOpen || isSubtitleMenuOpen || isAspectRatioMenuOpen
 
     LaunchedEffect(isAnyMenuOpen) {
         onMenuOpenChange(isAnyMenuOpen)
@@ -1228,22 +1231,159 @@ fun PlaybackControls(
                                         PlayerQuickAction.SUBTITLES -> {
                                             val subTracks = uiState.tracksState.subtitleTracks
                                             val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
-                                            IconButton(
-                                                onClick = {
-                                                    if (subTracks.size > 1) {
-                                                        onShowSheet(ActiveSheet.SUBTITLE_TRACKS)
-                                                    } else {
-                                                        onToggleSubtitles()
+                                            Box {
+                                                IconButton(
+                                                    onClick = {
+                                                        if (subTracks.size > 1) {
+                                                            isSubtitleMenuOpen = true
+                                                        } else {
+                                                            onToggleSubtitles()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(38.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.ClosedCaption,
+                                                        contentDescription = if (hasSubtitle) "Turn Subtitles Off" else "Turn Subtitles On",
+                                                        tint = if (hasSubtitle) VideoOverlayAccent else Color.White.copy(alpha = 0.55f),
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
+
+                                                DropdownMenu(
+                                                    expanded = isSubtitleMenuOpen,
+                                                    onDismissRequest = { isSubtitleMenuOpen = false },
+                                                    modifier = Modifier
+                                                        .background(Color(0xFF18181C).copy(alpha = 0.96f))
+                                                        .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                                                        .heightIn(max = 280.dp),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                ) {
+                                                    val isOff = uiState.tracksState.selectedSubtitleTrackId == null
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "Off",
+                                                                color = if (isOff) VideoOverlayAccent else Color.White,
+                                                                fontWeight = if (isOff) FontWeight.Bold else FontWeight.Normal,
+                                                            )
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Close,
+                                                                contentDescription = null,
+                                                                tint = if (isOff) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                            )
+                                                        },
+                                                        trailingIcon = {
+                                                            if (isOff) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Check,
+                                                                    contentDescription = null,
+                                                                    tint = VideoOverlayAccent,
+                                                                )
+                                                            }
+                                                        },
+                                                        onClick = {
+                                                            onSelectSubtitleTrack(null)
+                                                            isSubtitleMenuOpen = false
+                                                        },
+                                                    )
+
+                                                    HorizontalDivider(
+                                                        color = Color.White.copy(alpha = 0.12f),
+                                                        thickness = 0.5.dp,
+                                                    )
+
+                                                    subTracks.forEach { track ->
+                                                        val isSelected = track.id == uiState.tracksState.selectedSubtitleTrackId
+                                                        val label = track.label ?: track.language?.uppercase() ?: "Subtitle ${track.id}"
+                                                        val details = track.codec?.uppercase()
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Column {
+                                                                    Text(
+                                                                        text = label,
+                                                                        color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                                    )
+                                                                    if (details != null) {
+                                                                        Text(
+                                                                            text = details,
+                                                                            style = LumioTheme.typography.labelSmall,
+                                                                            color = Color.White.copy(alpha = 0.6f),
+                                                                        )
+                                                                    }
+                                                                }
+                                                            },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.ClosedCaption,
+                                                                    contentDescription = null,
+                                                                    tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                                )
+                                                            },
+                                                            trailingIcon = {
+                                                                if (isSelected) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.Check,
+                                                                        contentDescription = null,
+                                                                        tint = VideoOverlayAccent,
+                                                                    )
+                                                                }
+                                                            },
+                                                            onClick = {
+                                                                onSelectSubtitleTrack(track.id)
+                                                                isSubtitleMenuOpen = false
+                                                            },
+                                                        )
                                                     }
-                                                },
-                                                modifier = Modifier.size(38.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ClosedCaption,
-                                                    contentDescription = if (hasSubtitle) "Turn Subtitles Off" else "Turn Subtitles On",
-                                                    tint = if (hasSubtitle) VideoOverlayAccent else Color.White.copy(alpha = 0.55f),
-                                                    modifier = Modifier.size(20.dp),
-                                                )
+
+                                                    HorizontalDivider(
+                                                        color = Color.White.copy(alpha = 0.12f),
+                                                        thickness = 0.5.dp,
+                                                    )
+
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "Download Subtitles...",
+                                                                color = Color.White,
+                                                            )
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Search,
+                                                                contentDescription = null,
+                                                                tint = Color.White.copy(alpha = 0.8f),
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            isSubtitleMenuOpen = false
+                                                            onShowSheet(ActiveSheet.ONLINE_SUBTITLES)
+                                                        },
+                                                    )
+
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "Subtitle & Sync Settings...",
+                                                                color = Color.White,
+                                                            )
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Tune,
+                                                                contentDescription = null,
+                                                                tint = Color.White.copy(alpha = 0.8f),
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            isSubtitleMenuOpen = false
+                                                            onShowSheet(ActiveSheet.SUBTITLE_STYLES)
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                         PlayerQuickAction.AUDIO_TRACK -> {

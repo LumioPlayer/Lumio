@@ -129,10 +129,22 @@ import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
 
 
+private fun cleanMovieTitle(raw: String): String {
+    return raw
+        .substringBeforeLast('.')
+        .replace(Regex("""(?i)[. _-]+(1080p|720p|2160p|4k|bluray|web-dl|webrip|brrip|x264|x265|hevc|aac|dts|hdrip|repack).*"""), "")
+        .replace('.', ' ')
+        .replace('_', ' ')
+        .trim()
+}
+
 @Composable
 fun SubtitleTrackSheet(
     uiState: PlayerUiState,
     initialTab: Int = 0,
+    audioDelayMs: Long = 0L,
+    onAdjustAudioDelay: (Long) -> Unit = {},
+    onResetAudioDelay: () -> Unit = {},
     onTrackSelect: (String?) -> Unit,
     onSecondaryTrackSelect: (String?) -> Unit = {},
     onAddSubtitleClick: () -> Unit = {},
@@ -256,7 +268,7 @@ fun SubtitleTrackSheet(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    listOf("Tracks", "Online", "Style", "Sync").forEachIndexed { index, title ->
+                    listOf("Tracks", "Online", "Style", "Sync / Lip").forEachIndexed { index, title ->
                         val isTabSelected = selectedTab == index
                         Surface(
                             onClick = { selectedTab = index },
@@ -593,8 +605,34 @@ fun SubtitleTrackSheet(
                 }
 
                 1 -> {
-                    // ONLINE SUBTITLES TAB (OpenSubtitles v2)
-                    var onlineQuery by remember { mutableStateOf(uiState.mediaItem?.title ?: "") }
+                    // ONLINE SUBTITLES TAB (OpenSubtitles / VLC style)
+                    val cleanedTitle = remember(uiState.mediaItem) {
+                        val raw = uiState.mediaItem?.title ?: ""
+                        cleanMovieTitle(raw)
+                    }
+                    var onlineQuery by remember { mutableStateOf(cleanedTitle) }
+                    var selectedLang by remember { mutableStateOf("en") }
+
+                    val languages = remember {
+                        listOf(
+                            "en" to "English",
+                            "es" to "Spanish",
+                            "fr" to "French",
+                            "de" to "German",
+                            "hi" to "Hindi",
+                            "ar" to "Arabic",
+                            "ja" to "Japanese",
+                            "zh" to "Chinese",
+                            "pt" to "Portuguese",
+                            "all" to "All",
+                        )
+                    }
+
+                    LaunchedEffect(Unit) {
+                        if (uiState.onlineSubtitles.isEmpty() && !uiState.isSearchingOnlineSubtitles && uiState.onlineSubtitlesError == null && onlineQuery.isNotBlank()) {
+                            onSearchOnlineSubtitles(onlineQuery, selectedLang)
+                        }
+                    }
 
                     Column(
                         modifier = Modifier
@@ -637,7 +675,7 @@ fun SubtitleTrackSheet(
                             }
 
                             Surface(
-                                onClick = { onSearchOnlineSubtitles(onlineQuery, "en") },
+                                onClick = { onSearchOnlineSubtitles(onlineQuery, if (selectedLang == "all") "" else selectedLang) },
                                 shape = RoundedCornerShape(10.dp),
                                 color = LumioTheme.colors.primary,
                             ) {
@@ -647,6 +685,36 @@ fun SubtitleTrackSheet(
                                     color = LumioTheme.colors.onPrimary,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 )
+                            }
+                        }
+
+                        // Language filter chips
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                        ) {
+                            items(languages) { (code, name) ->
+                                val isSelected = selectedLang == code
+                                Surface(
+                                    onClick = {
+                                        selectedLang = code
+                                        onSearchOnlineSubtitles(onlineQuery, if (code == "all") "" else code)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
+                                    border = if (!isSelected) BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)) else null,
+                                ) {
+                                    Text(
+                                        text = name,
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp,
+                                        ),
+                                        color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -1112,7 +1180,7 @@ fun SubtitleTrackSheet(
                 }
 
                 3 -> {
-                    // SYNC & POSITION TAB
+                    // SYNC & LIP SYNC TAB
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1120,7 +1188,106 @@ fun SubtitleTrackSheet(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                     ) {
-                        // Subtitle Delay Offset
+                        // 1. Lip Sync (Audio Delay)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = LumioTheme.colors.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Audiotrack,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = "Lip Sync (Audio Delay)",
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
+                                        )
+                                    }
+                                    Text(
+                                        text = "${if (audioDelayMs > 0) "+" else ""}${audioDelayMs}ms",
+                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (audioDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        onClick = { onAdjustAudioDelay(-50L) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = LumioTheme.colors.surface,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = "-50ms",
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                        )
+                                    }
+
+                                    Surface(
+                                        onClick = onResetAudioDelay,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (audioDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.2f) else LumioTheme.colors.surface,
+                                        modifier = Modifier.weight(1.2f),
+                                    ) {
+                                        Text(
+                                            text = "Reset (0ms)",
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (audioDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                        )
+                                    }
+
+                                    Surface(
+                                        onClick = { onAdjustAudioDelay(50L) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = LumioTheme.colors.surface,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = "+50ms",
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "Synchronize audio dialogue with actor mouth movements.",
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+
+                        // 2. Subtitle Delay Offset
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = LumioTheme.colors.surfaceContainerHighest,

@@ -455,6 +455,39 @@ fun PlayerRoute(
                 SubtitleTrackSheet(
                     uiState = uiState,
                     initialTab = 2,
+                    audioDelayMs = uiState.audioDelayMs,
+                    onAdjustAudioDelay = viewModel::adjustAudioDelay,
+                    onResetAudioDelay = viewModel::resetAudioDelay,
+                    onTrackSelect = viewModel::selectSubtitleTrack,
+                    onSecondaryTrackSelect = viewModel::selectSecondarySubtitleTrack,
+                    onAddSubtitleClick = {
+                        subtitlePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onSetFontSize = viewModel::setSubtitleFontSize,
+                    onSetScale = viewModel::setSubtitleScale,
+                    onSetColor = viewModel::setSubtitleColor,
+                    onSetOpacity = viewModel::setSubtitleOpacity,
+                    onSetBackground = viewModel::setSubtitleBackground,
+                    onSetEdgeType = viewModel::setSubtitleEdgeType,
+                    onSetHorizontalAlignment = viewModel::setSubtitleHorizontalAlignment,
+                    onSetVerticalPlacement = viewModel::setSubtitleVerticalPlacement,
+                    onSetVerticalOffset = viewModel::setSubtitleVerticalOffset,
+                    onAdjustDelay = viewModel::adjustSubtitleDelay,
+                    onSetSubtitleDelay = viewModel::setSubtitleDelay,
+                    onResetDelay = viewModel::resetSubtitleDelay,
+                    onSetSubtitleSpeed = viewModel::setSubtitleSpeed,
+                    onSearchOnlineSubtitles = viewModel::searchOnlineSubtitles,
+                    onDownloadOnlineSubtitle = { sub -> viewModel.downloadAndApplySubtitle(context, sub) },
+                    onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.ONLINE_SUBTITLES -> {
+                SubtitleTrackSheet(
+                    uiState = uiState,
+                    initialTab = 1,
+                    audioDelayMs = uiState.audioDelayMs,
+                    onAdjustAudioDelay = viewModel::adjustAudioDelay,
+                    onResetAudioDelay = viewModel::resetAudioDelay,
                     onTrackSelect = viewModel::selectSubtitleTrack,
                     onSecondaryTrackSelect = viewModel::selectSecondarySubtitleTrack,
                     onAddSubtitleClick = {

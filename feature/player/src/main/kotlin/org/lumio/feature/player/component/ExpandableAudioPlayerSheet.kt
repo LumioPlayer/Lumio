@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.player.LumioMiniPlayer
+import org.lumio.core.model.media.MediaItem
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerViewModel
@@ -139,6 +140,7 @@ fun ExpandableAudioPlayerSheet(
     modifier: Modifier = Modifier,
     bottomBarHeight: Dp = 54.dp,
     onSearchClick: () -> Unit = {},
+    onVideoModeRequested: ((MediaItem) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val mediaItem = uiState.mediaItem
@@ -483,7 +485,14 @@ fun ExpandableAudioPlayerSheet(
                         onToggleStats = viewModel::toggleDebugOverlay,
                         onTakeScreenshot = { viewModel.captureScreenshot(context) },
                         onToggleQuickAction = viewModel::toggleQuickAction,
-                        onToggleAudioMode = viewModel::toggleAudioMode,
+                        onToggleAudioMode = {
+                            val wasAudioMode = uiState.forceAudioMode
+                            viewModel.toggleAudioMode()
+                            if (wasAudioMode && mediaItem != null && !mediaItem.isAudio && onVideoModeRequested != null) {
+                                sheetState.collapse(coroutineScope)
+                                onVideoModeRequested(mediaItem)
+                            }
+                        },
                         onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
                         onDismiss = viewModel::dismissSheet,
                     )
