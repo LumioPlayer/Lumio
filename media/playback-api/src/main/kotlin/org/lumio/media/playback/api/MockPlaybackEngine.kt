@@ -36,6 +36,16 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableUserMessages = MutableSharedFlow<String>()
     override val userMessages: SharedFlow<String> = mutableUserMessages.asSharedFlow()
 
+    val mutableIsAudioOnlyMode = MutableStateFlow(false)
+    override val isAudioOnlyMode: StateFlow<Boolean> = mutableIsAudioOnlyMode.asStateFlow()
+
+    override fun setAudioOnlyMode(enabled: Boolean) {
+        mutableIsAudioOnlyMode.value = enabled
+        if (enabled) {
+            detachVideoOutput()
+        }
+    }
+
     val mutableCurrentMedia = MutableStateFlow<org.lumio.core.model.media.MediaItem?>(null)
     override val currentMedia: StateFlow<org.lumio.core.model.media.MediaItem?> = mutableCurrentMedia.asStateFlow()
 
@@ -162,6 +172,18 @@ class MockPlaybackEngine : PlaybackEngine {
     override fun stop() {
         mutableState.value = PlaybackState.Idle
         mutableCurrentMedia.value = null
+    }
+
+    override fun addToQueue(item: org.lumio.core.model.media.MediaItem) {
+        mutableQueue.value = mutableQueue.value + item
+    }
+
+    override fun playNext(item: org.lumio.core.model.media.MediaItem) {
+        val q = mutableQueue.value.toMutableList()
+        val currentIdx = mutableCurrentIndex.value
+        val insertIdx = (currentIdx + 1).coerceAtMost(q.size)
+        q.add(insertIdx, item)
+        mutableQueue.value = q
     }
 
     override fun setSpeed(speed: Float) {

@@ -36,6 +36,8 @@ interface PlaybackEngine {
         get() = kotlinx.coroutines.flow.MutableStateFlow(null)
     val userMessages: SharedFlow<String>
         get() = kotlinx.coroutines.flow.MutableSharedFlow()
+    val isAudioOnlyMode: StateFlow<Boolean>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     suspend fun load(uri: String, startPosition: Duration = Duration.ZERO)
     suspend fun load(item: MediaItem, queue: List<MediaItem> = listOf(item), startPosition: Duration = Duration.ZERO)
@@ -56,6 +58,8 @@ interface PlaybackEngine {
     fun playQueueIndex(index: Int)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {}
     fun removeQueueItem(index: Int) {}
+    fun addToQueue(item: MediaItem) {}
+    fun playNext(item: MediaItem) {}
     fun stop()
 
     fun setSpeed(speed: Float)
@@ -69,6 +73,7 @@ interface PlaybackEngine {
 
     fun attachVideoOutput(output: Any)
     fun detachVideoOutput()
+    fun setAudioOnlyMode(enabled: Boolean) {}
 
     fun release()
 }

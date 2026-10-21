@@ -473,6 +473,9 @@ class Media3PlaybackEngine @Inject constructor(
     private val _audioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
+    private val _isAudioOnlyMode = MutableStateFlow(false)
+    override val isAudioOnlyMode: StateFlow<Boolean> = _isAudioOnlyMode.asStateFlow()
+
     private var isNewMediaLoadedWithPosition = false
     private var clusterIndexJob: Job? = null
     private var unplayedShuffleIndices = mutableListOf<Int>()
@@ -899,6 +902,9 @@ class Media3PlaybackEngine @Inject constructor(
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
         decoderFallbackAttemptedMediaId = null
         _currentMedia.value = item
+        if (item.isAudio) {
+            _isAudioOnlyMode.value = true
+        }
         _chapterFractions.value = emptyList()
         val effectiveQueue = if (queue.none { it.id == item.id }) queue + item else queue
         _queue.value = effectiveQueue
@@ -1219,6 +1225,26 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
+    override fun addToQueue(item: org.lumio.core.model.media.MediaItem) {
+        val q = _queue.value.toMutableList()
+        q.add(item)
+        _queue.value = q
+        try {
+            player.addMediaItem(buildExoMediaItem(item))
+        } catch (_: Exception) {}
+    }
+
+    override fun playNext(item: org.lumio.core.model.media.MediaItem) {
+        val q = _queue.value.toMutableList()
+        val currentIdx = _currentIndex.value
+        val insertIdx = (currentIdx + 1).coerceAtMost(q.size)
+        q.add(insertIdx, item)
+        _queue.value = q
+        try {
+            player.addMediaItem(insertIdx.coerceAtMost(player.mediaItemCount), buildExoMediaItem(item))
+        } catch (_: Exception) {}
+    }
+
     override fun stop() {
         unregisterNoisyReceiver()
         loadJob?.cancel()
@@ -1347,6 +1373,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun attachVideoOutput(output: Any) {
+        if (_isAudioOnlyMode.value) return
         currentVideoOutput = output
         try {
             trackSelector.parameters = trackSelector.buildUponParameters()
@@ -1373,6 +1400,13 @@ class Media3PlaybackEngine @Inject constructor(
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                 .build()
         } catch (_: Throwable) {}
+    }
+
+    override fun setAudioOnlyMode(enabled: Boolean) {
+        _isAudioOnlyMode.value = enabled
+        if (enabled) {
+            detachVideoOutput()
+        }
     }
 
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
