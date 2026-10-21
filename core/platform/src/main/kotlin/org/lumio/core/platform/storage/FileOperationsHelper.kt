@@ -205,4 +205,40 @@ object FileOperationsHelper {
             FileOperationResult.Error(e.message ?: "Move operation failed")
         }
     }
+
+    fun openMediaWith(context: Context, item: MediaItem) {
+        try {
+            val path = item.path.ifBlank { item.uri.removePrefix("file://") }
+            val uri = if (item.uri.startsWith("content://")) {
+                Uri.parse(item.uri)
+            } else if (path.isNotBlank() && path.startsWith("/")) {
+                try {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        File(path),
+                    )
+                } catch (_: Exception) {
+                    Uri.fromFile(File(path))
+                }
+            } else {
+                Uri.parse(item.uri)
+            }
+
+            val mime = item.mimeType.ifBlank {
+                if (item.isAudio) "audio/*" else "video/*"
+            }
+
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "Open with...").apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(context, "Cannot open file with external app", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 }
