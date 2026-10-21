@@ -210,7 +210,7 @@ fun PlaylistDetailScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(Color.Transparent),
     ) {
         LumioTopBar(
             title = playlist?.title ?: "Playlist",

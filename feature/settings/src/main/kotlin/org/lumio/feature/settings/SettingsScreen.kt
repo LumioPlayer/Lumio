@@ -80,6 +80,7 @@ import java.util.Locale
 fun SettingsRoute(
     modifier: Modifier = Modifier,
     onBackClick: (() -> Unit)? = null,
+    onCustomizeClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
@@ -111,13 +112,14 @@ fun SettingsRoute(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = LumioTheme.colors.background,
+        containerColor = Color.Transparent,
     ) { contentPadding ->
         SettingsScreen(
             prefs = prefs,
             isRescanning = isRescanning,
             storageAudit = storageAudit,
             isAuditing = isAuditing,
+            onCustomizeClick = onCustomizeClick,
             onThemeChange = viewModel::setTheme,
             onDynamicColorChange = viewModel::setDynamicColor,
             onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
@@ -158,6 +160,7 @@ fun SettingsScreen(
     isRescanning: Boolean,
     storageAudit: StorageAuditResult? = null,
     isAuditing: Boolean = false,
+    onCustomizeClick: () -> Unit = {},
     onThemeChange: (ThemeConfig) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -204,6 +207,12 @@ fun SettingsScreen(
             // 1. Appearance Section
             item {
                 SettingsGroup(header = "Appearance") {
+                    SettingsClickableItem(
+                        title = "Lumio Studio Customizer",
+                        subtitle = "Accent, folder aesthetics, wallpapers & blur",
+                        onClick = onCustomizeClick,
+                    )
+                    SettingsDivider()
                     SettingsClickableItem(
                         title = "Theme",
                         subtitle = when (prefs.appearance.theme) {

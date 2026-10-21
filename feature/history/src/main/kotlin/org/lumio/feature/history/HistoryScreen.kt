@@ -157,7 +157,7 @@ fun HistoryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(Color.Transparent),
     ) {
         LumioTopBar(
             title = "Watch History",
