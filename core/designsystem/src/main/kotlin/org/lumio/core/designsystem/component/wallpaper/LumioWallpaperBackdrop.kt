@@ -1,5 +1,6 @@
 package org.lumio.core.designsystem.component.wallpaper
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,6 +78,19 @@ fun LumioWallpaperBackdrop(
     val isDark = LumioTheme.colors.background.luminance() < 0.5f
     val scrimColor = if (isDark) Color.Black else Color(0xFF1E293B)
 
+    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val effectiveDim = if (!canHardwareBlur && blurRadius > 0.5f) {
+        (dimLevel + (blurRadius / 25f) * 0.15f).coerceIn(0.15f, 0.95f)
+    } else {
+        dimLevel.coerceIn(0.15f, 0.95f)
+    }
+
+    val blurModifier = if (canHardwareBlur && blurRadius > 0.5f) {
+        Modifier.blur(blurRadius.dp)
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -89,13 +103,13 @@ fun LumioWallpaperBackdrop(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (blurRadius > 0.5f) Modifier.blur(blurRadius.dp) else Modifier),
+                    .then(blurModifier),
             )
             // Contrast protection scrim
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(scrimColor.copy(alpha = dimLevel.coerceIn(0.15f, 0.95f))),
+                    .background(scrimColor.copy(alpha = effectiveDim)),
             )
         } else if (activePreset != null) {
             val gradientBrush = remember(activePreset) {
@@ -105,13 +119,13 @@ fun LumioWallpaperBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(gradientBrush)
-                    .then(if (blurRadius > 0.5f) Modifier.blur(blurRadius.dp) else Modifier),
+                    .then(blurModifier),
             )
             // Subtle ambient scrim
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(scrimColor.copy(alpha = (dimLevel * 0.5f).coerceIn(0.1f, 0.8f))),
+                    .background(scrimColor.copy(alpha = (effectiveDim * 0.5f).coerceIn(0.1f, 0.8f))),
             )
         }
 
