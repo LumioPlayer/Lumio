@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 enum class ThemeMode {
@@ -83,6 +84,8 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
 )
 
 val LocalLumioFolderColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+val LocalLumioCardGlassmorphism = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
+val LocalMiniPlayerPadding = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.Dp> { 0.dp }
 
 @Composable
 fun LumioTheme(
@@ -90,6 +93,7 @@ fun LumioTheme(
     dynamicColor: Boolean = false,
     customAccentColor: Color? = null,
     customFolderColor: Color? = null,
+    cardGlassmorphism: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -155,6 +159,18 @@ fun LumioTheme(
         basePalette
     }
 
+    val finalPalette = if (cardGlassmorphism) {
+        lumioPalette.copy(
+            surfaceContainerLowest = lumioPalette.surfaceContainerLowest.copy(alpha = 0.65f),
+            surfaceContainerLow = lumioPalette.surfaceContainerLow.copy(alpha = 0.70f),
+            surfaceContainer = lumioPalette.surfaceContainer.copy(alpha = 0.72f),
+            surfaceContainerHigh = lumioPalette.surfaceContainerHigh.copy(alpha = 0.78f),
+            surfaceContainerHighest = lumioPalette.surfaceContainerHighest.copy(alpha = 0.82f),
+        )
+    } else {
+        lumioPalette
+    }
+
     val spacing = LumioSpacing()
     val customShapes = LumioCustomShapes()
     val customTypography = LumioCustomTypography()
@@ -172,11 +188,12 @@ fun LumioTheme(
     }
 
     CompositionLocalProvider(
-        LocalLumioColors provides lumioPalette,
+        LocalLumioColors provides finalPalette,
         LocalLumioSpacing provides spacing,
         LocalLumioCustomShapes provides customShapes,
         LocalLumioCustomTypography provides customTypography,
         LocalLumioFolderColor provides customFolderColor,
+        LocalLumioCardGlassmorphism provides cardGlassmorphism,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -197,6 +214,16 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLumioFolderColor.current
+
+    val cardGlassmorphism: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioCardGlassmorphism.current
+
+    val miniPlayerPadding: androidx.compose.ui.unit.Dp
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalMiniPlayerPadding.current
 
     val spacing: LumioSpacing
         @Composable

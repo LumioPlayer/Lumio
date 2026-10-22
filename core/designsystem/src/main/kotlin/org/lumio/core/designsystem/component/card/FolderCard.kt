@@ -62,7 +62,7 @@ fun FolderCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = LumioTheme.colors.surfaceContainerLow,
-        border = null,
+        border = if (LumioTheme.cardGlassmorphism) androidx.compose.foundation.BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)) else null,
         modifier = baseModifier
             .graphicsLayer {
                 scaleX = scale
