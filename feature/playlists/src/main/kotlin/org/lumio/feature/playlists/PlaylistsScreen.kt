@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -79,6 +81,12 @@ class PlaylistsViewModel @Inject constructor(
     fun createPlaylist(title: String) {
         viewModelScope.launch {
             mediaRepository.createPlaylist(title)
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, newTitle: String) {
+        viewModelScope.launch {
+            mediaRepository.renamePlaylist(playlistId, newTitle)
         }
     }
 
@@ -152,6 +160,7 @@ fun PlaylistsRoute(
         playlists = playlists,
         onPlaylistClick = onPlaylistClick,
         onCreatePlaylistClick = { showCreateDialog = true },
+        onRenamePlaylist = viewModel::renamePlaylist,
         onBackClick = onBackClick,
         onDeletePlaylist = viewModel::deletePlaylist,
         modifier = modifier,
@@ -163,11 +172,61 @@ fun PlaylistsScreen(
     playlists: List<Playlist>,
     onPlaylistClick: (Playlist) -> Unit,
     onCreatePlaylistClick: () -> Unit,
+    onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
     onBackClick: () -> Unit = {},
     onDeletePlaylist: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
+    var playlistPendingRename by remember { mutableStateOf<Playlist?>(null) }
+    var renameTitleInput by remember { mutableStateOf("") }
+
+    if (playlistPendingRename != null) {
+        AlertDialog(
+            onDismissRequest = { playlistPendingRename = null },
+            shape = LumioTheme.customShapes.cardLarge,
+            title = {
+                Text(
+                    text = "Rename Playlist",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurface,
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = renameTitleInput,
+                    onValueChange = { renameTitleInput = it },
+                    label = { Text("Playlist Name") },
+                    singleLine = true,
+                    shape = LumioTheme.customShapes.control,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LumioTheme.colors.primary,
+                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = renameTitleInput.trim()
+                        if (trimmed.isNotBlank()) {
+                            playlistPendingRename?.let { onRenamePlaylist(it.id, trimmed) }
+                            playlistPendingRename = null
+                        }
+                    },
+                ) {
+                    Text("Rename", color = LumioTheme.colors.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistPendingRename = null }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
+        )
+    }
 
     if (playlistPendingDelete != null) {
         AlertDialog(
@@ -293,8 +352,14 @@ fun PlaylistsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
+                                        val countText = "${playlist.itemCount} ${if (playlist.itemCount == 1) "track" else "tracks"}"
+                                        val subtitleText = if (playlist.totalDurationMs > 0L) {
+                                            "$countText • ${TimeFormatter.formatDuration(playlist.totalDurationMs)}"
+                                        } else {
+                                            countText
+                                        }
                                         Text(
-                                            text = "${playlist.itemCount} ${if (playlist.itemCount == 1) "track" else "tracks"}",
+                                            text = subtitleText,
                                             style = LumioTheme.typography.bodySmall,
                                             color = LumioTheme.colors.onSurfaceVariant,
                                         )
@@ -322,6 +387,17 @@ fun PlaylistsScreen(
                                             onClick = {
                                                 showMenu = false
                                                 onPlaylistClick(playlist)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Rename") },
+                                            leadingIcon = {
+                                                Icon(imageVector = Icons.Default.Edit, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                renameTitleInput = playlist.title
+                                                playlistPendingRename = playlist
                                             },
                                         )
                                         DropdownMenuItem(
