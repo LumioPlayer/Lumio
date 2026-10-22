@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +85,7 @@ class AudioPlayerSheetState(
             progress.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
-                    dampingRatio = 0.82f,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
             )
@@ -93,7 +94,8 @@ class AudioPlayerSheetState(
     }
 
     suspend fun snapTo(fraction: Float) {
-        progress.snapTo(fraction.coerceIn(0f, 1f))
+        val safeFraction = if (fraction.isNaN() || fraction.isInfinite()) 0f else fraction.coerceIn(0f, 1f)
+        progress.snapTo(safeFraction)
         isExpanded = progress.value > 0.5f
     }
 
@@ -105,14 +107,15 @@ class AudioPlayerSheetState(
                 progress.value > 0.40f -> 1f
                 else -> 0f
             }
-            val initialFractionVelocity = if (collapsedDistancePx > 0f) {
+            val initialFractionVelocity = if (collapsedDistancePx > 10f) {
                 (-velocity / collapsedDistancePx).coerceIn(-15f, 15f)
             } else 0f
+            val safeInitialVelocity = if (initialFractionVelocity.isNaN() || initialFractionVelocity.isInfinite()) 0f else initialFractionVelocity
             progress.animateTo(
                 targetValue = target,
-                initialVelocity = initialFractionVelocity,
+                initialVelocity = safeInitialVelocity,
                 animationSpec = spring(
-                    dampingRatio = 0.82f,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
             )
@@ -169,25 +172,26 @@ fun ExpandableAudioPlayerSheet(
     val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 10.dp
     val animatedBottomMargin by animateDpAsState(
         targetValue = targetBottomMargin,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerBottomMargin",
     )
 
     val targetCornerRadius = if (hasBottomBar) 0.dp else 16.dp
     val animatedCornerRadiusDp by animateDpAsState(
         targetValue = targetCornerRadius,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerCornerRadius",
     )
 
     val targetHorizontalPadding = if (hasBottomBar) 0.dp else 12.dp
     val animatedHorizontalPaddingDp by animateDpAsState(
         targetValue = targetHorizontalPadding,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerHorizontalPadding",
     )
 
-    val effectiveBottomOffsetPx = with(density) { animatedBottomMargin.toPx() } + navBarInsetPx
+    val effectiveBottomMarginDp = animatedBottomMargin.coerceAtLeast(0.dp)
+    val effectiveBottomOffsetPx = with(density) { effectiveBottomMarginDp.toPx() } + navBarInsetPx
 
     val collapsedY = (screenHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
     val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
@@ -196,7 +200,7 @@ fun ExpandableAudioPlayerSheet(
     val targetVisibilityOffset = if (isVisible) 0f else (effectiveBottomOffsetPx + miniPlayerHeightPx + 48f)
     val visibilityOffset by animateFloatAsState(
         targetValue = targetVisibilityOffset,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerVisibilityOffset",
     )
 
@@ -205,20 +209,22 @@ fun ExpandableAudioPlayerSheet(
     }
 
     val offsetY = (1f - currentFraction) * collapsedY + visibilityOffset
-    val currentSheetHeight = miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction
+    val currentSheetHeight = (miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction).coerceAtLeast(0.dp)
 
-    val cornerRadius = lerp(animatedCornerRadiusDp, 0.dp, currentFraction)
-    val horizontalPadding = lerp(animatedHorizontalPaddingDp, 0.dp, currentFraction)
+    val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
+    val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
     val baseSurfaceColor = if (hasBottomBar) LumioTheme.colors.surfaceContainerLow else LumioTheme.colors.surfaceContainer
     val containerColor = lerp(
         baseSurfaceColor,
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = if (animatedCornerRadiusDp > 0.dp) lerp(8.dp, 0.dp, currentFraction) else 0.dp
+    val elevation = if (animatedCornerRadiusDp > 0.dp) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
     val border = if (animatedCornerRadiusDp > 0.dp && currentFraction < 0.4f) {
         val borderAlpha = ((1f - currentFraction * 2.5f) * 0.40f).coerceIn(0f, 1f)
         BorderStroke(0.75.dp, LumioTheme.colors.outlineVariant.copy(alpha = borderAlpha))
+    } else if (LumioTheme.cardGlassmorphism && currentFraction < 0.4f) {
+        BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
     } else null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
@@ -268,26 +274,29 @@ fun ExpandableAudioPlayerSheet(
 
     val dismissOffsetX = remember { Animatable(0f) }
 
+    val currentCollapsedY by rememberUpdatedState(collapsedY)
     val velocityTracker = remember { VelocityTracker() }
-    val miniPlayerDragModifier = Modifier.pointerInput(collapsedY) {
+    val miniPlayerDragModifier = Modifier.pointerInput(Unit) {
         detectVerticalDragGestures(
             onDragStart = {
                 velocityTracker.resetTracking()
             },
             onDragEnd = {
                 val velocityY = velocityTracker.calculateVelocity().y
-                sheetState.settle(velocityY, collapsedY, coroutineScope)
+                sheetState.settle(velocityY, currentCollapsedY, coroutineScope)
             },
             onDragCancel = {
-                sheetState.settle(0f, collapsedY, coroutineScope)
+                sheetState.settle(0f, currentCollapsedY, coroutineScope)
             },
             onVerticalDrag = { change, dragAmount ->
                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                if (collapsedY > 0f) {
+                if (currentCollapsedY > 10f) {
                     change.consume()
-                    val deltaFraction = -dragAmount / collapsedY
-                    coroutineScope.launch {
-                        sheetState.snapTo(sheetState.progress.value + deltaFraction)
+                    val deltaFraction = -dragAmount / currentCollapsedY
+                    if (!deltaFraction.isNaN() && !deltaFraction.isInfinite()) {
+                        coroutineScope.launch {
+                            sheetState.snapTo(sheetState.progress.value + deltaFraction)
+                        }
                     }
                 }
             },
