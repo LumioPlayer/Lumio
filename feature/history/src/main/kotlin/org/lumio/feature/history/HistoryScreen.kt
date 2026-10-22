@@ -1,5 +1,13 @@
 package org.lumio.feature.history
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +26,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -43,10 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,12 +70,16 @@ import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.state.EmptyState
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.MediaRepository
 import org.lumio.media.playback.api.PlaybackEngine
+import java.io.File
+import java.util.Calendar
 import javax.inject.Inject
 import kotlin.time.Duration
 
@@ -113,6 +127,13 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
+    fun removeHistoryItems(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            itemIds.forEach { mediaRepository.removeWatchHistoryItem(it) }
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch {
             mediaRepository.clearWatchHistory()
@@ -139,6 +160,7 @@ fun HistoryRoute(
         },
         onPlayQueue = { list, start, shuffle -> viewModel.playQueue(list, start, shuffle) },
         onRemoveHistoryItem = viewModel::removeHistoryItem,
+        onRemoveHistoryItems = viewModel::removeHistoryItems,
         onClearHistory = viewModel::clearHistory,
         onBackClick = onBackClick,
         modifier = modifier,
@@ -151,139 +173,208 @@ fun HistoryScreen(
     onMediaClick: (MediaItem) -> Unit,
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     onRemoveHistoryItem: (String) -> Unit = {},
+    onRemoveHistoryItems: (Set<String>) -> Unit = {},
     onClearHistory: () -> Unit,
     onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var showClearDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
-    Column(
+    var showClearDialog by remember { mutableStateOf(false) }
+    var selectedItemIds by remember { mutableStateOf(emptySet<String>()) }
+
+    val isSelectionMode = selectedItemIds.isNotEmpty()
+
+    // Group items by date section
+    val groupedItems = remember(uiState.items, uiState.positions) {
+        uiState.items.groupBy { item ->
+            val timestamp = uiState.positions[item.id]?.updatedAt?.takeIf { it > 0 }
+                ?: (if (item.addedAt > 0L) (if (item.addedAt < 1000000000000L) item.addedAt * 1000L else item.addedAt) else 0L)
+            getHistoryDateHeader(timestamp)
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Transparent),
     ) {
-        LumioTopBar(
-            title = "Watch History",
-            onBackClick = onBackClick,
-            actions = {
-                if (uiState.items.isNotEmpty()) {
-                    IconButton(onClick = { showClearDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Clear History",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
-                }
-            },
-        )
-
-        val haptic = LocalHapticFeedback.current
-
-        if (uiState.items.isEmpty()) {
-            EmptyState(
-                title = "No watch history",
-                description = "Videos and media you watch will appear here with your saved playback positions.",
-                actionLabel = if (onBackClick != null) "Explore Library" else null,
-                onActionClick = onBackClick,
-            )
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
-                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
-            ) {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val first = uiState.items.firstOrNull() ?: return@Button
-                        onPlayQueue(uiState.items, 0, false)
-                        onMediaClick(first)
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (isSelectionMode) {
+                MultiSelectTopBar(
+                    selectedCount = selectedItemIds.size,
+                    totalCount = uiState.items.size,
+                    onClearSelection = { selectedItemIds = emptySet() },
+                    onToggleSelectAll = {
+                        selectedItemIds = if (selectedItemIds.size == uiState.items.size) {
+                            emptySet()
+                        } else {
+                            uiState.items.map { it.id }.toSet()
+                        }
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    shape = LumioTheme.customShapes.pill,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primary,
-                        contentColor = LumioTheme.colors.onPrimary,
-                    ),
-                ) {
-                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        "Play All",
-                        style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val first = uiState.items.shuffled().firstOrNull() ?: return@OutlinedButton
-                        onPlayQueue(uiState.items, 0, true)
-                        onMediaClick(first)
+                )
+            } else {
+                LumioTopBar(
+                    title = "Watch History",
+                    onBackClick = onBackClick,
+                    actions = {
+                        if (uiState.items.isNotEmpty()) {
+                            IconButton(onClick = { showClearDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Clear History",
+                                    tint = LumioTheme.colors.onSurface,
+                                )
+                            }
+                        }
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    shape = LumioTheme.customShapes.pill,
-                    border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = LumioTheme.colors.onSurface,
-                    ),
-                ) {
-                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        "Shuffle",
-                        style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                )
             }
 
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(160.dp),
-                contentPadding = PaddingValues(
-                    start = LumioTheme.spacing.marginMobile,
-                    end = LumioTheme.spacing.marginMobile,
-                    top = LumioTheme.spacing.space8,
-                    bottom = 16.dp + LumioTheme.miniPlayerPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                ),
-                horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-            ) {
-                items(uiState.items, key = { it.id }) { item ->
-                    Box(
+            if (uiState.items.isEmpty()) {
+                EmptyState(
+                    title = "No watch history",
+                    description = "Videos and media you watch will appear here with your saved playback positions.",
+                    actionLabel = "Explore Library",
+                    onActionClick = onBackClick,
+                )
+            } else {
+                if (!isSelectionMode) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateItem(),
+                            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space12),
                     ) {
-                        MediaCard(
-                            mediaItem = item,
-                            onClick = onMediaClick,
-                            position = uiState.positions[item.id],
-                            format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE,
-                        )
-                        IconButton(
-                            onClick = { onRemoveHistoryItem(item.id) },
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val first = uiState.items.firstOrNull() ?: return@Button
+                                onPlayQueue(uiState.items, 0, false)
+                                onMediaClick(first)
+                            },
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .size(28.dp)
-                                .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                                .weight(1f)
+                                .height(44.dp),
+                            shape = LumioTheme.customShapes.pill,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LumioTheme.colors.primary,
+                                contentColor = LumioTheme.colors.onPrimary,
+                            ),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Remove from history",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
+                            Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Play All",
+                                style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val first = uiState.items.shuffled().firstOrNull() ?: return@OutlinedButton
+                                onPlayQueue(uiState.items, 0, true)
+                                onMediaClick(first)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            shape = LumioTheme.customShapes.pill,
+                            border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = LumioTheme.colors.onSurface,
+                            ),
+                        ) {
+                            Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Shuffle",
+                                style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(160.dp),
+                    contentPadding = PaddingValues(
+                        start = LumioTheme.spacing.marginMobile,
+                        end = LumioTheme.spacing.marginMobile,
+                        top = LumioTheme.spacing.space8,
+                        bottom = (if (isSelectionMode) 88.dp else 16.dp) + LumioTheme.miniPlayerPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                ) {
+                    groupedItems.forEach { (dateHeader, itemsInSection) ->
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "header_$dateHeader") {
+                            Text(
+                                text = dateHeader,
+                                style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, bottom = 4.dp),
+                            )
+                        }
+
+                        items(itemsInSection, key = { it.id }) { item ->
+                            val isSelected = item.id in selectedItemIds
+
+                            MediaCard(
+                                mediaItem = item,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        selectedItemIds = if (isSelected) {
+                                            selectedItemIds - item.id
+                                        } else {
+                                            selectedItemIds + item.id
+                                        }
+                                    } else {
+                                        onMediaClick(item)
+                                    }
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedItemIds = if (isSelected) {
+                                        selectedItemIds - item.id
+                                    } else {
+                                        selectedItemIds + item.id
+                                    }
+                                },
+                                position = uiState.positions[item.id],
+                                format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE,
+                                isSelected = isSelected,
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
                 }
             }
+        }
+
+        // Selection Bottom Bar for batch removals
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            LumioSelectionBottomBar(
+                selectedCount = selectedItemIds.size,
+                onShare = {
+                    val selected = uiState.items.filter { it.id in selectedItemIds }
+                    shareHistoryMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {},
+                onDelete = {
+                    onRemoveHistoryItems(selectedItemIds)
+                    selectedItemIds = emptySet()
+                },
+            )
         }
     }
 
@@ -313,7 +404,7 @@ fun HistoryScreen(
                         onClearHistory()
                     },
                 ) {
-                    Text("Clear", color = LumioTheme.colors.error, fontWeight = FontWeight.Bold)
+                    Text("Clear All", color = LumioTheme.colors.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -323,4 +414,47 @@ fun HistoryScreen(
             },
         )
     }
+}
+
+private fun getHistoryDateHeader(timestamp: Long): String {
+    if (timestamp <= 0L) return "Earlier"
+    val now = Calendar.getInstance()
+    val itemTime = Calendar.getInstance().apply { timeInMillis = timestamp }
+
+    val diffDays = ((now.timeInMillis - timestamp) / (1000L * 60 * 60 * 24)).toInt()
+
+    return when {
+        now.get(Calendar.YEAR) == itemTime.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) == itemTime.get(Calendar.DAY_OF_YEAR) -> "Today"
+        diffDays <= 1 -> "Yesterday"
+        diffDays in 2..7 -> "Earlier this Week"
+        diffDays in 8..30 -> "This Month"
+        else -> "Earlier"
+    }
+}
+
+private fun shareHistoryMediaItems(context: Context, items: List<MediaItem>) {
+    val uris = items.mapNotNull {
+        try {
+            if (it.uri.isNotBlank()) Uri.parse(it.uri)
+            else Uri.fromFile(File(it.path))
+        } catch (_: Exception) {
+            null
+        }
+    }
+    if (uris.isEmpty()) return
+    val intent = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = items.first().mimeType.ifBlank { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, uris.first())
+        }
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }
+    }.apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share media"))
 }
