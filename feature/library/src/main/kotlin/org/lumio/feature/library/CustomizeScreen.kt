@@ -47,11 +47,16 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Button
+import android.os.Build
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -61,8 +66,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -96,6 +103,42 @@ import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
 import org.lumio.data.repository.UserDataRepository
 import javax.inject.Inject
+
+data class AccentPreset(
+    val hex: String,
+    val name: String,
+    val color: Color,
+)
+
+val AvailableAccents = listOf(
+    AccentPreset("#3B82F6", "Electric Blue", Color(0xFF3B82F6)),
+    AccentPreset("#FF2A6D", "Neon Pink", Color(0xFFFF2A6D)),
+    AccentPreset("#10B981", "Emerald Mint", Color(0xFF10B981)),
+    AccentPreset("#00E5FF", "Cyan Glow", Color(0xFF00E5FF)),
+    AccentPreset("#F59E0B", "Amber Gold", Color(0xFFF59E0B)),
+    AccentPreset("#8B5CF6", "Royal Violet", Color(0xFF8B5CF6)),
+    AccentPreset("#F43F5E", "Rose Quartz", Color(0xFFF43F5E)),
+    AccentPreset("#FFFFFF", "Monochrome", Color(0xFFFFFFFF)),
+)
+
+data class FolderColorPreset(
+    val hex: String?,
+    val name: String,
+    val color: Color,
+)
+
+val AvailableFolderColors = listOf(
+    FolderColorPreset(null, "Default Zinc", Color(0xFF71717A)),
+    FolderColorPreset("#F59E0B", "Amber Gold", Color(0xFFF59E0B)),
+    FolderColorPreset("#3B82F6", "Electric Blue", Color(0xFF3B82F6)),
+    FolderColorPreset("#10B981", "Emerald Mint", Color(0xFF10B981)),
+    FolderColorPreset("#FF2A6D", "Neon Pink", Color(0xFFFF2A6D)),
+    FolderColorPreset("#00E5FF", "Cyan Glow", Color(0xFF00E5FF)),
+    FolderColorPreset("#8B5CF6", "Royal Violet", Color(0xFF8B5CF6)),
+    FolderColorPreset("#F43F5E", "Rose Quartz", Color(0xFFF43F5E)),
+    FolderColorPreset("#F97316", "Sunset Coral", Color(0xFFF97316)),
+    FolderColorPreset("#E4E4E7", "Pure Silver", Color(0xFFE4E4E7)),
+)
 
 @HiltViewModel
 class CustomizeViewModel @Inject constructor(
@@ -151,9 +194,16 @@ class CustomizeViewModel @Inject constructor(
         }
     }
 
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            userDataRepository.setDynamicColor(enabled)
+        }
+    }
+
     fun resetToDefaults() {
         viewModelScope.launch {
             userDataRepository.setTheme(ThemeConfig.DARK)
+            userDataRepository.setDynamicColor(false)
             userDataRepository.setCustomAccentColor(null)
             userDataRepository.setCustomFolderColor(null)
             userDataRepository.setCustomBackground(null, null, 0.80f)
@@ -174,6 +224,7 @@ fun CustomizeRoute(
     CustomizeScreen(
         preferences = prefs,
         onSetThemeMode = viewModel::setTheme,
+        onSetDynamicColor = viewModel::setDynamicColor,
         onSetCustomAccentColor = viewModel::setCustomAccentColor,
         onSetCustomFolderColor = viewModel::setCustomFolderColor,
         onSetCustomBackground = viewModel::setCustomBackground,
@@ -191,6 +242,7 @@ fun CustomizeRoute(
 fun CustomizeScreen(
     preferences: UserPreferences,
     onSetThemeMode: (ThemeConfig) -> Unit,
+    onSetDynamicColor: (Boolean) -> Unit,
     onSetCustomAccentColor: (String?) -> Unit,
     onSetCustomFolderColor: (String?) -> Unit,
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
@@ -222,10 +274,16 @@ fun CustomizeScreen(
         }
     }
 
-    // Dynamic accent color computation
-    val previewAccentColor = remember(activeAccent) {
+    val isDark = appearance.theme == ThemeConfig.DARK
+
+    // Dynamic accent color computation with light mode contrast guard
+    val previewAccentColor = remember(activeAccent, isDark) {
         if (activeAccent != null) {
-            runCatching { Color(android.graphics.Color.parseColor(activeAccent)) }.getOrDefault(Color(0xFF3B82F6))
+            if (activeAccent.equals("#FFFFFF", ignoreCase = true) && !isDark) {
+                Color(0xFF0F172A)
+            } else {
+                runCatching { Color(android.graphics.Color.parseColor(activeAccent)) }.getOrDefault(Color(0xFF3B82F6))
+            }
         } else {
             Color(0xFF3B82F6)
         }
@@ -240,7 +298,137 @@ fun CustomizeScreen(
         }
     }
 
-    val isDark = appearance.theme == ThemeConfig.DARK
+    var showAccentHexDialog by remember { mutableStateOf(false) }
+    var accentHexInput by remember { mutableStateOf(activeAccent ?: "#3B82F6") }
+
+    var showFolderHexDialog by remember { mutableStateOf(false) }
+    var folderHexInput by remember { mutableStateOf(activeFolderColor ?: "#71717A") }
+
+    if (showAccentHexDialog) {
+        val parsedColor = runCatching { Color(android.graphics.Color.parseColor(accentHexInput.trim())) }.getOrNull()
+        AlertDialog(
+            onDismissRequest = { showAccentHexDialog = false },
+            shape = LumioTheme.customShapes.cardLarge,
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
+            title = {
+                Text("Custom Accent Hex", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter any 6-digit hex color (e.g. #3B82F6, #10B981, #E11D48):",
+                        style = LumioTheme.typography.bodySmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = accentHexInput,
+                        onValueChange = { accentHexInput = it },
+                        singleLine = true,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(parsedColor ?: Color.Transparent)
+                                    .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (parsedColor == null && accentHexInput.isNotBlank()) {
+                        Text(
+                            "Invalid hex format. Use #RRGGBB",
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = accentHexInput.trim()
+                        if (parsedColor != null) {
+                            val formatted = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+                            onSetCustomAccentColor(formatted)
+                            showAccentHexDialog = false
+                        }
+                    },
+                    enabled = parsedColor != null,
+                ) {
+                    Text("Apply", color = if (parsedColor != null) previewAccentColor else LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccentHexDialog = false }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
+    if (showFolderHexDialog) {
+        val parsedColor = runCatching { Color(android.graphics.Color.parseColor(folderHexInput.trim())) }.getOrNull()
+        AlertDialog(
+            onDismissRequest = { showFolderHexDialog = false },
+            shape = LumioTheme.customShapes.cardLarge,
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
+            title = {
+                Text("Custom Folder Color Hex", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter any 6-digit hex color for folder emblems (e.g. #F59E0B, #71717A):",
+                        style = LumioTheme.typography.bodySmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = folderHexInput,
+                        onValueChange = { folderHexInput = it },
+                        singleLine = true,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(parsedColor ?: Color.Transparent)
+                                    .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (parsedColor == null && folderHexInput.isNotBlank()) {
+                        Text(
+                            "Invalid hex format. Use #RRGGBB",
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = folderHexInput.trim()
+                        if (parsedColor != null) {
+                            val formatted = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+                            onSetCustomFolderColor(formatted)
+                            showFolderHexDialog = false
+                        }
+                    },
+                    enabled = parsedColor != null,
+                ) {
+                    Text("Apply", color = if (parsedColor != null) previewAccentColor else LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFolderHexDialog = false }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+        )
+    }
 
     Column(
         modifier = modifier
@@ -407,19 +595,112 @@ fun CustomizeScreen(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AvailableAccents.forEach { preset ->
-                    val isSelected = (activeAccent ?: "#3B82F6").equals(preset.hex, ignoreCase = true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerLow)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Dynamic Color (Material You)",
+                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Syncs palette dynamically from your Android device wallpaper",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(
+                        checked = appearance.dynamicColor,
+                        onCheckedChange = onSetDynamicColor,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LumioTheme.colors.onPrimary,
+                            checkedTrackColor = previewAccentColor,
+                            uncheckedThumbColor = LumioTheme.colors.outlineVariant,
+                            uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
+                        ),
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (!appearance.dynamicColor) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AvailableAccents.forEach { preset ->
+                        val effectiveHex = preset.hex
+                        val isSelected = (activeAccent ?: "#3B82F6").equals(effectiveHex, ignoreCase = true)
+                        val chipDisplayColor = if (effectiveHex.equals("#FFFFFF", ignoreCase = true) && !isDark) {
+                            Color(0xFF0F172A)
+                        } else {
+                            preset.color
+                        }
+                        val chipDisplayName = if (effectiveHex.equals("#FFFFFF", ignoreCase = true) && !isDark) {
+                            "Monochrome (Dark)"
+                        } else {
+                            preset.name
+                        }
+
+                        Surface(
+                            onClick = { onSetCustomAccentColor(effectiveHex) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                            border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                            modifier = Modifier.height(44.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(chipDisplayColor)
+                                        .border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.3f)), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = if (chipDisplayColor.luminance() > 0.5f) Color.Black else Color.White,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = chipDisplayName,
+                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
+                                    color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    // Custom Hex Chip
+                    val isCustomHexActive = activeAccent != null && AvailableAccents.none { it.hex.equals(activeAccent, ignoreCase = true) }
                     Surface(
-                        onClick = { onSetCustomAccentColor(preset.hex) },
+                        onClick = {
+                            accentHexInput = activeAccent ?: "#3B82F6"
+                            showAccentHexDialog = true
+                        },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
-                        border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                        color = if (isCustomHexActive) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                        border = if (isCustomHexActive) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
                         modifier = Modifier.height(44.dp),
                     ) {
                         Row(
@@ -427,27 +708,16 @@ fun CustomizeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(preset.color)
-                                    .border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.3f)), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = if (preset.color.luminance() > 0.5f) Color.Black else Color.White,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Custom Hex",
+                                tint = if (isCustomHexActive) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
                             Text(
-                                text = preset.name,
-                                style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
-                                color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                                text = if (isCustomHexActive) activeAccent ?: "Custom" else "Custom Hex",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isCustomHexActive) FontWeight.Bold else FontWeight.Normal),
+                                color = if (isCustomHexActive) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                             )
                         }
                     }
@@ -549,6 +819,48 @@ fun CustomizeScreen(
                                 textAlign = TextAlign.Center,
                             )
                         }
+                    }
+                }
+
+                // Custom Hex Chip for Folder Color
+                val isCustomFolderHexActive = activeFolderColor != null && AvailableFolderColors.none { it.hex.equals(activeFolderColor, ignoreCase = true) }
+                Surface(
+                    onClick = {
+                        folderHexInput = activeFolderColor ?: "#71717A"
+                        showFolderHexDialog = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isCustomFolderHexActive) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                    border = if (isCustomFolderHexActive) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.width(88.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier.size(38.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Palette,
+                                contentDescription = "Custom Hex",
+                                tint = if (isCustomFolderHexActive) previewFolderColor else LumioTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = if (isCustomFolderHexActive) activeFolderColor ?: "Custom" else "Custom Hex",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (isCustomFolderHexActive) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                            color = if (isCustomFolderHexActive) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }
