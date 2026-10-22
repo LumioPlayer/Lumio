@@ -3,6 +3,7 @@ package org.lumio.core.designsystem.component.navigation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -84,6 +85,7 @@ fun LumioBottomNavigation(
         modifier = modifier.fillMaxWidth(),
         color = LumioTheme.colors.surfaceContainerLow,
         tonalElevation = 0.dp,
+        border = if (LumioTheme.cardGlassmorphism) BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)) else null,
     ) {
         Column(
             modifier = Modifier
