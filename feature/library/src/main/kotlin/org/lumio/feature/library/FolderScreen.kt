@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -480,6 +483,9 @@ fun FolderScreen(
             }
         }
 
+        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomListPadding = 16.dp + LumioTheme.miniPlayerPadding + navBarInset
+
         if (isLoading) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
@@ -487,7 +493,7 @@ fun FolderScreen(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,
                     top = 4.dp,
-                    bottom = 168.dp,
+                    bottom = bottomListPadding,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
@@ -515,7 +521,7 @@ fun FolderScreen(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,
                     top = 4.dp,
-                    bottom = 168.dp,
+                    bottom = bottomListPadding,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
