@@ -1625,7 +1625,7 @@ class PlayerViewModel @Inject constructor(
     private var liveSeekJob: kotlinx.coroutines.Job? = null
     private var lastLiveSeekTimeMs: Long = 0L
 
-    fun onSeekPreview(position: Duration?, deltaMs: Long? = null, liveFrame: Boolean = true) {
+    fun onSeekPreview(position: Duration?, deltaMs: Long? = null, liveFrame: Boolean = false) {
         _uiState.update { it.copy(seekPreviewPosition = position, seekPreviewDeltaMs = deltaMs) }
         if (position == null) {
             liveSeekJob?.cancel()
@@ -1633,13 +1633,13 @@ class PlayerViewModel @Inject constructor(
         }
         if (liveFrame) {
             val now = System.currentTimeMillis()
-            if (now - lastLiveSeekTimeMs > 60L) {
+            if (now - lastLiveSeekTimeMs > 250L) {
                 lastLiveSeekTimeMs = now
                 playbackEngine.seekTo(position, fastSync = true)
             } else {
                 liveSeekJob?.cancel()
                 liveSeekJob = viewModelScope.launch {
-                    delay(50L)
+                    delay(200L)
                     lastLiveSeekTimeMs = System.currentTimeMillis()
                     playbackEngine.seekTo(position, fastSync = true)
                 }
