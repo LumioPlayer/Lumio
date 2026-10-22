@@ -69,6 +69,7 @@ private class FakeMediaRepository : MediaRepository {
     override fun getPlaylist(id: String): Flow<Playlist?> = flowOf(null)
     override suspend fun createPlaylist(title: String, description: String?): String = "p1"
     override suspend fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>, description: String?): String = "p1"
+    override suspend fun renamePlaylist(id: String, newTitle: String) {}
     override suspend fun deletePlaylist(id: String) {}
     override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) {}
     override suspend fun addMediaListToPlaylist(playlistId: String, mediaItemIds: List<String>) {}
@@ -132,6 +133,8 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun updateProfile(username: String, avatarId: String, customAvatarUri: String?) {}
     override suspend fun setCustomAccentColor(hex: String?) {}
     override suspend fun setCustomFolderColor(hex: String?) {}
+    override suspend fun addRecentStream(url: String) {}
+    override suspend fun removeRecentStream(url: String) {}
     override suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {}
     override suspend fun setBackgroundDimLevel(dimLevel: Float) {}
     override suspend fun setBackgroundBlurRadius(radius: Float) {}
