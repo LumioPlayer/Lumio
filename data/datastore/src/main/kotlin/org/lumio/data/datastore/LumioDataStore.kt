@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +84,7 @@ class LumioDataStore @Inject constructor(
         val BACKGROUND_DIM_LEVEL = floatPreferencesKey("background_dim_level")
         val BACKGROUND_BLUR_RADIUS = floatPreferencesKey("background_blur_radius")
         val CARD_GLASSMORPHISM = booleanPreferencesKey("card_glassmorphism")
+        val RECENT_STREAMS = stringSetPreferencesKey("profile_recent_streams")
     }
 
     private fun mapPreferences(prefs: Preferences): UserPreferences {
@@ -152,6 +154,7 @@ class LumioDataStore @Inject constructor(
                 username = prefs[Keys.PROFILE_USERNAME] ?: "Lumio User",
                 avatarId = prefs[Keys.PROFILE_AVATAR_ID] ?: "avatar_1",
                 customAvatarUri = prefs[Keys.PROFILE_CUSTOM_AVATAR_URI],
+                recentStreams = prefs[Keys.RECENT_STREAMS]?.toList() ?: emptyList(),
             ),
             isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
@@ -341,5 +344,22 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setCardGlassmorphism(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CARD_GLASSMORPHISM] = enabled }
+    }
+
+    suspend fun addRecentStream(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isNotBlank()) {
+            context.dataStore.edit { prefs ->
+                val current = prefs[Keys.RECENT_STREAMS] ?: emptySet()
+                prefs[Keys.RECENT_STREAMS] = (listOf(trimmed) + (current - trimmed)).take(15).toSet()
+            }
+        }
+    }
+
+    suspend fun removeRecentStream(url: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_STREAMS] ?: emptySet()
+            prefs[Keys.RECENT_STREAMS] = current - url.trim()
+        }
     }
 }

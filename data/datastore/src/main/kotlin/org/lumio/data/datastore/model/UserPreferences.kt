@@ -101,6 +101,7 @@ data class ProfilePreferences(
     val username: String = "Lumio User",
     val avatarId: String = "avatar_1",
     val customAvatarUri: String? = null,
+    val recentStreams: List<String> = emptyList(),
 )
 
 @Serializable

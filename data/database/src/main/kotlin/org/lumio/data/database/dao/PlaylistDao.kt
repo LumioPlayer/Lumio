@@ -36,6 +36,9 @@ interface PlaylistDao {
     @Upsert
     suspend fun upsertPlaylist(playlist: PlaylistEntity)
 
+    @Query("UPDATE playlists SET title = :newTitle, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun renamePlaylist(id: String, newTitle: String, updatedAt: Long = System.currentTimeMillis())
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntries(entries: List<PlaylistEntryEntity>)
 

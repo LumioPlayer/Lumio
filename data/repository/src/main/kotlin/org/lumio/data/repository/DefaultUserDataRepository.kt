@@ -151,4 +151,12 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun setCardGlassmorphism(enabled: Boolean) {
         dataStore.setCardGlassmorphism(enabled)
     }
+
+    override suspend fun addRecentStream(url: String) {
+        dataStore.addRecentStream(url)
+    }
+
+    override suspend fun removeRecentStream(url: String) {
+        dataStore.removeRecentStream(url)
+    }
 }

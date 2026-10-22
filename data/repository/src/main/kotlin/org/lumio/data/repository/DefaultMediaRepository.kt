@@ -386,6 +386,13 @@ class DefaultMediaRepository @Inject constructor(
         id
     }
 
+    override suspend fun renamePlaylist(id: String, newTitle: String) = withContext(ioDispatcher) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isNotBlank()) {
+            playlistDao.renamePlaylist(id, trimmed)
+        }
+    }
+
     override suspend fun deletePlaylist(id: String) = withContext(ioDispatcher) {
         playlistDao.deletePlaylist(id)
     }

@@ -33,6 +33,7 @@ interface MediaRepository {
     fun getPlaylist(id: String): Flow<Playlist?>
     suspend fun createPlaylist(title: String, description: String? = null): String
     suspend fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>, description: String? = null): String
+    suspend fun renamePlaylist(id: String, newTitle: String)
     suspend fun deletePlaylist(id: String)
     suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
     suspend fun addMediaListToPlaylist(playlistId: String, mediaItemIds: List<String>)
