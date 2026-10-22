@@ -1035,23 +1035,72 @@ fun CustomizeScreen(
             }
 
             // -------------------------------------------------------------
-            // 6. FINE-TUNING FOR WALLPAPERS (DIM, BLUR & GLASSMORPHISM)
+            // 6. SURFACE STYLING & BACKDROP CONTROLS
             // -------------------------------------------------------------
             val hasBackdropActive = !activeBgUri.isNullOrBlank() || !activePreset.isNullOrBlank()
 
-            if (hasBackdropActive) {
-                Spacer(modifier = Modifier.height(20.dp))
-                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Glassmorphism Card Translucency Switch
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(LumioTheme.colors.surfaceContainerLow)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Frosted Glass Surface",
+                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Applies semi-translucent frosted glass effect to cards, bottom nav, and mini player",
+                        style = LumioTheme.typography.bodySmall,
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                Switch(
+                    checked = activeGlass,
+                    onCheckedChange = { isChecked ->
+                        onSetCardGlassmorphism(isChecked)
+                        if (isChecked && activeBlur < 4f) {
+                            onSetBackgroundBlurRadius(16f)
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = LumioTheme.colors.onPrimary,
+                        checkedTrackColor = previewAccentColor,
+                        uncheckedThumbColor = LumioTheme.colors.outlineVariant,
+                        uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
+                    ),
+                )
+            }
+
+            // Blur Slider: shown whenever Frosted Glass is active OR custom backdrop is active
+            if (activeGlass || hasBackdropActive) {
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Wallpaper Blur Radius
+                val frostLabel = when {
+                    activeBlur < 1f -> "Transparent Glass"
+                    activeBlur < 9f -> "Subtle Frost"
+                    activeBlur < 19f -> "Frosted Glass"
+                    else -> "Heavy Frost"
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "BACKGROUND BLUR INTENSITY",
+                        text = "FROST & BLUR INTENSITY",
                         style = LumioTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.4.sp,
@@ -1060,20 +1109,20 @@ fun CustomizeScreen(
                         color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
                     )
                     Text(
-                        text = "${activeBlur.toInt()} dp",
+                        text = "${activeBlur.toInt()} dp • $frostLabel",
                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = LumioTheme.colors.onSurface,
                     )
                 }
                 Text(
-                    text = "Softens busy image backgrounds to keep text and video thumbnails legible",
+                    text = "Controls frosted diffusion on cards, bottom bar, and background surfaces",
                     style = LumioTheme.typography.bodySmall,
                     color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 Slider(
                     value = activeBlur,
                     onValueChange = onSetBackgroundBlurRadius,
-                    valueRange = 0f..25f,
+                    valueRange = 0f..30f,
                     colors = SliderDefaults.colors(
                         thumbColor = previewAccentColor,
                         activeTrackColor = previewAccentColor,
@@ -1081,10 +1130,12 @@ fun CustomizeScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
+            // Wallpaper Dim Scrim (shown only when a background wallpaper or gradient is active)
+            if (hasBackdropActive) {
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Wallpaper Dim Scrim
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1121,43 +1172,6 @@ fun CustomizeScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Glassmorphism Card Translucency Switch
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(LumioTheme.colors.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Frosted Glass Surface",
-                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = LumioTheme.colors.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Applies semi-translucent frosted glass effect to cards and bars",
-                            style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    Switch(
-                        checked = activeGlass,
-                        onCheckedChange = onSetCardGlassmorphism,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = LumioTheme.colors.onPrimary,
-                            checkedTrackColor = previewAccentColor,
-                            uncheckedThumbColor = LumioTheme.colors.outlineVariant,
-                            uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
-                        ),
-                    )
-                }
             }
 
             Spacer(modifier = Modifier.height(32.dp))
