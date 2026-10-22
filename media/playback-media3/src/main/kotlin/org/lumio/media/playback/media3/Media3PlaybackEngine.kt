@@ -166,6 +166,8 @@ class Media3PlaybackEngine @Inject constructor(
 
     @Volatile
     private var decoderFallbackAttemptedMediaId: String? = null
+    @Volatile
+    private var lastLoadedMediaId: String? = null
 
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
@@ -220,6 +222,35 @@ class Media3PlaybackEngine @Inject constructor(
                     .build()
             }
 
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: androidx.media3.exoplayer.audio.AudioSink,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                // Ensure audio decoding can always utilize native software extensions (e.g. FFmpeg for AC-3 / DTS)
+                // even when video decoder priority is forced to hardware.
+                val audioExtensionMode = if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) {
+                    EXTENSION_RENDERER_MODE_ON
+                } else {
+                    extensionRendererMode
+                }
+                super.buildAudioRenderers(
+                    context,
+                    audioExtensionMode,
+                    mediaCodecSelector,
+                    enableDecoderFallback,
+                    audioSink,
+                    eventHandler,
+                    eventListener,
+                    out,
+                )
+            }
+
             override fun buildTextRenderers(
                 context: Context,
                 output: androidx.media3.exoplayer.text.TextOutput,
@@ -236,7 +267,6 @@ class Media3PlaybackEngine @Inject constructor(
         }
             .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
-            .forceEnableMediaCodecAsynchronousQueueing()
             .setAllowedVideoJoiningTimeMs(5000L)
             .setMediaCodecSelector(createMediaCodecSelector(_decoderPriority.value))
 
@@ -293,14 +323,6 @@ class Media3PlaybackEngine @Inject constructor(
                         initializationDurationMs: Long,
                     ) {
                         LumioLog.i(TAG, "Video decoder initialized: $decoderName (current priority: ${_decoderPriority.value})")
-                        if (_decoderPriority.value == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                            val isSoftware = decoderName.startsWith("c2.android.") || decoderName.startsWith("OMX.google.")
-                            if (!isSoftware) {
-                                LumioLog.w(TAG, "Software decoding requested, but $decoderName (hardware) was selected as format exceeds software capabilities.")
-                                _decoderPriority.value = org.lumio.core.model.playback.DecoderPriority.AUTO
-                                _userMessages.tryEmit("Software decoding not supported for this video format. Using hardware decoder.")
-                            }
-                        }
                     }
                 })
             }
@@ -602,20 +624,67 @@ class Media3PlaybackEngine @Inject constructor(
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 
             val currentMediaId = _currentMedia.value?.id
-            if (isDecoderFailure && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
-                decoderFallbackAttemptedMediaId = currentMediaId
-                if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                    LumioLog.w(TAG, "Hardware decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to software decoding...")
-                    _userMessages.tryEmit("Hardware decoder failed. Falling back to software...")
-                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
+
+            // Check if failure is isolated to audio rendering
+            var isAudioFailure = false
+            var sampleMime: String? = null
+            var currentCause: Throwable? = error.cause
+            while (currentCause != null) {
+                if (currentCause is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException) {
+                    sampleMime = currentCause.mimeType
+                    if (currentCause.mimeType?.startsWith("audio/") == true) {
+                        isAudioFailure = true
+                    }
+                } else if (currentCause is androidx.media3.exoplayer.audio.AudioSink.InitializationException ||
+                    currentCause is androidx.media3.exoplayer.audio.AudioSink.ConfigurationException
+                ) {
+                    isAudioFailure = true
+                }
+                currentCause = currentCause.cause
+            }
+
+            if (isAudioFailure && currentMediaId != null) {
+                LumioLog.w(TAG, "Audio decoder failed ($sampleMime) on ${_currentMedia.value?.title}. Attempting graceful recovery...")
+                val audioTracks = _tracks.value.audioTracks
+                val currentAudioId = _tracks.value.selectedAudioTrackId
+                val alternativeAudio = audioTracks.firstOrNull { it.id != currentAudioId }
+                if (alternativeAudio != null) {
+                    LumioLog.i(TAG, "Switching to alternative audio track: ${alternativeAudio.label ?: alternativeAudio.language ?: alternativeAudio.id}")
+                    selectAudioTrack(alternativeAudio.id)
+                    player.prepare()
                     return
                 } else {
-                    LumioLog.w(TAG, "Software decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Falling back to hardware decoding...")
-                    _userMessages.tryEmit("Software decoder failed. Falling back to hardware...")
-                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.AUTO)
+                    // Graceful degradation: disable audio track so video playback is preserved
+                    try {
+                        trackSelector.parameters = trackSelector.buildUponParameters()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                            .build()
+                        player.prepare()
+                        LumioLog.w(TAG, "Muted unsupported audio track to preserve smooth video playback.")
+                        return
+                    } catch (t: Throwable) {
+                        LumioLog.e(TAG, "Failed to mute audio track: ${t.message}")
+                    }
+                }
+            }
+
+            // Video Decoder Fallback: strictly one-way, never oscillate back to hardware
+            if (isDecoderFailure && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
+                decoderFallbackAttemptedMediaId = currentMediaId
+
+                val mediaTitle = _currentMedia.value?.title.orEmpty()
+                val is10BitHevc = (sampleMime == "video/hevc" || mediaTitle.contains("hevc", ignoreCase = true) || mediaTitle.contains("x265", ignoreCase = true)) &&
+                    (mediaTitle.contains("10bit", ignoreCase = true) || mediaTitle.contains("10-bit", ignoreCase = true))
+
+                // Android software HEVC decoder (c2.android.hevc.decoder) does not support 10-bit HEVC.
+                // Avoid attempting software fallback for 10-bit HEVC to prevent crash loops.
+                if (!is10BitHevc && _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                    LumioLog.w(TAG, "Hardware decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Attempting software decoding...")
+                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
                     return
                 }
             }
+
             val domainError = mapExoPlayerError(error)
             _state.value = PlaybackState.Error(domainError)
             scope.launch {
@@ -758,9 +827,12 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override suspend fun load(uri: String, startPosition: Duration) = kotlinx.coroutines.withContext(mainDispatcher) {
-        decoderFallbackAttemptedMediaId = null
-        _state.value = PlaybackState.Buffering
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
+        if (lastLoadedMediaId != effectiveUri) {
+            lastLoadedMediaId = effectiveUri
+            decoderFallbackAttemptedMediaId = null
+        }
+        _state.value = PlaybackState.Buffering
         if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
             val domainError = PlaybackError.NetworkFailure(message = "SMB network streaming requires extended network module configuration.")
             _state.value = PlaybackState.Error(domainError)
@@ -900,7 +972,10 @@ class Media3PlaybackEngine @Inject constructor(
         queue: List<org.lumio.core.model.media.MediaItem>,
         startPosition: Duration,
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
-        decoderFallbackAttemptedMediaId = null
+        if (lastLoadedMediaId != item.id) {
+            lastLoadedMediaId = item.id
+            decoderFallbackAttemptedMediaId = null
+        }
         _currentMedia.value = item
         if (item.isAudio) {
             _isAudioOnlyMode.value = true
