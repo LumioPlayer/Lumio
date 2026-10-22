@@ -55,6 +55,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlin.time.Duration.Companion.seconds
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -230,21 +239,62 @@ fun PlayerRoute(
         itemPendingConsentDelete = null
     }
 
+    var showDeleteConfirmationDialog by remember { mutableStateOf(false) }
+
     val executeDelete = {
-        val item = uiState.mediaItem
-        if (item != null) {
-            viewModel.deleteCurrentMedia(
-                context = context,
-                onConsentRequired = { request ->
-                    itemPendingConsentDelete = item.id
-                    deleteConsentLauncher.launch(request)
-                },
-                onDeleted = {
-                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
-                    handleBack()
-                },
-            )
-        }
+        showDeleteConfirmationDialog = true
+    }
+
+    if (showDeleteConfirmationDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmationDialog = false },
+            shape = LumioTheme.customShapes.cardLarge,
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = "Delete Video?",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    text = "This file will be permanently deleted from your device storage.",
+                    style = LumioTheme.typography.bodyMedium,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmationDialog = false
+                        val item = uiState.mediaItem
+                        if (item != null) {
+                            viewModel.deleteCurrentMedia(
+                                context = context,
+                                onConsentRequired = { request ->
+                                    itemPendingConsentDelete = item.id
+                                    deleteConsentLauncher.launch(request)
+                                },
+                                onDeleted = {
+                                    android.widget.Toast.makeText(context, "File deleted", android.widget.Toast.LENGTH_SHORT).show()
+                                    handleBack()
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    Text("Delete", color = LumioTheme.colors.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirmationDialog = false },
+                ) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+        )
     }
 
     val subtitlePickerLauncher = rememberLauncherForActivityResult(
@@ -372,7 +422,7 @@ fun PlayerRoute(
                         is PlayerAction.SeekDrag -> {
                             val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
                             val newPos = (startPos + action.positionMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
-                            viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = true)
+                            viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = false)
                         }
                         PlayerAction.DragEnd -> {
                             uiState.seekPreviewPosition?.let { viewModel.seekTo(it, fastSync = false) }
@@ -405,7 +455,7 @@ fun PlayerRoute(
                         is PlayerAction.SelectResizeMode -> viewModel.setResizeMode(action.mode)
                         PlayerAction.CycleResizeMode -> viewModel.cycleResizeMode()
                         PlayerAction.ToggleRemainingTime -> viewModel.toggleRemainingTime()
-                        is PlayerAction.SeekPreview -> viewModel.onSeekPreview(action.position, action.deltaMs, liveFrame = true)
+                        is PlayerAction.SeekPreview -> viewModel.onSeekPreview(action.position, action.deltaMs, liveFrame = false)
                         is PlayerAction.SelectSubtitleTrack -> viewModel.selectSubtitleTrack(action.trackId)
                         is PlayerAction.SelectAudioOutputDevice -> viewModel.selectAudioOutputDevice(action.device)
                         is PlayerAction.SetSleepTimer -> viewModel.setSleepTimer(action.minutes)
@@ -806,10 +856,75 @@ fun PlayerScreen(
         }
     }
 
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Throwable) {}
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .focusRequester(focusRequester)
+            .focusable()
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_SPACE,
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            onAction(PlayerAction.TogglePlayPause)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                            if (!uiState.isPlaying) onAction(PlayerAction.TogglePlayPause)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            if (uiState.isPlaying) onAction(PlayerAction.TogglePlayPause)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                        android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                            onAction(PlayerAction.SeekBy((-10).seconds))
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+                        android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                            onAction(PlayerAction.SeekBy(10.seconds))
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                            onAction(PlayerAction.VolumeDrag(0.05f))
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            onAction(PlayerAction.VolumeDrag(-0.05f))
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                        android.view.KeyEvent.KEYCODE_ENTER -> {
+                            onAction(PlayerAction.SingleTap)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_M -> {
+                            onAction(PlayerAction.ToggleMute)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_F,
+                        android.view.KeyEvent.KEYCODE_R -> {
+                            onAction(PlayerAction.CycleResizeMode)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_S -> {
+                            onAction(PlayerAction.ToggleSubtitles)
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
+            },
     ) {
         // Layer 1: Media Surface (Audio Artwork when forceAudioMode is explicitly requested or media is audio, else Video PlayerView)
         if (uiState.forceAudioMode || uiState.mediaItem?.isAudio == true) {
@@ -860,7 +975,8 @@ fun PlayerScreen(
                         PlayerView(ctx).apply {
                             useController = false
                             artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
-                            subtitleView?.visibility = android.view.View.GONE
+                            val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
+                            subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -871,7 +987,8 @@ fun PlayerScreen(
                     },
                     update = { playerView ->
                         activePlayerView = playerView
-                        playerView.subtitleView?.visibility = android.view.View.GONE
+                        val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
+                        playerView.subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
                         if (playerView.player == null) {
                             onAction(PlayerAction.AttachVideoOutput(playerView))
                         }
@@ -1070,7 +1187,7 @@ fun PlayerScreen(
         }
 
         // Layer 2.4: Decoupled ExoPlayer Embedded SubtitleView (fallback for bitmap subtitles or when Compose overlay is inactive)
-        val shouldShowEmbeddedSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrackId != null && uiState.activeSubtitleCueText == null
+        val shouldShowEmbeddedSubs = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
         if (shouldShowEmbeddedSubs && activePlayerView != null) {
             var embeddedSubView by remember { mutableStateOf<androidx.media3.ui.SubtitleView?>(null) }
             val currentPlayer = activePlayerView?.player
