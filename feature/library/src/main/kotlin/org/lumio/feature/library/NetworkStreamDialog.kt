@@ -1,32 +1,42 @@
 package org.lumio.feature.library
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,10 +48,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -50,8 +62,11 @@ import org.lumio.media.network.MediaSourceProvider
 
 @Composable
 fun NetworkStreamDialog(
+    recentStreams: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onPlayStream: (MediaItem) -> Unit,
+    onSaveRecentStream: (String) -> Unit = {},
+    onRemoveRecentStream: (String) -> Unit = {},
 ) {
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
@@ -66,7 +81,8 @@ fun NetworkStreamDialog(
         val clipText = clipboardManager.getText()?.text?.trim()
         if (!clipText.isNullOrBlank() && (clipText.startsWith("http://", ignoreCase = true) ||
                 clipText.startsWith("https://", ignoreCase = true) ||
-                clipText.startsWith("rtsp://", ignoreCase = true))
+                clipText.startsWith("rtsp://", ignoreCase = true) ||
+                clipText.startsWith("rtmp://", ignoreCase = true))
         ) {
             clipboardUrl = clipText
             if (urlText.isBlank()) {
@@ -90,6 +106,7 @@ fun NetworkStreamDialog(
                 val result = mediaSourceProvider.inspectAndResolveStream(trimmed)
                 isResolving = false
                 if (result.isValid) {
+                    onSaveRecentStream(trimmed)
                     val streamItem = MediaItem(
                         id = result.directStreamUri,
                         title = result.title ?: "Network Stream",
@@ -134,7 +151,7 @@ fun NetworkStreamDialog(
                     color = LumioTheme.colors.onSurfaceVariant,
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 OutlinedTextField(
                     value = urlText,
@@ -185,7 +202,7 @@ fun NetworkStreamDialog(
                 )
 
                 if (clipboardUrl != null && clipboardUrl != urlText && !isResolving) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     OutlinedButton(
                         onClick = {
                             urlText = clipboardUrl ?: ""
@@ -204,6 +221,77 @@ fun NetworkStreamDialog(
                             text = "Paste from Clipboard",
                             style = LumioTheme.typography.labelSmall,
                         )
+                    }
+                }
+
+                if (recentStreams.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Recent Streams",
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 140.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(recentStreams, key = { it }) { streamUrl ->
+                            Surface(
+                                shape = LumioTheme.customShapes.control,
+                                color = LumioTheme.colors.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(LumioTheme.customShapes.control)
+                                    .clickable {
+                                        urlText = streamUrl
+                                        validationError = null
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = streamUrl,
+                                        style = LumioTheme.typography.bodySmall,
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveRecentStream(streamUrl) },
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Remove stream",
+                                            tint = LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

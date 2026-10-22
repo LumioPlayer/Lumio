@@ -30,9 +30,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +70,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.profile.CircularAvatarView
@@ -76,12 +79,23 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.profile.ProfileIdentity
 import org.lumio.data.datastore.model.UserPreferences
+import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import javax.inject.Inject
+
+data class LibraryStats(
+    val totalMediaCount: Int = 0,
+    val videoCount: Int = 0,
+    val audioCount: Int = 0,
+    val favoriteCount: Int = 0,
+    val playlistCount: Int = 0,
+    val historyCount: Int = 0,
+)
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
+    private val mediaRepository: MediaRepository,
 ) : ViewModel() {
 
     val userPreferences: StateFlow<UserPreferences> = userDataRepository.userPreferences
@@ -90,6 +104,26 @@ class ProfileViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = userDataRepository.getCachedPreferences(),
         )
+
+    val libraryStats: StateFlow<LibraryStats> = combine(
+        mediaRepository.getAllMedia(),
+        mediaRepository.getFavorites(),
+        mediaRepository.getPlaylists(),
+        mediaRepository.getWatchHistory(),
+    ) { all, favs, playlists, history ->
+        LibraryStats(
+            totalMediaCount = all.size,
+            videoCount = all.count { it.isVideo },
+            audioCount = all.count { it.isAudio },
+            favoriteCount = favs.size,
+            playlistCount = playlists.size,
+            historyCount = history.size,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LibraryStats(),
+    )
 
     init {
         viewModelScope.launch {
@@ -104,6 +138,18 @@ class ProfileViewModel @Inject constructor(
     fun updateProfile(username: String, avatarId: String, customAvatarUri: String? = null) {
         viewModelScope.launch {
             userDataRepository.updateProfile(username.trim(), avatarId, customAvatarUri)
+        }
+    }
+
+    fun addRecentStream(url: String) {
+        viewModelScope.launch {
+            userDataRepository.addRecentStream(url)
+        }
+    }
+
+    fun removeRecentStream(url: String) {
+        viewModelScope.launch {
+            userDataRepository.removeRecentStream(url)
         }
     }
 
@@ -150,10 +196,14 @@ fun ProfileRoute(
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val stats by viewModel.libraryStats.collectAsStateWithLifecycle()
 
     ProfileScreen(
         preferences = prefs,
+        stats = stats,
         onUpdateProfile = viewModel::updateProfile,
+        onSaveRecentStream = viewModel::addRecentStream,
+        onRemoveRecentStream = viewModel::removeRecentStream,
         onSetCustomAccentColor = viewModel::setCustomAccentColor,
         onSetCustomFolderColor = viewModel::setCustomFolderColor,
         onSetCustomBackground = viewModel::setCustomBackground,
@@ -173,7 +223,10 @@ fun ProfileRoute(
 @Composable
 fun ProfileScreen(
     preferences: UserPreferences,
+    stats: LibraryStats = LibraryStats(),
     onUpdateProfile: (username: String, avatarId: String, customAvatarUri: String?) -> Unit,
+    onSaveRecentStream: (String) -> Unit = {},
+    onRemoveRecentStream: (String) -> Unit = {},
     onSetCustomAccentColor: (String?) -> Unit,
     onSetCustomFolderColor: (String?) -> Unit,
     onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
@@ -196,11 +249,14 @@ fun ProfileScreen(
 
     if (showStreamDialog) {
         NetworkStreamDialog(
+            recentStreams = preferences.profile.recentStreams,
             onDismiss = { showStreamDialog = false },
             onPlayStream = { mediaItem: MediaItem ->
                 showStreamDialog = false
                 onPlayStream(mediaItem)
             },
+            onSaveRecentStream = onSaveRecentStream,
+            onRemoveRecentStream = onRemoveRecentStream,
         )
     }
 
@@ -282,6 +338,52 @@ fun ProfileScreen(
                         )
                     }
                 }
+            }
+
+            // Quick Insights / Library Stats Card
+            item {
+                Surface(
+                    shape = LumioTheme.customShapes.cardLarge,
+                    color = LumioTheme.colors.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileStatItem(
+                            count = stats.videoCount,
+                            label = "Videos",
+                            icon = Icons.Default.VideoLibrary,
+                        )
+                        ProfileStatDivider()
+                        ProfileStatItem(
+                            count = stats.audioCount,
+                            label = "Audio",
+                            icon = Icons.Default.MusicNote,
+                        )
+                        ProfileStatDivider()
+                        ProfileStatItem(
+                            count = stats.favoriteCount,
+                            label = "Favorites",
+                            icon = Icons.Default.Favorite,
+                            onClick = onFavoritesClick,
+                        )
+                        ProfileStatDivider()
+                        ProfileStatItem(
+                            count = stats.playlistCount,
+                            label = "Playlists",
+                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                            onClick = onPlaylistsClick,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
             // 1. Streaming Section (SettingsGroup style, no weird borders)
@@ -641,5 +743,48 @@ private fun EditProfileBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+private fun ProfileStatItem(
+    count: Int,
+    label: String,
+    icon: ImageVector,
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .then(if (onClick != null) Modifier.clip(LumioTheme.customShapes.control).clickable { onClick() } else Modifier)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = LumioTheme.colors.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "$count",
+            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = LumioTheme.colors.onSurface,
+        )
+        Text(
+            text = label,
+            style = LumioTheme.typography.labelSmall,
+            color = LumioTheme.colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ProfileStatDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(28.dp)
+            .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+    )
 }
 
