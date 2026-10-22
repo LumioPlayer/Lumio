@@ -38,6 +38,13 @@ data class TrackInfo(
             else -> null
         }
 
+    val isBitmap: Boolean
+        get() = codec?.let { c ->
+            c.contains("pgs", ignoreCase = true) ||
+            c.contains("vobsub", ignoreCase = true) ||
+            c.contains("dvb", ignoreCase = true)
+        } == true
+
     val displayTitle: String
         get() = when {
             !label.isNullOrBlank() -> label
