@@ -45,12 +45,16 @@ fun ErrorRecoveryCard(
             "The file could not be found at its recorded storage location.",
         )
         is PlaybackError.UnsupportedFormat -> Pair(
-            "Lumio can't decode this format",
-            "The container or codec format (${error.codec ?: error.mimeType ?: "Unknown"}) is not supported by the hardware decoder.",
+            "Can't play this video",
+            "This format (${error.codec ?: error.mimeType ?: "unsupported"}) is not supported on this device.",
         )
         is PlaybackError.DecoderFailure -> Pair(
-            "The decoder stopped unexpectedly",
-            "Decoder ${error.decoderName} encountered a hardware crash during playback.",
+            "Can't play this video",
+            if (error.isHardware) {
+                "The hardware decoder (${error.decoderName}) was unable to play this video."
+            } else {
+                "The software decoder was unable to play this video."
+            },
         )
         is PlaybackError.NetworkFailure -> Pair(
             "Can't reach the source",
