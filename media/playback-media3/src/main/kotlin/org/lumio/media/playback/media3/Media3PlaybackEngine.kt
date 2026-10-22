@@ -668,18 +668,15 @@ class Media3PlaybackEngine @Inject constructor(
                 }
             }
 
+            val isExceedsCapabilities = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.message?.contains("NO_EXCEEDS_CAPABILITIES", ignoreCase = true) == true
+
             // Video Decoder Fallback: strictly one-way, never oscillate back to hardware
-            if (isDecoderFailure && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
+            if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
                 decoderFallbackAttemptedMediaId = currentMediaId
 
-                val mediaTitle = _currentMedia.value?.title.orEmpty()
-                val is10BitHevc = (sampleMime == "video/hevc" || mediaTitle.contains("hevc", ignoreCase = true) || mediaTitle.contains("x265", ignoreCase = true)) &&
-                    (mediaTitle.contains("10bit", ignoreCase = true) || mediaTitle.contains("10-bit", ignoreCase = true))
-
-                // Android software HEVC decoder (c2.android.hevc.decoder) does not support 10-bit HEVC.
-                // Avoid attempting software fallback for 10-bit HEVC to prevent crash loops.
-                if (!is10BitHevc && _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                    LumioLog.w(TAG, "Hardware decoder failed (${error.errorCodeName}) for ${_currentMedia.value?.title}. Attempting software decoding...")
+                if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                    LumioLog.w(TAG, "Hardware decoder failed or exceeded capabilities (${error.errorCodeName}) for ${_currentMedia.value?.title}. Attempting software decoding...")
                     setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
                     return
                 }
@@ -1680,35 +1677,54 @@ class Media3PlaybackEngine @Inject constructor(
     private fun mapExoPlayerError(error: PlaybackException): PlaybackError {
         var sampleMime: String? = null
         var codecName: String? = null
+        val rendererFormat = (error as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat
+        if (rendererFormat != null) {
+            sampleMime = rendererFormat.sampleMimeType
+            codecName = rendererFormat.codecs
+        }
         var current: Throwable? = error.cause
         while (current != null) {
             when (current) {
                 is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException -> {
-                    sampleMime = current.mimeType
-                    codecName = current.codecInfo?.name ?: current.diagnosticInfo
+                    if (sampleMime == null) sampleMime = current.mimeType
+                    if (codecName == null) codecName = current.codecInfo?.name ?: current.diagnosticInfo
                 }
                 is androidx.media3.exoplayer.audio.AudioSink.InitializationException -> {
-                    sampleMime = current.format.sampleMimeType
-                    codecName = current.format.codecs
+                    if (sampleMime == null) sampleMime = current.format.sampleMimeType
+                    if (codecName == null) codecName = current.format.codecs
                 }
                 is androidx.media3.exoplayer.audio.AudioSink.ConfigurationException -> {
-                    sampleMime = current.format.sampleMimeType
-                    codecName = current.format.codecs
+                    if (sampleMime == null) sampleMime = current.format.sampleMimeType
+                    if (codecName == null) codecName = current.format.codecs
                 }
             }
             current = current.cause
         }
 
-        val displayCodec = when (sampleMime) {
-            "audio/eac3", "audio/eac3-joc" -> "Dolby Digital Plus (EAC3)"
-            "audio/ac3" -> "Dolby Digital (AC3)"
-            "audio/ac4" -> "Dolby AC-4"
-            "audio/true-hd" -> "Dolby TrueHD"
-            "audio/vnd.dts", "audio/vnd.dts.hd" -> "DTS / DTS-HD"
-            "video/hevc" -> "HEVC / H.265"
-            "video/av01" -> "AV1"
-            "video/avc" -> "AVC / H.264"
+        val is10BitHevc = (sampleMime == "video/hevc" || codecName?.contains("hvc1.2", ignoreCase = true) == true) &&
+            (codecName?.contains("hvc1.2", ignoreCase = true) == true || rendererFormat?.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084)
+
+        val isExceedsCapabilities = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+            error.message?.contains("NO_EXCEEDS_CAPABILITIES", ignoreCase = true) == true
+
+        val displayCodec = when {
+            is10BitHevc -> "10-bit HEVC (Main 10)"
+            sampleMime == "audio/eac3" || sampleMime == "audio/eac3-joc" -> "Dolby Digital Plus (EAC3)"
+            sampleMime == "audio/ac3" -> "Dolby Digital (AC3)"
+            sampleMime == "audio/ac4" -> "Dolby AC-4"
+            sampleMime == "audio/true-hd" -> "Dolby TrueHD"
+            sampleMime == "audio/vnd.dts" || sampleMime == "audio/vnd.dts.hd" -> "DTS / DTS-HD"
+            sampleMime == "video/hevc" -> "HEVC / H.265"
+            sampleMime == "video/av01" -> "AV1"
+            sampleMime == "video/avc" -> "AVC / H.264"
             else -> codecName ?: sampleMime
+        }
+
+        if (isExceedsCapabilities) {
+            return PlaybackError.UnsupportedFormat(
+                mimeType = sampleMime ?: "video/hevc",
+                codec = if (is10BitHevc) "10-bit HEVC (exceeds device hardware capabilities)" else displayCodec,
+            )
         }
 
         return when (error.errorCode) {
