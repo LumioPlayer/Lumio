@@ -97,6 +97,7 @@ fun LumioMiniPlayer(
     onQueueClick: (() -> Unit)? = null,
     onSeek: ((Duration) -> Unit)? = null,
     enableContainer: Boolean = true,
+    hasBottomBar: Boolean = true,
 ) {
     if (mediaItem == null) return
 
@@ -131,6 +132,7 @@ fun LumioMiniPlayer(
         onQueueClick = onQueueClick,
         onSeekProgress = onSeekProgress,
         enableContainer = enableContainer,
+        hasBottomBar = hasBottomBar,
     )
 }
 
@@ -149,6 +151,7 @@ fun LumioMiniPlayer(
     onQueueClick: (() -> Unit)? = null,
     onSeek: ((Duration) -> Unit)? = null,
     enableContainer: Boolean = true,
+    hasBottomBar: Boolean = true,
 ) {
     if (mediaItem == null) return
 
@@ -178,6 +181,7 @@ fun LumioMiniPlayer(
         onQueueClick = onQueueClick,
         onSeekProgress = onSeekProgress,
         enableContainer = enableContainer,
+        hasBottomBar = hasBottomBar,
     )
 }
 
@@ -195,6 +199,7 @@ fun LumioMiniPlayer(
     onQueueClick: (() -> Unit)? = null,
     onSeekProgress: ((Float) -> Unit)? = null,
     enableContainer: Boolean = true,
+    hasBottomBar: Boolean = true,
 ) {
     if (mediaItem == null) return
 
@@ -211,6 +216,7 @@ fun LumioMiniPlayer(
         onQueueClick = onQueueClick,
         onSeekProgress = onSeekProgress,
         enableContainer = enableContainer,
+        hasBottomBar = hasBottomBar,
     )
 }
 
@@ -228,6 +234,7 @@ private fun LumioMiniPlayerLayout(
     onQueueClick: (() -> Unit)? = null,
     onSeekProgress: ((Float) -> Unit)? = null,
     enableContainer: Boolean = true,
+    hasBottomBar: Boolean = true,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
@@ -326,6 +333,7 @@ private fun LumioMiniPlayerLayout(
                     onNextClick = onNextClick,
                     onQueueClick = onQueueClick,
                     onSeekProgress = onSeekProgress,
+                    hasBottomBar = hasBottomBar,
                 )
             }
         }
@@ -351,6 +359,7 @@ private fun LumioMiniPlayerLayout(
                 onNextClick = onNextClick,
                 onQueueClick = onQueueClick,
                 onSeekProgress = onSeekProgress,
+                hasBottomBar = hasBottomBar,
             )
         }
     }
@@ -367,6 +376,7 @@ private fun LumioMiniPlayerContent(
     onQueueClick: (() -> Unit)?,
     onSeekProgress: ((Float) -> Unit)?,
     modifier: Modifier = Modifier,
+    hasBottomBar: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     var isScrubbing by remember { mutableStateOf(false) }
@@ -376,12 +386,14 @@ private fun LumioMiniPlayerContent(
     Box(
         modifier = modifier.fillMaxWidth(),
     ) {
-            // Subtle top hairline divider
+        if (hasBottomBar) {
+            // Subtle top hairline divider only when docked on bottom bar
             androidx.compose.material3.HorizontalDivider(
                 thickness = 0.5.dp,
                 color = LumioTheme.colors.outlineVariant,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
+        }
 
             // Main Content Row (Height 62dp)
             Row(

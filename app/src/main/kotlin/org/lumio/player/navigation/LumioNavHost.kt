@@ -29,6 +29,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.navigation.LumioBottomNavigation
 import org.lumio.core.designsystem.component.navigation.LumioNavDestination
 import org.lumio.core.designsystem.component.player.LumioMiniPlayer
+import org.lumio.core.designsystem.theme.LocalMiniPlayerPadding
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.navigation.Route
@@ -234,8 +236,31 @@ fun LumioApp(
 
     val navBackStack by navController.currentBackStack.collectAsStateWithLifecycle()
     val currentRoute = navBackStack.lastOrNull()?.destination?.route
-    val isPlayerScreen = currentRoute?.contains("Player") == true
+    val isPlayerScreen = currentRoute?.let { route ->
+        route.contains(".Player") || (route.contains("Player") && !route.contains("Playlist"))
+    } ?: false
     val isAudioPlayerExpanded = sheetState.progress.value > 0.5f
+
+    val shouldSuppressMiniPlayer = isPlayerScreen ||
+        currentRoute?.contains("Customize") == true ||
+        currentRoute?.contains("Diagnostics") == true ||
+        currentRoute?.contains("Onboarding") == true
+
+    var isMainTabBottomBarVisible by remember { mutableStateOf(true) }
+
+    val isMainTab = currentRoute == null ||
+        currentRoute.contains("Home") ||
+        currentRoute.contains("Videos") ||
+        currentRoute.contains("Audio") ||
+        currentRoute.contains("Folders") ||
+        currentRoute.contains("Profile")
+
+    val hasBottomBar = isMainTab && isMainTabBottomBarVisible
+
+    val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val isAudioActive = playerUiState.mediaItem != null &&
+        (playerUiState.forceAudioMode || playerUiState.mediaItem?.isAudio == true)
+    val miniPlayerListPadding = if (isAudioActive && !shouldSuppressMiniPlayer && !hasBottomBar) 80.dp else 0.dp
 
     LaunchedEffect(isPlayerScreen, isAudioPlayerExpanded) {
         onPlayerActiveChanged(isPlayerScreen || isAudioPlayerExpanded)
@@ -252,15 +277,16 @@ fun LumioApp(
             .fillMaxSize()
             .background(rootBgColor),
     ) {
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
-            modifier = Modifier.fillMaxSize(),
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None },
-        ) {
+        CompositionLocalProvider(LocalMiniPlayerPadding provides miniPlayerListPadding) {
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) {
             composable<Route.Onboarding> {
                 OnboardingScreen(
                     onCompleteOnboarding = {
@@ -282,6 +308,7 @@ fun LumioApp(
                     initialTab = 0,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     viewModel = viewModel,
+                    onBottomBarVisibilityChanged = { visible -> isMainTabBottomBarVisible = visible },
                 )
             }
 
@@ -295,6 +322,7 @@ fun LumioApp(
                     initialTab = 1,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     viewModel = viewModel,
+                    onBottomBarVisibilityChanged = { visible -> isMainTabBottomBarVisible = visible },
                 )
             }
 
@@ -308,6 +336,7 @@ fun LumioApp(
                     initialTab = 2,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     viewModel = viewModel,
+                    onBottomBarVisibilityChanged = { visible -> isMainTabBottomBarVisible = visible },
                 )
             }
 
@@ -321,6 +350,7 @@ fun LumioApp(
                     initialTab = 3,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     viewModel = viewModel,
+                    onBottomBarVisibilityChanged = { visible -> isMainTabBottomBarVisible = visible },
                 )
             }
 
@@ -334,6 +364,7 @@ fun LumioApp(
                     initialTab = 0,
                     onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
                     viewModel = viewModel,
+                    onBottomBarVisibilityChanged = { visible -> isMainTabBottomBarVisible = visible },
                 )
             }
 
@@ -543,6 +574,7 @@ fun LumioApp(
                 )
             }
         }
+        }
 
         selectedDetailsMediaItem?.let { item ->
             MediaInfoSheet(
@@ -551,17 +583,11 @@ fun LumioApp(
             )
         }
 
-        val isMainTab = currentRoute == null ||
-            currentRoute.contains("Home") ||
-            currentRoute.contains("Videos") ||
-            currentRoute.contains("Audio") ||
-            currentRoute.contains("Folders") ||
-            currentRoute.contains("Profile")
-
         ExpandableAudioPlayerSheet(
             sheetState = sheetState,
             viewModel = playerViewModel,
-            hasBottomBar = isMainTab,
+            hasBottomBar = hasBottomBar,
+            isVisible = !shouldSuppressMiniPlayer,
             bottomBarHeight = 54.dp,
             onSearchClick = {
                 sheetState.collapse(coroutineScope)
@@ -584,6 +610,7 @@ private fun MainTabsScreen(
     onMediaDetailsClick: (MediaItem) -> Unit,
     viewModel: MainViewModel,
     modifier: Modifier = Modifier,
+    onBottomBarVisibilityChanged: (Boolean) -> Unit = {},
 ) {
     val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val hasCustomBackdrop = !userPreferences.appearance.customBackgroundUri.isNullOrBlank() ||
@@ -611,6 +638,10 @@ private fun MainTabsScreen(
 
     val isImeVisible = WindowInsets.isImeVisible
     val showBottomBar = !isImeVisible && !isSelectionModeActive
+
+    LaunchedEffect(showBottomBar) {
+        onBottomBarVisibilityChanged(showBottomBar)
+    }
 
     Box(
         modifier = modifier

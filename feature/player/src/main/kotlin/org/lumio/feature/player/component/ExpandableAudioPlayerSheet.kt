@@ -7,9 +7,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -138,6 +142,7 @@ fun ExpandableAudioPlayerSheet(
     viewModel: PlayerViewModel,
     hasBottomBar: Boolean,
     modifier: Modifier = Modifier,
+    isVisible: Boolean = true,
     bottomBarHeight: Dp = 54.dp,
     onSearchClick: () -> Unit = {},
     onVideoModeRequested: ((MediaItem) -> Unit)? = null,
@@ -160,21 +165,61 @@ fun ExpandableAudioPlayerSheet(
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
 
-    val effectiveBottomOffsetPx = (if (hasBottomBar) with(density) { bottomBarHeight.toPx() } else 0f) + navBarInsetPx
+    // Adaptive geometry morphing: Docked Bar (hasBottomBar) ↔ Floating Island (!hasBottomBar)
+    val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 10.dp
+    val animatedBottomMargin by animateDpAsState(
+        targetValue = targetBottomMargin,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerBottomMargin",
+    )
+
+    val targetCornerRadius = if (hasBottomBar) 0.dp else 16.dp
+    val animatedCornerRadiusDp by animateDpAsState(
+        targetValue = targetCornerRadius,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerCornerRadius",
+    )
+
+    val targetHorizontalPadding = if (hasBottomBar) 0.dp else 12.dp
+    val animatedHorizontalPaddingDp by animateDpAsState(
+        targetValue = targetHorizontalPadding,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerHorizontalPadding",
+    )
+
+    val effectiveBottomOffsetPx = with(density) { animatedBottomMargin.toPx() } + navBarInsetPx
 
     val collapsedY = (screenHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
     val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
-    val offsetY = (1f - currentFraction) * collapsedY
+
+    // Visibility transition: slide smoothly offscreen when route suppresses mini player
+    val targetVisibilityOffset = if (isVisible) 0f else (effectiveBottomOffsetPx + miniPlayerHeightPx + 48f)
+    val visibilityOffset by animateFloatAsState(
+        targetValue = targetVisibilityOffset,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerVisibilityOffset",
+    )
+
+    if (!isVisible && currentFraction < 0.01f && visibilityOffset >= targetVisibilityOffset - 4f) {
+        return
+    }
+
+    val offsetY = (1f - currentFraction) * collapsedY + visibilityOffset
     val currentSheetHeight = miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction
 
-    val cornerRadius = 0.dp
-    val horizontalPadding = 0.dp
+    val cornerRadius = lerp(animatedCornerRadiusDp, 0.dp, currentFraction)
+    val horizontalPadding = lerp(animatedHorizontalPaddingDp, 0.dp, currentFraction)
+    val baseSurfaceColor = if (hasBottomBar) LumioTheme.colors.surfaceContainerLow else LumioTheme.colors.surfaceContainer
     val containerColor = lerp(
-        LumioTheme.colors.surfaceContainerLow,
+        baseSurfaceColor,
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = 0.dp
+    val elevation = if (animatedCornerRadiusDp > 0.dp) lerp(8.dp, 0.dp, currentFraction) else 0.dp
+    val border = if (animatedCornerRadiusDp > 0.dp && currentFraction < 0.4f) {
+        val borderAlpha = ((1f - currentFraction * 2.5f) * 0.40f).coerceIn(0f, 1f)
+        BorderStroke(0.75.dp, LumioTheme.colors.outlineVariant.copy(alpha = borderAlpha))
+    } else null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -298,9 +343,9 @@ fun ExpandableAudioPlayerSheet(
                 },
             shape = RoundedCornerShape(cornerRadius),
             color = containerColor,
-            border = null,
+            border = border,
             shadowElevation = elevation,
-            tonalElevation = 0.dp,
+            tonalElevation = if (animatedCornerRadiusDp > 0.dp) 2.dp else 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Layer 1: Full Audio Player
@@ -385,6 +430,7 @@ fun ExpandableAudioPlayerSheet(
                             onSeek = viewModel::seekTo,
                             onClick = { sheetState.expand(coroutineScope) },
                             enableContainer = false,
+                            hasBottomBar = hasBottomBar,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

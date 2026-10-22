@@ -89,9 +89,13 @@ class MainActivity : FragmentActivity() {
                 else -> ThemeMode.Dark
             }
 
-            val customAccent = remember(preferences.appearance.customAccentColorHex) {
-                preferences.appearance.customAccentColorHex?.let {
-                    runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
+            val customAccent = remember(preferences.appearance.customAccentColorHex, themeMode) {
+                preferences.appearance.customAccentColorHex?.let { hex ->
+                    if (hex.equals("#FFFFFF", ignoreCase = true) && themeMode == ThemeMode.Light) {
+                        Color(0xFF0F172A)
+                    } else {
+                        runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+                    }
                 }
             }
 
@@ -106,6 +110,7 @@ class MainActivity : FragmentActivity() {
                 dynamicColor = preferences.appearance.dynamicColor,
                 customAccentColor = customAccent,
                 customFolderColor = customFolder,
+                cardGlassmorphism = preferences.appearance.cardGlassmorphism,
             ) {
                 LumioWallpaperBackdrop(
                     customBackgroundUri = preferences.appearance.customBackgroundUri,
