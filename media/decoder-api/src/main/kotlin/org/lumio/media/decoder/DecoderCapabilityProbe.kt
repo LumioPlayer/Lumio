@@ -53,6 +53,25 @@ class DecoderCapabilityProbe @Inject constructor(
                         info.name.startsWith("OMX.google.") || info.name.startsWith("c2.android.")
                     }
 
+                    val hdrProfiles = mutableListOf<String>()
+                    caps.profileLevels?.forEach { pl ->
+                        when {
+                            mime.equals("video/hevc", ignoreCase = true) -> {
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10) hdrProfiles.add("HEVC Main 10")
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10) hdrProfiles.add("HDR10")
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus) hdrProfiles.add("HDR10+")
+                            }
+                            mime.equals("video/av01", ignoreCase = true) -> {
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10) hdrProfiles.add("AV1 Main 10")
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10) hdrProfiles.add("AV1 HDR10")
+                            }
+                            mime.equals("video/x-vnd.on2.vp9", ignoreCase = true) -> {
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.VP9Profile2) hdrProfiles.add("VP9 Profile 2 (10-bit)")
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR) hdrProfiles.add("VP9 HDR")
+                            }
+                        }
+                    }
+
                     capabilities.add(
                         CodecCapability(
                             name = info.name,
@@ -62,7 +81,7 @@ class DecoderCapabilityProbe @Inject constructor(
                             maxSupportedWidth = videoCaps?.supportedWidths?.upper ?: 0,
                             maxSupportedHeight = videoCaps?.supportedHeights?.upper ?: 0,
                             maxSupportedFrameRate = videoCaps?.supportedFrameRates?.upper?.toDouble() ?: 0.0,
-                            supportedHdrProfiles = emptyList(),
+                            supportedHdrProfiles = hdrProfiles.distinct(),
                         ),
                     )
                 } catch (e: Exception) {
