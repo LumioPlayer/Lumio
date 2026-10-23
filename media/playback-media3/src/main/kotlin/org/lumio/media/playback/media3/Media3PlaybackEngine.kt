@@ -310,6 +310,13 @@ class Media3PlaybackEngine @Inject constructor(
                         initializationDurationMs: Long,
                     ) {
                         LumioLog.i(TAG, "Video decoder initialized: $decoderName (current priority: ${_decoderPriority.value})")
+                        val isSoftwareCodec = decoderName.startsWith("c2.android.") ||
+                            decoderName.startsWith("OMX.google.") ||
+                            decoderName.contains(".sw.", ignoreCase = true)
+                        if (_decoderPriority.value == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE && !isSoftwareCodec) {
+                            LumioLog.w(TAG, "Software decoding unavailable for this format; utilized hardware decoder $decoderName")
+                            _userMessages.tryEmit("Format unsupported in SW. Using Hardware decoding.")
+                        }
                     }
                 })
             }
@@ -658,18 +665,22 @@ class Media3PlaybackEngine @Inject constructor(
             val isExceedsCapabilities = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                 error.message?.contains("NO_EXCEEDS_CAPABILITIES", ignoreCase = true) == true
 
-            // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW)
+            // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW -> HW+)
             if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
                 val currentPriority = _decoderPriority.value
                 val nextPriority = when (currentPriority) {
                     org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> null
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
                 }
 
-                if (nextPriority != null) {
+                if (nextPriority != currentPriority) {
+                    decoderFallbackAttemptedMediaId = currentMediaId
                     LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
+                    if (currentPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                        _userMessages.tryEmit("Software decoder error. Recovered using Hardware+.")
+                    }
                     setDecoderPriority(nextPriority)
                     return
                 } else {
@@ -1478,6 +1489,7 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
         if (_decoderPriority.value == priority) return
+        decoderFallbackAttemptedMediaId = null
         _decoderPriority.value = priority
         val oldPlayer = _player ?: return
         scope.launch(mainDispatcher) {
@@ -1746,6 +1758,13 @@ class Media3PlaybackEngine @Inject constructor(
                 mimeType = sampleMime,
                 codec = displayCodec,
             )
+            PlaybackException.ERROR_CODE_DECODING_FAILED -> {
+                val isVideo = sampleMime?.startsWith("video/") == true
+                PlaybackError.DecoderFailure(
+                    decoderName = displayCodec ?: if (isVideo) "Video Decoder" else "Audio Decoder",
+                    isHardware = _decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE,
+                )
+            }
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> PlaybackError.NetworkFailure(
                 message = error.message ?: "Network error",
