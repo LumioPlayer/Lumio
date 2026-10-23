@@ -192,7 +192,11 @@ fun SettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val fragmentActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LumioTheme.colors.background),
+    ) {
         LumioTopBar(
             title = "Settings",
             onBackClick = onBackClick,

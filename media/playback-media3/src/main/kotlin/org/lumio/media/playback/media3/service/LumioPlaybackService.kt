@@ -116,6 +116,13 @@ class LumioPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        val currentMedia = playbackEngine.currentMedia.value
+        val isAudio = playbackEngine.isAudioOnlyMode.value || (currentMedia != null && currentMedia.isAudio)
+        val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+        if (isAudio && isPlaying) {
+            LumioLog.i(TAG, "Task removed but audio is actively playing in background. Keeping service alive.")
+            return
+        }
         try {
             playbackEngine.stop()
         } catch (e: Exception) {

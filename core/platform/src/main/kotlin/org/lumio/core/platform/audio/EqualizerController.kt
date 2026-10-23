@@ -409,7 +409,7 @@ class EqualizerController @Inject constructor(
     }
 
     @Synchronized
-    fun setLoudnessGain(gainMb: Int) {
+    fun setLoudnessGain(gainMb: Int, persist: Boolean = true) {
         cachedLoudnessGainMb = gainMb.coerceIn(0, 1200)
         try {
             val le = nativeLoudnessEnhancer
@@ -418,7 +418,9 @@ class EqualizerController @Inject constructor(
                 le.enabled = cachedLoudnessGainMb > 0
             }
             _state.update { it.copy(loudnessGainMb = cachedLoudnessGainMb) }
-            savePreferences()
+            if (persist) {
+                savePreferences()
+            }
         } catch (e: Throwable) {
             LumioLog.e(TAG, "Failed to set loudness gain to $gainMb", e)
         }

@@ -1733,16 +1733,16 @@ private fun ColumnScope.PlayerTimelineSection(
             color = when (decoderPriority) {
                 org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.22f)
                 org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.22f)
-                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.22f)
-                org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.15f)
+                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
+                org.lumio.core.model.playback.DecoderPriority.AUTO -> VideoOverlayAccent.copy(alpha = 0.22f)
             },
             border = BorderStroke(
                 0.6.dp,
                 when (decoderPriority) {
                     org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.65f)
                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.65f)
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.65f)
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.30f)
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> VideoOverlayAccent.copy(alpha = 0.65f)
                 },
             ),
             modifier = Modifier
@@ -1753,8 +1753,8 @@ private fun ColumnScope.PlayerTimelineSection(
                 text = when (decoderPriority) {
                     org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+"
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW"
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "AUTO"
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "HW"
                 },
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
@@ -1764,8 +1764,8 @@ private fun ColumnScope.PlayerTimelineSection(
                 color = when (decoderPriority) {
                     org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800)
                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676)
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.90f)
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> VideoOverlayAccent
                 },
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
             )

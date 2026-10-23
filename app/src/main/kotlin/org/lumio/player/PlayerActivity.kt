@@ -208,6 +208,7 @@ class PlayerActivity : FragmentActivity() {
                     val pipBuilder = PictureInPictureParams.Builder()
                         .setAspectRatio(rational)
                         .setActions(createPipActions(isPlaying))
+                    calculateSourceRectHint(clampedRatio)?.let { pipBuilder.setSourceRectHint(it) }
                     enterPictureInPictureMode(pipBuilder.build())
                 } catch (_: Exception) {}
             }
@@ -224,6 +225,7 @@ class PlayerActivity : FragmentActivity() {
                 val rational = Rational((clampedRatio * 1000).toInt(), 1000)
                 pipBuilder.setAspectRatio(rational)
                 pipBuilder.setActions(createPipActions(isPlaying))
+                calculateSourceRectHint(clampedRatio)?.let { pipBuilder.setSourceRectHint(it) }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val canAutoEnter = media != null && !media.isAudio && isPlaying
@@ -233,6 +235,23 @@ class PlayerActivity : FragmentActivity() {
 
                 setPictureInPictureParams(pipBuilder.build())
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun calculateSourceRectHint(clampedRatio: Float): android.graphics.Rect? {
+        val decorView = window.decorView
+        val viewWidth = decorView.width
+        val viewHeight = decorView.height
+        if (viewWidth <= 0 || viewHeight <= 0) return null
+        val viewAspect = viewWidth.toFloat() / viewHeight.toFloat()
+        return if (clampedRatio > viewAspect) {
+            val rectHeight = (viewWidth / clampedRatio).toInt()
+            val top = (viewHeight - rectHeight) / 2
+            android.graphics.Rect(0, top, viewWidth, top + rectHeight)
+        } else {
+            val rectWidth = (viewHeight * clampedRatio).toInt()
+            val left = (viewWidth - rectWidth) / 2
+            android.graphics.Rect(left, 0, left + rectWidth, viewHeight)
         }
     }
 

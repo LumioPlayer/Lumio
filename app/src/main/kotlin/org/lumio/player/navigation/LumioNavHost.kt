@@ -638,9 +638,10 @@ private fun MainTabsScreen(
 
     val isImeVisible = WindowInsets.isImeVisible
     val showBottomBar = !isImeVisible && !isSelectionModeActive
+    val hasAnyBottomBar = !isImeVisible
 
-    LaunchedEffect(showBottomBar) {
-        onBottomBarVisibilityChanged(showBottomBar)
+    LaunchedEffect(hasAnyBottomBar) {
+        onBottomBarVisibilityChanged(hasAnyBottomBar)
     }
 
     Box(

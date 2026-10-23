@@ -198,7 +198,7 @@ fun HistoryScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Transparent),
+            .background(LumioTheme.colors.background),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isSelectionMode) {

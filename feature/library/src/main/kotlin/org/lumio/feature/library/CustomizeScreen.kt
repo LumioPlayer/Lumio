@@ -433,7 +433,7 @@ fun CustomizeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Transparent),
+            .background(LumioTheme.colors.background),
     ) {
         // Studio Top Bar
         LumioTopBar(

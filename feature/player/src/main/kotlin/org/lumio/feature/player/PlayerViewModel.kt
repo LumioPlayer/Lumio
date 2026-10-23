@@ -1351,22 +1351,24 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, persist: Boolean = false) {
         _uiState.update { it.copy(decoderPriority = priority) }
         playbackEngine.setDecoderPriority(priority)
-        viewModelScope.launch {
-            userDataRepository.setDecoderPriority(priority)
+        if (persist) {
+            viewModelScope.launch {
+                userDataRepository.setDecoderPriority(priority)
+            }
         }
     }
 
     fun cycleDecoderPriority() {
         val next = when (_uiState.value.decoderPriority) {
-            org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
+            org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
             org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
             org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> org.lumio.core.model.playback.DecoderPriority.AUTO
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
         }
-        setDecoderPriority(next)
+        setDecoderPriority(next, persist = false)
         resetControlsHideTimer()
     }
 
@@ -1523,9 +1525,16 @@ class PlayerViewModel @Inject constructor(
                 )
             }
             volumeController?.setVolume(sysVol)
-            equalizerController?.setLoudnessGain(boostGain)
+            equalizerController?.setLoudnessGain(boostGain, persist = false)
         } else {
             _uiState.update { it.copy(volumePercent = null) }
+            val currentVol = _uiState.value.currentVolume
+            val boostGain = if (currentVol > 1.0f) {
+                ((currentVol - 1.0f) * 1200).toInt().coerceIn(0, 1200)
+            } else {
+                0
+            }
+            equalizerController?.setLoudnessGain(boostGain, persist = true)
         }
     }
 

@@ -491,11 +491,22 @@ class FoldersViewModel @Inject constructor(
                             try {
                                 val fsFiles = currentDir.listFiles()
                                 if (fsFiles != null) {
+                                    val mediaPrefixMap = mutableMapOf<String, MutableList<MediaItem>>()
+                                    for (m in allMedia) {
+                                        var p = (m.path.ifBlank { m.uri }).substringBeforeLast('/', "")
+                                        while (p.length >= normalizedCurrent.length) {
+                                            mediaPrefixMap.getOrPut(p) { mutableListOf() }.add(m)
+                                            val nextSlash = p.lastIndexOf('/')
+                                            if (nextSlash <= 0) break
+                                            p = p.substring(0, nextSlash)
+                                        }
+                                    }
+
                                     for (file in fsFiles) {
                                         if (file.isDirectory && !file.name.startsWith(".") && !file.name.startsWith("Android")) {
                                             val subPath = file.absolutePath
                                             if (!subfolderMap.containsKey(subPath)) {
-                                                val mediaForSub = allMedia.filter { (it.path.ifBlank { it.uri }).startsWith(subPath) }
+                                                val mediaForSub = mediaPrefixMap[subPath] ?: emptyList()
                                                 if (mediaForSub.isNotEmpty()) {
                                                     subfolderMap[subPath] = Folder(
                                                         id = subPath,

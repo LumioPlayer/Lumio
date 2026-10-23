@@ -230,11 +230,14 @@ fun FavoritesScreen(
         selectedItemIds = emptySet()
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LumioTheme.colors.background),
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Transparent),
+                .fillMaxSize(),
         ) {
             LumioTopBar(
                 title = if (selectedItemIds.isNotEmpty()) "${selectedItemIds.size} Selected" else "Favorites",
