@@ -1161,6 +1161,7 @@ fun PlaybackControls(
                             shape = RoundedCornerShape(4.dp),
                             color = when (uiState.decoderPriority) {
                                 org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.22f)
+                                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.22f)
                                 org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.22f)
                                 org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.15f)
                             },
@@ -1168,6 +1169,7 @@ fun PlaybackControls(
                                 0.6.dp,
                                 when (uiState.decoderPriority) {
                                     org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.65f)
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.65f)
                                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.65f)
                                     org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.30f)
                                 },
@@ -1179,8 +1181,9 @@ fun PlaybackControls(
                             Text(
                                 text = when (uiState.decoderPriority) {
                                     org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW+"
-                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "HW"
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+"
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW"
+                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "AUTO"
                                 },
                                 style = LumioTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
@@ -1189,6 +1192,7 @@ fun PlaybackControls(
                                 ),
                                 color = when (uiState.decoderPriority) {
                                     org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800)
+                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676)
                                     org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent
                                     org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.90f)
                                 },

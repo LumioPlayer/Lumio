@@ -1360,10 +1360,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun cycleDecoderPriority() {
-        val next = if (_uiState.value.decoderPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-            org.lumio.core.model.playback.DecoderPriority.AUTO
-        } else {
-            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+        val next = when (_uiState.value.decoderPriority) {
+            org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> org.lumio.core.model.playback.DecoderPriority.AUTO
         }
         setDecoderPriority(next)
         resetControlsHideTimer()

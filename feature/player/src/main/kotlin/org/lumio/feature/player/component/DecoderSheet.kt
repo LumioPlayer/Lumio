@@ -133,8 +133,9 @@ fun DecoderSheet(
 ) {
     val options = listOf(
         org.lumio.core.model.playback.DecoderPriority.AUTO to "Auto",
-        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE to "Hardware",
-        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE to "Software",
+        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE to "HW",
+        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS to "HW+",
+        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE to "SW",
     )
 
     LumioBottomSheet(
@@ -159,9 +160,10 @@ fun DecoderSheet(
                 )
                 Text(
                     text = when (currentPriority) {
-                        org.lumio.core.model.playback.DecoderPriority.AUTO -> "HW with SW fallback"
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "MediaCodec (SoC)"
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Software (CPU)"
+                        org.lumio.core.model.playback.DecoderPriority.AUTO -> "Intelligent Auto (HW -> HW+ -> SW)"
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Strict Hardware (SoC VPU)"
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+ (Permissive Hardware Bypass)"
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Software Decoder (CPU/GPU)"
                     },
                     style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.onSurfaceVariant,
