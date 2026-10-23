@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +21,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.time.Duration
@@ -67,9 +70,18 @@ fun GestureOverlay(
     var isDragging by remember { mutableStateOf(false) }
     var activeFastForwarding by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
+    val currentViewConfig = LocalViewConfiguration.current
+    val snappyViewConfig = remember(currentViewConfig) {
+        object : ViewConfiguration by currentViewConfig {
+            override val doubleTapTimeoutMillis: Long = 200L
+            override val doubleTapMinTimeMillis: Long = 30L
+        }
+    }
+
+    CompositionLocalProvider(LocalViewConfiguration provides snappyViewConfig) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
             .pointerInput(isLocked) {
                 if (!isLocked) {
                     awaitPointerEventScope {
@@ -322,5 +334,6 @@ fun GestureOverlay(
                     )
                 }
             },
-    )
+        )
+    }
 }

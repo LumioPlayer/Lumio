@@ -101,6 +101,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import org.lumio.feature.player.PlayerQuickAction
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +118,7 @@ import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
 import androidx.compose.ui.graphics.luminance
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -172,6 +174,7 @@ fun PlaybackControls(
     onCycleDecoderPriority: () -> Unit = {},
     onToggleSubtitles: () -> Unit = {},
     onUserInteraction: () -> Unit = {},
+    positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -1019,187 +1022,19 @@ fun PlaybackControls(
                         )
                         .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
                 ) {
-                    val durationMs = uiState.duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
-                    val currentPosMs = uiState.currentPosition.inWholeMilliseconds.toFloat().coerceIn(0f, durationMs)
-
-                    var isUserSeeking by remember { mutableStateOf(false) }
-                    var seekSliderValue by remember { mutableFloatStateOf(0f) }
-
-                    LaunchedEffect(currentPosMs, isUserSeeking) {
-                        if (!isUserSeeking) {
-                            seekSliderValue = currentPosMs
-                        }
-                    }
-
-                    // Scrubbing preview pill above timeline
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isUserSeeking,
-                        enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100), initialScale = 0.9f),
-                        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.9f),
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    ) {
-                        val targetMs = seekSliderValue.toLong()
-                        val diffMs = targetMs - uiState.currentPosition.inWholeMilliseconds
-                        val diffSec = diffMs / 1000L
-
-                        androidx.compose.material3.Surface(
-                            shape = LumioTheme.customShapes.pill,
-                            color = Color.Black.copy(alpha = 0.88f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
-                            shadowElevation = 8.dp,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = TimeFormatter.formatDuration(targetMs),
-                                    style = LumioTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                    ),
-                                    color = Color.White,
-                                )
-                                if (diffSec != 0L) {
-                                    Text(
-                                        text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
-                                        style = LumioTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                        ),
-                                        color = VideoOverlayAccent,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Timeline Slider & Timestamps
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = TimeFormatter.formatDuration(
-                                if (isUserSeeking) seekSliderValue.toLong() else uiState.currentPosition.inWholeMilliseconds,
-                            ),
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            color = Color.White,
-                        )
-
-                        val haptic = LocalHapticFeedback.current
-                        var lastSeekbarTickSec by remember { mutableStateOf(0L) }
-
-                        val startFrac = uiState.abRepeatStart?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
-                        val endFrac = uiState.abRepeatEnd?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
-
-                        LumioThinSlider(
-                            value = if (isUserSeeking) seekSliderValue else currentPosMs,
-                            onValueChange = { value ->
-                                isUserSeeking = true
-                                seekSliderValue = value
-                                onSeekPreview(value.toLong().milliseconds)
-                                val tick10s = (value / 10_000f).toLong()
-                                if (tick10s != lastSeekbarTickSec) {
-                                    lastSeekbarTickSec = tick10s
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                val aMs = uiState.abRepeatStart?.inWholeMilliseconds?.toFloat()
-                                val bMs = uiState.abRepeatEnd?.inWholeMilliseconds?.toFloat()
-                                if ((aMs != null && kotlin.math.abs(value - aMs) < 600f) ||
-                                    (bMs != null && kotlin.math.abs(value - bMs) < 600f)) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                            },
-                            onValueChangeFinished = {
-                                onSeekTo(seekSliderValue.toLong().milliseconds)
-                                onSeekPreview(null)
-                                isUserSeeking = false
-                            },
-                            valueRange = 0f..durationMs,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = LumioTheme.spacing.space8),
-                            activeTrackColor = VideoOverlayAccent,
-                            thumbColor = VideoOverlayAccent,
-                            markerStartFraction = startFrac,
-                            markerEndFraction = endFrac,
-                            chapterFractions = uiState.chapterFractions,
-                        )
-
-                        val remainingMs = (uiState.duration - uiState.currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
-                        Surface(
-                            shape = LumioTheme.customShapes.pill,
-                            color = Color.Black.copy(alpha = 0.50f),
-                            border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-                            modifier = Modifier.clickable { onToggleRemainingTime() },
-                        ) {
-                            Text(
-                                text = if (uiState.showRemainingTime) {
-                                    "-${TimeFormatter.formatDuration(remainingMs)}"
-                                } else {
-                                    TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
-                                },
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                                color = if (uiState.showRemainingTime) VideoOverlayAccent else Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = when (uiState.decoderPriority) {
-                                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.22f)
-                                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.22f)
-                                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.22f)
-                                org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.15f)
-                            },
-                            border = BorderStroke(
-                                0.6.dp,
-                                when (uiState.decoderPriority) {
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.65f)
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.65f)
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.65f)
-                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.30f)
-                                },
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { onCycleDecoderPriority() },
-                        ) {
-                            Text(
-                                text = when (uiState.decoderPriority) {
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+"
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW"
-                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "AUTO"
-                                },
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                                color = when (uiState.decoderPriority) {
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800)
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676)
-                                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent
-                                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.90f)
-                                },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
-                            )
-                        }
-                    }
+                    PlayerTimelineSection(
+                        positionProvider = positionProvider,
+                        duration = uiState.duration,
+                        abRepeatStart = uiState.abRepeatStart,
+                        abRepeatEnd = uiState.abRepeatEnd,
+                        chapterFractions = uiState.chapterFractions,
+                        showRemainingTime = uiState.showRemainingTime,
+                        decoderPriority = uiState.decoderPriority,
+                        onSeekTo = onSeekTo,
+                        onSeekPreview = onSeekPreview,
+                        onToggleRemainingTime = onToggleRemainingTime,
+                        onCycleDecoderPriority = onCycleDecoderPriority,
+                    )
 
                     Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
@@ -1735,6 +1570,205 @@ fun PlaybackControls(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PlayerTimelineSection(
+    positionProvider: () -> Duration,
+    duration: Duration,
+    abRepeatStart: Duration?,
+    abRepeatEnd: Duration?,
+    chapterFractions: List<Float>,
+    showRemainingTime: Boolean,
+    decoderPriority: org.lumio.core.model.playback.DecoderPriority,
+    onSeekTo: (Duration) -> Unit,
+    onSeekPreview: (Duration?) -> Unit,
+    onToggleRemainingTime: () -> Unit,
+    onCycleDecoderPriority: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val durationMs = duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
+    val currentPosition = positionProvider()
+    val currentPosMs = currentPosition.inWholeMilliseconds.toFloat().coerceIn(0f, durationMs)
+
+    var isUserSeeking by remember { mutableStateOf(false) }
+    var seekSliderValue by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(currentPosMs, isUserSeeking) {
+        if (!isUserSeeking) {
+            seekSliderValue = currentPosMs
+        }
+    }
+
+    // Scrubbing preview pill above timeline
+    androidx.compose.animation.AnimatedVisibility(
+        visible = isUserSeeking,
+        enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100), initialScale = 0.9f),
+        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.9f),
+        modifier = Modifier.align(Alignment.CenterHorizontally),
+    ) {
+        val targetMs = seekSliderValue.toLong()
+        val diffMs = targetMs - currentPosition.inWholeMilliseconds
+        val diffSec = diffMs / 1000L
+
+        androidx.compose.material3.Surface(
+            shape = LumioTheme.customShapes.pill,
+            color = Color.Black.copy(alpha = 0.88f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier.padding(bottom = 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = TimeFormatter.formatDuration(targetMs),
+                    style = LumioTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = Color.White,
+                )
+                if (diffSec != 0L) {
+                    Text(
+                        text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = VideoOverlayAccent,
+                    )
+                }
+            }
+        }
+    }
+
+    // Timeline Slider & Timestamps
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = TimeFormatter.formatDuration(
+                if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds,
+            ),
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+            ),
+            color = Color.White,
+        )
+
+        val haptic = LocalHapticFeedback.current
+        var lastSeekbarTickSec by remember { mutableStateOf(0L) }
+
+        val startFrac = abRepeatStart?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
+        val endFrac = abRepeatEnd?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
+
+        LumioThinSlider(
+            value = if (isUserSeeking) seekSliderValue else currentPosMs,
+            onValueChange = { value ->
+                isUserSeeking = true
+                seekSliderValue = value
+                onSeekPreview(value.toLong().milliseconds)
+                val tick10s = (value / 10_000f).toLong()
+                if (tick10s != lastSeekbarTickSec) {
+                    lastSeekbarTickSec = tick10s
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                val aMs = abRepeatStart?.inWholeMilliseconds?.toFloat()
+                val bMs = abRepeatEnd?.inWholeMilliseconds?.toFloat()
+                if ((aMs != null && abs(value - aMs) < 600f) ||
+                    (bMs != null && abs(value - bMs) < 600f)) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            },
+            onValueChangeFinished = {
+                onSeekTo(seekSliderValue.toLong().milliseconds)
+                onSeekPreview(null)
+                isUserSeeking = false
+            },
+            valueRange = 0f..durationMs,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = LumioTheme.spacing.space8),
+            activeTrackColor = VideoOverlayAccent,
+            thumbColor = VideoOverlayAccent,
+            markerStartFraction = startFrac,
+            markerEndFraction = endFrac,
+            chapterFractions = chapterFractions,
+        )
+
+        val remainingMs = (duration - currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
+        Surface(
+            shape = LumioTheme.customShapes.pill,
+            color = Color.Black.copy(alpha = 0.50f),
+            border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.clickable { onToggleRemainingTime() },
+        ) {
+            Text(
+                text = if (showRemainingTime) {
+                    "-${TimeFormatter.formatDuration(remainingMs)}"
+                } else {
+                    TimeFormatter.formatDuration(duration.inWholeMilliseconds)
+                },
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                ),
+                color = if (showRemainingTime) VideoOverlayAccent else Color.White,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+
+        Spacer(modifier = Modifier.width(6.dp))
+
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = when (decoderPriority) {
+                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.22f)
+                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.22f)
+                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.22f)
+                org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.15f)
+            },
+            border = BorderStroke(
+                0.6.dp,
+                when (decoderPriority) {
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.65f)
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.65f)
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent.copy(alpha = 0.65f)
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.30f)
+                },
+            ),
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable { onCycleDecoderPriority() },
+        ) {
+            Text(
+                text = when (decoderPriority) {
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+"
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "HW"
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "AUTO"
+                },
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                ),
+                color = when (decoderPriority) {
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800)
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676)
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> VideoOverlayAccent
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> Color.White.copy(alpha = 0.90f)
+                },
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+            )
         }
     }
 }

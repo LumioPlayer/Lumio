@@ -366,7 +366,7 @@ fun HomeScreen(
                                         contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
                                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                                     ) {
-                                        items(uiState.continueWatching, key = { it.id }) { item ->
+                                        items(uiState.continueWatching, key = { it.id }, contentType = { "continue_watching" }) { item ->
                                             ContinueWatchingCard(
                                                 mediaItem = item,
                                                 position = uiState.positions[item.id] ?: uiState.positions[item.path],
@@ -439,7 +439,7 @@ fun HomeScreen(
                                         contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
                                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                                     ) {
-                                        items(uiState.audioTracks.take(12), key = { it.id }) { item ->
+                                        items(uiState.audioTracks.take(12), key = { it.id }, contentType = { "quick_audio" }) { item ->
                                             QuickAudioCard(
                                                 mediaItem = item,
                                                 onClick = onMediaClick,
@@ -464,7 +464,7 @@ fun HomeScreen(
                                         contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile),
                                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                                     ) {
-                                        items(uiState.folders.take(8), key = { it.id }) { folder ->
+                                        items(uiState.folders.take(8), key = { it.id }, contentType = { "folder_card" }) { folder ->
                                             FolderCard(
                                                 folder = folder,
                                                 onClick = onFolderClick,

@@ -965,7 +965,7 @@ fun FoldersScreen(
                         )
                     } else {
                         LazyColumn(modifier = Modifier.height(240.dp)) {
-                            items(candidateFolders, key = { it.path }) { folder ->
+                            items(candidateFolders, key = { it.path }, contentType = { "folder_picker_item" }) { folder ->
                                 val isSelected = folderPickerSelectedPath == folder.path
                                 Row(
                                     modifier = Modifier
@@ -1509,7 +1509,7 @@ fun FoldersScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                items(displayedSubfolders, key = { it.path }) { subfolder ->
+                                                items(displayedSubfolders, key = { it.path }, contentType = { "subfolder_chip" }) { subfolder ->
                                                     Surface(
                                                         onClick = { onNavigateTo(subfolder.path) },
                                                         shape = RoundedCornerShape(12.dp),
@@ -1600,7 +1600,7 @@ fun FoldersScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                items(displayedSubfolders, key = { it.path }) { subfolder ->
+                                                items(displayedSubfolders, key = { it.path }, contentType = { "subfolder_chip" }) { subfolder ->
                                                     Surface(
                                                         onClick = { onNavigateTo(subfolder.path) },
                                                         shape = RoundedCornerShape(12.dp),
@@ -1699,7 +1699,7 @@ fun FoldersScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                items(displayedSubfolders, key = { it.path }) { subfolder ->
+                                                items(displayedSubfolders, key = { it.path }, contentType = { "subfolder_chip" }) { subfolder ->
                                                     Surface(
                                                         onClick = { onNavigateTo(subfolder.path) },
                                                         shape = RoundedCornerShape(12.dp),

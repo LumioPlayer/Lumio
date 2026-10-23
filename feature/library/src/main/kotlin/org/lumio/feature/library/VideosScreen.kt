@@ -809,7 +809,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(displayedFolders, key = { it.id }) { folder ->
+                            items(displayedFolders, key = { it.id }, contentType = { "folder_list_item" }) { folder ->
                                 FolderListItem(
                                     folder = folder,
                                     onClick = onFolderClick,
@@ -823,7 +823,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(displayedFolders, key = { it.id }) { folder ->
+                            items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_list_item" }) { folder ->
                                 FolderDetailedListItem(
                                     folder = folder,
                                     onClick = onFolderClick,
@@ -845,7 +845,7 @@ fun VideosScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(displayedFolders, key = { it.id }) { folder ->
+                            items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
                                 FolderCard(
                                     folder = folder,
                                     onClick = onFolderClick,
@@ -869,7 +869,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(displayedVideos, key = { it.id }) { item ->
+                            items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
                                 MediaListItem(
                                     mediaItem = item,
                                     onClick = { clickedItem ->
@@ -895,7 +895,7 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(displayedVideos, key = { it.id }) { item ->
+                            items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
                                 MediaDetailedListItem(
                                     mediaItem = item,
                                     onClick = { clickedItem ->
@@ -929,7 +929,7 @@ fun VideosScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(displayedVideos, key = { it.id }) { item ->
+                            items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = { clickedItem ->

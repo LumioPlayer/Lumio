@@ -422,7 +422,7 @@ fun PlayerRoute(
                         is PlayerAction.SeekDrag -> {
                             val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
                             val newPos = (startPos + action.positionMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
-                            viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = false)
+                            viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = true)
                         }
                         PlayerAction.DragEnd -> {
                             uiState.seekPreviewPosition?.let { viewModel.seekTo(it, fastSync = false) }
@@ -455,7 +455,7 @@ fun PlayerRoute(
                         is PlayerAction.SelectResizeMode -> viewModel.setResizeMode(action.mode)
                         PlayerAction.CycleResizeMode -> viewModel.cycleResizeMode()
                         PlayerAction.ToggleRemainingTime -> viewModel.toggleRemainingTime()
-                        is PlayerAction.SeekPreview -> viewModel.onSeekPreview(action.position, action.deltaMs, liveFrame = false)
+                        is PlayerAction.SeekPreview -> viewModel.onSeekPreview(action.position, action.deltaMs, liveFrame = true)
                         is PlayerAction.SelectSubtitleTrack -> viewModel.selectSubtitleTrack(action.trackId)
                         is PlayerAction.SelectAudioOutputDevice -> viewModel.selectAudioOutputDevice(action.device)
                         is PlayerAction.SetSleepTimer -> viewModel.setSleepTimer(action.minutes)
@@ -1263,6 +1263,7 @@ fun PlayerScreen(
         if (!isInPip) {
             PlaybackControls(
                 uiState = uiState,
+                positionProvider = { uiState.currentPosition },
                 onBackClick = { onAction(PlayerAction.Back) },
                 onTogglePlayPause = { onAction(PlayerAction.TogglePlayPause) },
                 onSeekTo = { onAction(PlayerAction.SeekTo(it)) },
