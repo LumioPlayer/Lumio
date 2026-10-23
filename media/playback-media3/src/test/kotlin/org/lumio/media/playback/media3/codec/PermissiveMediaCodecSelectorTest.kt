@@ -98,6 +98,43 @@ class PermissiveMediaCodecSelectorTest {
     }
 
     @Test
+    fun `augmentDecodersWithPermissiveProfiles preserves software HEVC decoder without injecting Main 10 when allowSoftware is false`() {
+        val swCapabilities = CodecCapabilities().apply {
+            profileLevels = arrayOf(
+                CodecProfileLevel().apply {
+                    profile = CodecProfileLevel.HEVCProfileMain
+                    level = CodecProfileLevel.HEVCMainTierLevel41
+                },
+            )
+        }
+
+        val swDecoder = MediaCodecInfo.newInstance(
+            /* name = */ "c2.android.hevc.decoder",
+            /* mimeType = */ "video/hevc",
+            /* codecMimeType = */ "video/hevc",
+            /* capabilities = */ swCapabilities,
+            /* hardwareAccelerated = */ false,
+            /* softwareOnly = */ true,
+            /* vendor = */ false,
+            /* forceDisableAdaptive = */ false,
+            /* forceSecure = */ false,
+        )
+
+        val result = PermissiveMediaCodecSelector.augmentDecodersWithPermissiveProfiles(
+            decoders = listOf(swDecoder),
+            mimeType = "video/hevc",
+            allowHardware = true,
+            allowSoftware = false,
+        )
+
+        assertThat(result).hasSize(1)
+        val profileLevels = result[0].getProfileLevels()
+        val hasMain10 = profileLevels.any { it.profile == CodecProfileLevel.HEVCProfileMain10 }
+        assertThat(hasMain10).isFalse()
+        assertThat(profileLevels).hasLength(1)
+    }
+
+    @Test
     fun `permissive selector prioritizes SW for FORCE_SOFTWARE`() {
         val selector = PermissiveMediaCodecSelector.create(DecoderPriority.FORCE_SOFTWARE)
         assertThat(selector).isNotNull()

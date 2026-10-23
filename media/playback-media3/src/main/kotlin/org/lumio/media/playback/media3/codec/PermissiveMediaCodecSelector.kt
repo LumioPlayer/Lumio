@@ -29,9 +29,12 @@ object PermissiveMediaCodecSelector {
 
             when (priority) {
                 DecoderPriority.AUTO -> {
-                    // In AUTO: augment both hardware and software decoders so 10-bit HEVC can try HW+ first
-                    // and gracefully drop to SW if HW VPU fails at runtime
-                    augmentDecodersWithPermissiveProfiles(decoders, mimeType, allowHardware = true, allowSoftware = true)
+                    // In AUTO: augment hardware decoders with permissive profiles (HW+)
+                    // Software decoders retain their native capabilities (AOSP c2.android.hevc.decoder
+                    // cannot render 10-bit YUV planes to a Surface).
+                    val (hw, sw) = decoders.partition { it.hardwareAccelerated }
+                    val augmentedHw = augmentDecodersWithPermissiveProfiles(hw, mimeType, allowHardware = true, allowSoftware = false)
+                    if (augmentedHw.isNotEmpty()) augmentedHw + sw else decoders
                 }
 
                 DecoderPriority.FORCE_HARDWARE -> {
@@ -48,10 +51,11 @@ object PermissiveMediaCodecSelector {
                 }
 
                 DecoderPriority.FORCE_SOFTWARE -> {
-                    // Software mode: software decoders first with permissive HEVC Main 10 capabilities
+                    // Software mode: software decoders first (without 10-bit injection) followed by
+                    // augmented HW decoders as safe fallback if SW cannot render the format
                     val (sw, hw) = decoders.partition { it.softwareOnly || !it.hardwareAccelerated }
-                    val augmentedSw = augmentDecodersWithPermissiveProfiles(sw, mimeType, allowHardware = false, allowSoftware = true)
-                    if (augmentedSw.isNotEmpty()) augmentedSw + hw else decoders
+                    val augmentedHw = augmentDecodersWithPermissiveProfiles(hw, mimeType, allowHardware = true, allowSoftware = false)
+                    if (sw.isNotEmpty()) sw + augmentedHw else augmentedHw
                 }
             }
         }
