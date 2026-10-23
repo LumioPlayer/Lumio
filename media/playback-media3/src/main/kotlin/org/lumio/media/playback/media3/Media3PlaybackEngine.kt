@@ -238,6 +238,72 @@ class Media3PlaybackEngine @Inject constructor(
                 )
             }
 
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val ffmpegVideoRenderer = if (org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
+                    org.lumio.native.ffmpeg.FfmpegVideoRenderer(
+                        allowedVideoJoiningTimeMs,
+                        eventHandler,
+                        eventListener,
+                        50,
+                    )
+                } else null
+
+                when (_decoderPriority.value) {
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
+                        if (ffmpegVideoRenderer != null) {
+                            out.add(ffmpegVideoRenderer)
+                        }
+                        super.buildVideoRenderers(
+                            context,
+                            extensionRendererMode,
+                            mediaCodecSelector,
+                            enableDecoderFallback,
+                            eventHandler,
+                            eventListener,
+                            allowedVideoJoiningTimeMs,
+                            out,
+                        )
+                    }
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> {
+                        super.buildVideoRenderers(
+                            context,
+                            extensionRendererMode,
+                            mediaCodecSelector,
+                            enableDecoderFallback,
+                            eventHandler,
+                            eventListener,
+                            allowedVideoJoiningTimeMs,
+                            out,
+                        )
+                    }
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> {
+                        super.buildVideoRenderers(
+                            context,
+                            extensionRendererMode,
+                            mediaCodecSelector,
+                            enableDecoderFallback,
+                            eventHandler,
+                            eventListener,
+                            allowedVideoJoiningTimeMs,
+                            out,
+                        )
+                        if (ffmpegVideoRenderer != null) {
+                            out.add(ffmpegVideoRenderer)
+                        }
+                    }
+                }
+            }
+
             override fun buildTextRenderers(
                 context: Context,
                 output: androidx.media3.exoplayer.text.TextOutput,
@@ -312,10 +378,13 @@ class Media3PlaybackEngine @Inject constructor(
                         LumioLog.i(TAG, "Video decoder initialized: $decoderName (current priority: ${_decoderPriority.value})")
                         val isSoftwareCodec = decoderName.startsWith("c2.android.") ||
                             decoderName.startsWith("OMX.google.") ||
-                            decoderName.contains(".sw.", ignoreCase = true)
+                            decoderName.contains(".sw.", ignoreCase = true) ||
+                            decoderName == "FfmpegVideoRenderer" ||
+                            decoderName.contains("ffmpeg", ignoreCase = true)
                         if (_decoderPriority.value == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE && !isSoftwareCodec) {
                             LumioLog.w(TAG, "Software decoding unavailable for this format; utilized hardware decoder $decoderName")
                             _userMessages.tryEmit("Format unsupported in SW. Using Hardware decoding.")
+                            _decoderPriority.value = org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
                         }
                     }
                 })
