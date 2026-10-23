@@ -185,27 +185,14 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
     private fun createMediaCodecSelector(priority: org.lumio.core.model.playback.DecoderPriority): androidx.media3.exoplayer.mediacodec.MediaCodecSelector {
-        val defaultSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
-        return androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-            val decoders = defaultSelector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
-            when (priority) {
-                org.lumio.core.model.playback.DecoderPriority.AUTO -> decoders
-                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> {
-                    val (hw, sw) = decoders.partition { it.hardwareAccelerated }
-                    if (hw.isNotEmpty()) hw + sw else decoders
-                }
-                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
-                    val (sw, hw) = decoders.partition { it.softwareOnly || !it.hardwareAccelerated }
-                    if (sw.isNotEmpty()) sw + hw else decoders
-                }
-            }
-        }
+        return org.lumio.media.playback.media3.codec.PermissiveMediaCodecSelector.create(priority)
     }
 
     private fun createPlayer(): ExoPlayer {
         val extensionRendererMode = when (_decoderPriority.value) {
             org.lumio.core.model.playback.DecoderPriority.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
             org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
             org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
         }
 
@@ -671,14 +658,22 @@ class Media3PlaybackEngine @Inject constructor(
             val isExceedsCapabilities = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                 error.message?.contains("NO_EXCEEDS_CAPABILITIES", ignoreCase = true) == true
 
-            // Video Decoder Fallback: strictly one-way, never oscillate back to hardware
+            // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW)
             if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
-                decoderFallbackAttemptedMediaId = currentMediaId
+                val currentPriority = _decoderPriority.value
+                val nextPriority = when (currentPriority) {
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> null
+                }
 
-                if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                    LumioLog.w(TAG, "Hardware decoder failed or exceeded capabilities (${error.errorCodeName}) for ${_currentMedia.value?.title}. Attempting software decoding...")
-                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE)
+                if (nextPriority != null) {
+                    LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
+                    setDecoderPriority(nextPriority)
                     return
+                } else {
+                    decoderFallbackAttemptedMediaId = currentMediaId
                 }
             }
 
