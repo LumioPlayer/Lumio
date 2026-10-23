@@ -1,6 +1,7 @@
 package org.lumio.native.ffmpeg
 
 import android.view.Surface
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.decoder.SimpleDecoder
@@ -9,16 +10,17 @@ import java.nio.ByteBuffer
 
 class FfmpegVideoDecoder(
     private val format: Format,
-    numInputBuffers: Int = 4,
-    numOutputBuffers: Int = 4,
+    numInputBuffers: Int = 8,
+    numOutputBuffers: Int = 8,
     initialInputBufferSize: Int = 1024 * 1024,
 ) : SimpleDecoder<DecoderInputBuffer, VideoDecoderOutputBuffer, FfmpegVideoDecoderException>(
     Array(numInputBuffers) { DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT) },
     Array(numOutputBuffers) { VideoDecoderOutputBuffer { /* owner handled by SimpleDecoder */ } },
 ) {
 
+    var outputMode: Int = C.VIDEO_OUTPUT_MODE_SURFACE_YUV
     private var nativeHandle: Long = 0
-    private val outputMetadata = IntArray(3) // [width, height, format]
+    private val outputMetadata = LongArray(4) // [width, height, slotIndex, pts]
 
     init {
         val codecName = FfmpegDecoderExtension.getFfmpegVideoCodecName(format.sampleMimeType)
@@ -54,6 +56,15 @@ class FfmpegVideoDecoder(
         return VideoDecoderOutputBuffer { releaseOutputBuffer(it) }
     }
 
+    override fun releaseOutputBuffer(outputBuffer: VideoDecoderOutputBuffer) {
+        val slot = outputBuffer.decoderPrivate
+        if (slot >= 0 && nativeHandle != 0L) {
+            nativeReleaseFrame(nativeHandle, slot)
+            outputBuffer.decoderPrivate = -1
+        }
+        super.releaseOutputBuffer(outputBuffer)
+    }
+
     override fun createUnexpectedDecodeException(error: Throwable): FfmpegVideoDecoderException {
         return FfmpegVideoDecoderException("Unexpected decode error", error)
     }
@@ -67,6 +78,11 @@ class FfmpegVideoDecoder(
             nativeFlush(nativeHandle)
         }
 
+        if (inputBuffer.isEndOfStream) {
+            outputBuffer.addFlag(C.BUFFER_FLAG_END_OF_STREAM)
+            return null
+        }
+
         val inputData: ByteBuffer? = inputBuffer.data
         val inputSize = inputData?.remaining() ?: 0
         val timeUs = inputBuffer.timeUs
@@ -74,11 +90,15 @@ class FfmpegVideoDecoder(
         val result = nativeDecode(nativeHandle, inputData, inputSize, timeUs, outputMetadata)
         return when (result) {
             0 -> {
-                val width = outputMetadata[0]
-                val height = outputMetadata[1]
-                outputBuffer.initForPrivateFrame(width, height)
-                outputBuffer.timeUs = timeUs
+                val width = outputMetadata[0].toInt()
+                val height = outputMetadata[1].toInt()
+                val slot = outputMetadata[2].toInt()
+                val pts = outputMetadata[3]
+                outputBuffer.init(pts, outputMode, null)
+                outputBuffer.width = width
+                outputBuffer.height = height
                 outputBuffer.format = format
+                outputBuffer.decoderPrivate = slot
                 null
             }
             1 -> {
@@ -86,7 +106,7 @@ class FfmpegVideoDecoder(
                 null
             }
             2 -> {
-                outputBuffer.setFlags(androidx.media3.common.C.BUFFER_FLAG_END_OF_STREAM)
+                outputBuffer.addFlag(C.BUFFER_FLAG_END_OF_STREAM)
                 null
             }
             else -> {
@@ -96,8 +116,9 @@ class FfmpegVideoDecoder(
     }
 
     fun renderToSurface(outputBuffer: VideoDecoderOutputBuffer, surface: Surface) {
-        if (nativeHandle != 0L) {
-            nativeRenderToSurface(nativeHandle, surface)
+        val slot = outputBuffer.decoderPrivate
+        if (nativeHandle != 0L && slot >= 0) {
+            nativeRenderToSurface(nativeHandle, surface, slot)
         }
     }
 
@@ -115,9 +136,10 @@ class FfmpegVideoDecoder(
         inputBuffer: ByteBuffer?,
         inputSize: Int,
         timeUs: Long,
-        outputMetadata: IntArray,
+        outputMetadata: LongArray,
     ): Int
-    private external fun nativeRenderToSurface(handle: Long, surface: Surface): Int
+    private external fun nativeRenderToSurface(handle: Long, surface: Surface, slot: Int): Int
+    private external fun nativeReleaseFrame(handle: Long, slot: Int)
     private external fun nativeFlush(handle: Long)
     private external fun nativeRelease(handle: Long)
 

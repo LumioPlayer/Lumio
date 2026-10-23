@@ -20,6 +20,7 @@ class FfmpegVideoRenderer(
 ) : DecoderVideoRenderer(allowedJoiningTimeMs, eventHandler, eventListener, maxDroppedFramesToNotify) {
 
     private var activeDecoder: FfmpegVideoDecoder? = null
+    private var currentOutputMode: Int = C.VIDEO_OUTPUT_MODE_SURFACE_YUV
 
     override fun getName(): String = "FfmpegVideoRenderer"
 
@@ -39,7 +40,10 @@ class FfmpegVideoRenderer(
     }
 
     override fun createDecoder(format: Format, cryptoConfig: CryptoConfig?): FfmpegVideoDecoder {
-        return FfmpegVideoDecoder(format).also { activeDecoder = it }
+        val decoder = FfmpegVideoDecoder(format)
+        decoder.outputMode = currentOutputMode
+        activeDecoder = decoder
+        return decoder
     }
 
     override fun renderOutputBufferToSurface(outputBuffer: VideoDecoderOutputBuffer, surface: Surface) {
@@ -48,6 +52,12 @@ class FfmpegVideoRenderer(
     }
 
     override fun setDecoderOutputMode(outputMode: Int) {
-        // Output mode is handled directly via native surface rendering
+        currentOutputMode = outputMode
+        activeDecoder?.outputMode = outputMode
+    }
+
+    override fun releaseDecoder() {
+        super.releaseDecoder()
+        activeDecoder = null
     }
 }

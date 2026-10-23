@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <mutex>
+#include <algorithm>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -18,24 +19,47 @@ extern "C" {
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+static constexpr int MAX_FRAME_SLOTS = 16;
+
 struct DecoderContext {
     AVCodecContext* codecContext = nullptr;
     AVPacket* packet = nullptr;
-    AVFrame* frame = nullptr;
+    AVFrame* tempFrame = nullptr;
+    AVFrame* frames[MAX_FRAME_SLOTS] = {nullptr};
+    bool frameInUse[MAX_FRAME_SLOTS] = {false};
+
     struct SwsContext* swsContext = nullptr;
-    int srcWidth = 0;
-    int srcHeight = 0;
-    int srcFormat = -1;
+    int swsSrcWidth = 0;
+    int swsSrcHeight = 0;
+    int swsSrcFormat = -1;
+
+    ANativeWindow* nativeWindow = nullptr;
+    jobject surfaceRef = nullptr;
+    int windowWidth = 0;
+    int windowHeight = 0;
+
+    int renderedFrameCount = 0;
     std::mutex decodeMutex;
 
     ~DecoderContext() {
+        if (nativeWindow) {
+            ANativeWindow_release(nativeWindow);
+            nativeWindow = nullptr;
+        }
         if (swsContext) {
             sws_freeContext(swsContext);
             swsContext = nullptr;
         }
-        if (frame) {
-            av_frame_free(&frame);
-            frame = nullptr;
+        for (int i = 0; i < MAX_FRAME_SLOTS; i++) {
+            if (frames[i]) {
+                av_frame_free(&frames[i]);
+                frames[i] = nullptr;
+            }
+            frameInUse[i] = false;
+        }
+        if (tempFrame) {
+            av_frame_free(&tempFrame);
+            tempFrame = nullptr;
         }
         if (packet) {
             av_packet_free(&packet);
@@ -113,12 +137,18 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeInit(
     }
 
     ctx->packet = av_packet_alloc();
-    ctx->frame = av_frame_alloc();
-    if (!ctx->packet || !ctx->frame) {
+    ctx->tempFrame = av_frame_alloc();
+    for (int i = 0; i < MAX_FRAME_SLOTS; i++) {
+        ctx->frames[i] = av_frame_alloc();
+        ctx->frameInUse[i] = false;
+    }
+
+    if (!ctx->packet || !ctx->tempFrame) {
         delete ctx;
         return 0;
     }
 
+    LOGI("FFmpeg video decoder initialized successfully for %s", codec->name);
     return reinterpret_cast<jlong>(ctx);
 }
 
@@ -130,7 +160,7 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeDecode(
     jobject inputBuffer,
     jint inputSize,
     jlong timeUs,
-    jintArray outputMetadata
+    jlongArray outputMetadata
 ) {
     if (!handle) return -1;
     auto* ctx = reinterpret_cast<DecoderContext*>(handle);
@@ -141,29 +171,54 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeDecode(
         bufferPtr = (uint8_t*)env->GetDirectBufferAddress(inputBuffer);
     }
 
-    av_packet_unref(ctx->packet);
-    if (bufferPtr && inputSize > 0) {
-        ctx->packet->data = bufferPtr;
-        ctx->packet->size = inputSize;
-        ctx->packet->pts = timeUs;
-    } else {
-        ctx->packet->data = nullptr;
-        ctx->packet->size = 0;
+    // First, check if there's an already decoded frame ready from previous packets
+    int ret = avcodec_receive_frame(ctx->codecContext, ctx->tempFrame);
+    if (ret != 0) {
+        av_packet_unref(ctx->packet);
+        if (bufferPtr && inputSize > 0) {
+            ctx->packet->data = bufferPtr;
+            ctx->packet->size = inputSize;
+            ctx->packet->pts = timeUs;
+        } else {
+            ctx->packet->data = nullptr;
+            ctx->packet->size = 0;
+        }
+
+        ret = avcodec_send_packet(ctx->codecContext, ctx->packet);
+        if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_EOF) {
+            LOGE("avcodec_send_packet error: %d", ret);
+            return ret;
+        }
+
+        ret = avcodec_receive_frame(ctx->codecContext, ctx->tempFrame);
     }
 
-    int ret = avcodec_send_packet(ctx->codecContext, ctx->packet);
-    if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_EOF) {
-        return ret;
-    }
-
-    ret = avcodec_receive_frame(ctx->codecContext, ctx->frame);
     if (ret == 0) {
+        // Find an available slot
+        int slot = -1;
+        for (int i = 0; i < MAX_FRAME_SLOTS; i++) {
+            if (!ctx->frameInUse[i]) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot == -1) {
+            slot = 0;
+            if (ctx->frames[0]) {
+                av_frame_unref(ctx->frames[0]);
+            }
+        }
+
+        av_frame_move_ref(ctx->frames[slot], ctx->tempFrame);
+        ctx->frameInUse[slot] = true;
+
         if (outputMetadata) {
-            jint meta[3];
-            meta[0] = ctx->frame->width;
-            meta[1] = ctx->frame->height;
-            meta[2] = ctx->frame->format;
-            env->SetIntArrayRegion(outputMetadata, 0, 3, meta);
+            jlong meta[4];
+            meta[0] = ctx->frames[slot]->width;
+            meta[1] = ctx->frames[slot]->height;
+            meta[2] = slot;
+            meta[3] = (ctx->frames[slot]->pts != AV_NOPTS_VALUE) ? ctx->frames[slot]->pts : timeUs;
+            env->SetLongArrayRegion(outputMetadata, 0, 4, meta);
         }
         return 0;
     } else if (ret == AVERROR(EAGAIN)) {
@@ -172,6 +227,7 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeDecode(
         return 2;
     }
 
+    LOGE("avcodec_receive_frame error: %d", ret);
     return ret;
 }
 
@@ -180,41 +236,79 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeRenderToSurface(
     JNIEnv* env,
     jobject thiz,
     jlong handle,
-    jobject surface
+    jobject surface,
+    jint slot
 ) {
     if (!handle || !surface) return -1;
     auto* ctx = reinterpret_cast<DecoderContext*>(handle);
     std::lock_guard<std::mutex> lock(ctx->decodeMutex);
 
-    if (!ctx->frame || !ctx->frame->data[0] || ctx->frame->width <= 0 || ctx->frame->height <= 0) {
+    if (slot < 0 || slot >= MAX_FRAME_SLOTS || !ctx->frameInUse[slot] || !ctx->frames[slot]) {
+        LOGW("nativeRenderToSurface: Invalid frame slot %d", slot);
         return -2;
     }
 
-    ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
-    if (!window) {
-        return -3;
+    AVFrame* frame = ctx->frames[slot];
+    if (!frame->data[0] || frame->width <= 0 || frame->height <= 0) {
+        LOGW("nativeRenderToSurface: Empty frame data in slot %d", slot);
+        return -2;
     }
 
-    int width = ctx->frame->width;
-    int height = ctx->frame->height;
+    // Acquire or reuse ANativeWindow
+    if (!ctx->surfaceRef || !env->IsSameObject(ctx->surfaceRef, surface)) {
+        if (ctx->nativeWindow) {
+            ANativeWindow_release(ctx->nativeWindow);
+            ctx->nativeWindow = nullptr;
+        }
+        if (ctx->surfaceRef) {
+            env->DeleteGlobalRef(ctx->surfaceRef);
+            ctx->surfaceRef = nullptr;
+        }
+        ctx->nativeWindow = ANativeWindow_fromSurface(env, surface);
+        if (!ctx->nativeWindow) {
+            LOGE("ANativeWindow_fromSurface failed");
+            return -3;
+        }
+        ctx->surfaceRef = env->NewGlobalRef(surface);
+        ctx->windowWidth = 0;
+        ctx->windowHeight = 0;
+    }
 
-    ANativeWindow_setBuffersGeometry(window, width, height, WINDOW_FORMAT_RGBA_8888);
+    int width = frame->width;
+    int height = frame->height;
+
+    if (ctx->windowWidth != width || ctx->windowHeight != height) {
+        if (ANativeWindow_setBuffersGeometry(ctx->nativeWindow, width, height, WINDOW_FORMAT_RGBA_8888) < 0) {
+            LOGE("ANativeWindow_setBuffersGeometry failed for %dx%d", width, height);
+            return -3;
+        }
+        ctx->windowWidth = width;
+        ctx->windowHeight = height;
+    }
 
     ANativeWindow_Buffer buffer;
-    if (ANativeWindow_lock(window, &buffer, nullptr) < 0) {
-        ANativeWindow_release(window);
+    if (ANativeWindow_lock(ctx->nativeWindow, &buffer, nullptr) < 0 || buffer.bits == nullptr) {
+        LOGW("ANativeWindow_lock failed");
+        if (ctx->nativeWindow) {
+            ANativeWindow_release(ctx->nativeWindow);
+            ctx->nativeWindow = nullptr;
+        }
+        if (ctx->surfaceRef) {
+            env->DeleteGlobalRef(ctx->surfaceRef);
+            ctx->surfaceRef = nullptr;
+        }
         return -4;
     }
 
-    if (!ctx->swsContext || ctx->srcWidth != width || ctx->srcHeight != height || ctx->srcFormat != ctx->frame->format) {
+    if (!ctx->swsContext || ctx->swsSrcWidth != width || ctx->swsSrcHeight != height || ctx->swsSrcFormat != frame->format) {
         if (ctx->swsContext) {
             sws_freeContext(ctx->swsContext);
         }
-        ctx->srcWidth = width;
-        ctx->srcHeight = height;
-        ctx->srcFormat = ctx->frame->format;
+        ctx->swsSrcWidth = width;
+        ctx->swsSrcHeight = height;
+        ctx->swsSrcFormat = frame->format;
         ctx->swsContext = sws_getContext(
-            width, height, (AVPixelFormat)ctx->frame->format,
+            width, height, (AVPixelFormat)frame->format,
             width, height, AV_PIX_FMT_RGBA,
             SWS_FAST_BILINEAR, nullptr, nullptr, nullptr
         );
@@ -223,12 +317,37 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeRenderToSurface(
     if (ctx->swsContext) {
         uint8_t* dstData[4] = { (uint8_t*)buffer.bits, nullptr, nullptr, nullptr };
         int dstLinesize[4] = { buffer.stride * 4, 0, 0, 0 };
-        sws_scale(ctx->swsContext, ctx->frame->data, ctx->frame->linesize, 0, height, dstData, dstLinesize);
+        sws_scale(ctx->swsContext, frame->data, frame->linesize, 0, height, dstData, dstLinesize);
     }
 
-    ANativeWindow_unlockAndPost(window);
-    ANativeWindow_release(window);
+    ANativeWindow_unlockAndPost(ctx->nativeWindow);
+
+    ctx->renderedFrameCount++;
+    if (ctx->renderedFrameCount == 1) {
+        LOGI("Successfully rendered first FFmpeg SW video frame to surface: %dx%d (pix_fmt=%d, stride=%d)",
+             width, height, frame->format, buffer.stride);
+    }
+
     return 0;
+}
+
+JNIEXPORT void JNICALL
+Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeReleaseFrame(
+    JNIEnv* env,
+    jobject thiz,
+    jlong handle,
+    jint slot
+) {
+    if (!handle) return;
+    auto* ctx = reinterpret_cast<DecoderContext*>(handle);
+    std::lock_guard<std::mutex> lock(ctx->decodeMutex);
+
+    if (slot >= 0 && slot < MAX_FRAME_SLOTS && ctx->frameInUse[slot]) {
+        if (ctx->frames[slot]) {
+            av_frame_unref(ctx->frames[slot]);
+        }
+        ctx->frameInUse[slot] = false;
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -243,6 +362,20 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeFlush(
     if (ctx->codecContext) {
         avcodec_flush_buffers(ctx->codecContext);
     }
+    for (int i = 0; i < MAX_FRAME_SLOTS; i++) {
+        if (ctx->frameInUse[i]) {
+            if (ctx->frames[i]) {
+                av_frame_unref(ctx->frames[i]);
+            }
+            ctx->frameInUse[i] = false;
+        }
+    }
+    if (ctx->tempFrame) {
+        av_frame_unref(ctx->tempFrame);
+    }
+    if (ctx->packet) {
+        av_packet_unref(ctx->packet);
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -253,7 +386,19 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeRelease(
 ) {
     if (!handle) return;
     auto* ctx = reinterpret_cast<DecoderContext*>(handle);
+    {
+        std::lock_guard<std::mutex> lock(ctx->decodeMutex);
+        if (ctx->surfaceRef) {
+            env->DeleteGlobalRef(ctx->surfaceRef);
+            ctx->surfaceRef = nullptr;
+        }
+        if (ctx->nativeWindow) {
+            ANativeWindow_release(ctx->nativeWindow);
+            ctx->nativeWindow = nullptr;
+        }
+    }
     delete ctx;
+    LOGI("FFmpeg video decoder native resources released");
 }
 
 } // extern "C"
