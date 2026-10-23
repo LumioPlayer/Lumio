@@ -2,6 +2,9 @@ package org.lumio.feature.player.component
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -79,10 +82,18 @@ fun SubtitleOverlay(
     Box(modifier = modifier) {
         // 1. Dual / Secondary Subtitle (Top Bilingual Display)
         if (hasSecondary && uiState.activeSecondarySubtitleCueText != null) {
+            val secondaryTopPadding by animateDpAsState(
+                targetValue = if (uiState.isControlsVisible) 76.dp else 16.dp,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "secondarySubtitleTopPadding",
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 16.dp, start = 24.dp, end = 24.dp),
+                    .padding(top = secondaryTopPadding, start = 24.dp, end = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -123,8 +134,34 @@ fun SubtitleOverlay(
             }
 
             val offsetPadding = (style.verticalOffsetPercent * 1.5f).dp
-            val topPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.TOP) 16.dp + offsetPadding else 12.dp
-            val bottomPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.BOTTOM) 20.dp + offsetPadding else 12.dp
+            val controlsBottomElevation = if (uiState.isControlsVisible) 116.dp else 0.dp
+            val controlsTopElevation = if (uiState.isControlsVisible) 64.dp else 0.dp
+
+            val targetTopPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.TOP) {
+                16.dp + offsetPadding + controlsTopElevation
+            } else 12.dp
+
+            val targetBottomPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.BOTTOM) {
+                20.dp + offsetPadding + controlsBottomElevation
+            } else 12.dp
+
+            val animatedTopPadding by animateDpAsState(
+                targetValue = targetTopPadding,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "primarySubtitleTopPadding",
+            )
+
+            val animatedBottomPadding by animateDpAsState(
+                targetValue = targetBottomPadding,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "primarySubtitleBottomPadding",
+            )
 
             val textColor = style.color.composeColor.copy(alpha = style.opacity.coerceIn(0.1f, 1.0f))
 
@@ -144,7 +181,7 @@ fun SubtitleOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 24.dp)
-                    .padding(top = topPadding, bottom = bottomPadding),
+                    .padding(top = animatedTopPadding, bottom = animatedBottomPadding),
                 contentAlignment = verticalAlignment,
             ) {
                 Column(

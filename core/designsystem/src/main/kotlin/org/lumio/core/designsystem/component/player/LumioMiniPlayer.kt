@@ -262,6 +262,11 @@ private fun LumioMiniPlayerLayout(
                     scaleY = pressScale
                     alpha = (1f - (kotlin.math.abs(offsetX.value) / 380f)).coerceIn(0.15f, 1f)
                 }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                )
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragEnd = {
@@ -307,12 +312,7 @@ private fun LumioMiniPlayerLayout(
                             }
                         },
                     )
-                }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
+                },
             shape = cardShape,
             color = LumioTheme.colors.surfaceContainerLow,
             border = null,

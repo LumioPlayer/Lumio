@@ -20,7 +20,7 @@ class VideoThumbnailFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        val cacheKey = data.toString().hashCode().toString()
+        val cacheKey = ThumbnailCache.buildCacheKey(data)
 
         // 1. Check memory cache
         cache.getFromMemory(cacheKey)?.let { bitmap ->
