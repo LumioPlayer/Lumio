@@ -1359,7 +1359,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, persist: Boolean = false) {
-        _uiState.update { it.copy(decoderPriority = priority) }
+        _uiState.update { it.copy(decoderPriority = priority, error = null) }
         playbackEngine.setDecoderPriority(priority, isManual = true)
         if (persist) {
             viewModelScope.launch {

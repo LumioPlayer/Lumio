@@ -78,7 +78,7 @@ class Media3PlaybackEngine @Inject constructor(
     private var lastSeekTimestamp = 0L
     private var lastPlayPreviousTimestamp = 0L
 
-    private val trackSelector = DefaultTrackSelector(context)
+    private var trackSelector = DefaultTrackSelector(context)
 
     @Volatile
     private var _player: ExoPlayer? = null
@@ -165,8 +165,7 @@ class Media3PlaybackEngine @Inject constructor(
     private val _userMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     override val userMessages: SharedFlow<String> = _userMessages.asSharedFlow()
 
-    @Volatile
-    private var decoderFallbackAttemptedMediaId: String? = null
+    private val attemptedDecoderPriorities = java.util.concurrent.ConcurrentHashMap.newKeySet<org.lumio.core.model.playback.DecoderPriority>()
     @Volatile
     private var lastLoadedMediaId: String? = null
 
@@ -351,9 +350,12 @@ class Media3PlaybackEngine @Inject constructor(
         val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
 
+        val currentParams = trackSelector.parameters
+        val currentTrackSelector = DefaultTrackSelector(context, currentParams).also { trackSelector = it }
+
         val exo = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setTrackSelector(trackSelector)
+            .setTrackSelector(currentTrackSelector)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -732,42 +734,81 @@ class Media3PlaybackEngine @Inject constructor(
                 }
             }
 
+            val isStandardDecoderFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+
             val isExceedsCapabilities = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                 error.message?.contains("NO_EXCEEDS_CAPABILITIES", ignoreCase = true) == true
 
-            // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW)
-            if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null) {
-                val currentPriority = _decoderPriority.value
-                val nextPriority = when (currentPriority) {
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> null // End of ladder; do not loop back
-                }
+            val isSurfaceOrCodecException = generateSequence<Throwable>(error) { it.cause }.any { cause ->
+                cause is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException ||
+                cause is androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException ||
+                cause is androidx.media3.decoder.DecoderException ||
+                cause is org.lumio.native.ffmpeg.FfmpegVideoDecoderException ||
+                (cause is IllegalStateException && (
+                    cause.message?.contains("surface", ignoreCase = true) == true ||
+                    cause.message?.contains("codec", ignoreCase = true) == true ||
+                    cause.message?.contains("decoder", ignoreCase = true) == true
+                ))
+            }
 
-                if (nextPriority != null && nextPriority != currentPriority && decoderFallbackAttemptedMediaId != currentMediaId) {
-                    decoderFallbackAttemptedMediaId = currentMediaId
-                    LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
-                    val userMsg = if (isManualDecoderOverride) {
-                        when (nextPriority) {
-                            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware decoding unsupported. Trying Hardware+..."
-                            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
+            val isRecoverablePlaybackError = isStandardDecoderFailure || isExceedsCapabilities || isSurfaceOrCodecException ||
+                error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED ||
+                error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+
+            // Video Decoder Fallback: resilient multi-tier escalation (like MX Player)
+            if (isRecoverablePlaybackError && currentMediaId != null && !isAudioFailure) {
+                val currentPriority = _decoderPriority.value
+                attemptedDecoderPriorities.add(currentPriority)
+
+                val nextPriority = when (currentPriority) {
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> {
+                        when {
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
                             else -> null
                         }
-                    } else if (nextPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                        "Format unsupported in Hardware. Switched to Software decoder."
-                    } else null
+                    }
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> {
+                        when {
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                            else -> null
+                        }
+                    }
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> {
+                        when {
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
+                            else -> null
+                        }
+                    }
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
+                        when {
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
+                            else -> null
+                        }
+                    }
+                }
+
+                if (nextPriority != null) {
+                    LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
+                    val userMsg = when (nextPriority) {
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware decoding failed. Trying Hardware+..."
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Software decoder failed. Switched to Hardware."
+                        else -> null
+                    }
 
                     if (userMsg != null) {
                         _userMessages.tryEmit(userMsg)
                     }
                     setDecoderPriority(nextPriority, isManual = false)
-                    return
-                } else if (currentPriority != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE && org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
-                    // Safety net: rescue playback via SW rather than terminating on fatal error dialog
-                    decoderFallbackAttemptedMediaId = currentMediaId
-                    _userMessages.tryEmit("Hardware decoder failed. Rescued playback using Software decoder.")
-                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE, isManual = false)
                     return
                 }
             }
@@ -917,7 +958,7 @@ class Media3PlaybackEngine @Inject constructor(
         val effectiveUri = if (uri.startsWith("/") && !uri.startsWith("file://")) "file://$uri" else uri
         if (lastLoadedMediaId != effectiveUri) {
             lastLoadedMediaId = effectiveUri
-            decoderFallbackAttemptedMediaId = null
+            attemptedDecoderPriorities.clear()
         }
         _state.value = PlaybackState.Buffering
         if (effectiveUri.startsWith("smb://", ignoreCase = true)) {
@@ -1061,7 +1102,7 @@ class Media3PlaybackEngine @Inject constructor(
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
         if (lastLoadedMediaId != item.id) {
             lastLoadedMediaId = item.id
-            decoderFallbackAttemptedMediaId = null
+            attemptedDecoderPriorities.clear()
             isManualDecoderOverride = false
         }
         _currentMedia.value = item
@@ -1581,7 +1622,7 @@ class Media3PlaybackEngine @Inject constructor(
         }
         if (isManual) {
             isManualDecoderOverride = (priority != org.lumio.core.model.playback.DecoderPriority.AUTO)
-            decoderFallbackAttemptedMediaId = null
+            attemptedDecoderPriorities.clear()
         }
         _decoderPriority.value = priority
         val oldPlayer = _player ?: return
@@ -1596,18 +1637,38 @@ class Media3PlaybackEngine @Inject constructor(
 
             stopPositionTicker()
             oldPlayer.removeListener(playerListener)
+
+            // Step 1: Detach old player completely from UI and surface to avoid surface stealing/teardown races
+            if (output is PlayerView) {
+                output.player = null
+            } else if (output is SurfaceView) {
+                try { oldPlayer.clearVideoSurfaceView(output) } catch (_: Throwable) {}
+            } else if (output is TextureView) {
+                try { oldPlayer.clearVideoTextureView(output) } catch (_: Throwable) {}
+            } else {
+                try { oldPlayer.clearVideoSurface() } catch (_: Throwable) {}
+            }
+
+            // Step 2: Stop and release old player synchronously so hardware decoders and audio tracks are freed
             try {
                 oldPlayer.stop()
             } catch (_: Throwable) {}
-
-            val newPlayer = createPlayer().also { _player = it }
-            _mediaSession?.player = createSessionPlayer(newPlayer)
-            output?.let { attachVideoOutput(it) }
-
             try {
                 oldPlayer.release()
             } catch (_: Throwable) {}
+            _player = null
 
+            // Yield to let the Android main looper flush any pending window / surface callbacks
+            kotlinx.coroutines.yield()
+
+            // Step 3: Create the new player with the updated decoder priority
+            val newPlayer = createPlayer().also { _player = it }
+            _mediaSession?.player = createSessionPlayer(newPlayer)
+
+            // Step 4: Attach video output to new player
+            output?.let { attachVideoOutput(it) }
+
+            // Step 5: Reload media item at the exact saved position and resume
             if (currentItem != null) {
                 load(currentItem, currentQueue, currentPos)
                 if (audioTrackId != null) selectAudioTrack(audioTrackId)

@@ -131,9 +131,17 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeInit(
     }
 
     if (avcodec_open2(ctx->codecContext, codec, nullptr) < 0) {
-        LOGE("Failed to open codec context for: %s", codec->name);
-        delete ctx;
-        return 0;
+        LOGW("Failed to open codec context with extradata for %s, retrying without extradata...", codec->name);
+        if (ctx->codecContext->extradata) {
+            av_free(ctx->codecContext->extradata);
+            ctx->codecContext->extradata = nullptr;
+            ctx->codecContext->extradata_size = 0;
+        }
+        if (avcodec_open2(ctx->codecContext, codec, nullptr) < 0) {
+            LOGE("Failed to open codec context for: %s", codec->name);
+            delete ctx;
+            return 0;
+        }
     }
 
     ctx->packet = av_packet_alloc();
@@ -186,6 +194,10 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeDecode(
 
         ret = avcodec_send_packet(ctx->codecContext, ctx->packet);
         if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_EOF) {
+            if (ret == AVERROR_INVALIDDATA) {
+                LOGW("avcodec_send_packet: non-keyframe or partial packet (AVERROR_INVALIDDATA), skipping");
+                return 1;
+            }
             LOGE("avcodec_send_packet error: %d", ret);
             return ret;
         }
@@ -225,6 +237,9 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeDecode(
         return 1;
     } else if (ret == AVERROR_EOF) {
         return 2;
+    } else if (ret == AVERROR_INVALIDDATA) {
+        LOGW("avcodec_receive_frame: AVERROR_INVALIDDATA, skipping");
+        return 1;
     }
 
     LOGE("avcodec_receive_frame error: %d", ret);

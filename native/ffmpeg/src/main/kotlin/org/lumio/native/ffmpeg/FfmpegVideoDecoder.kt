@@ -21,6 +21,7 @@ class FfmpegVideoDecoder(
     var outputMode: Int = C.VIDEO_OUTPUT_MODE_SURFACE_YUV
     private var nativeHandle: Long = 0
     private val outputMetadata = LongArray(4) // [width, height, slotIndex, pts]
+    private var consecutiveDecodeErrors = 0
 
     init {
         val codecName = FfmpegDecoderExtension.getFfmpegVideoCodecName(format.sampleMimeType)
@@ -99,6 +100,7 @@ class FfmpegVideoDecoder(
                 outputBuffer.height = height
                 outputBuffer.format = format
                 outputBuffer.decoderPrivate = slot
+                consecutiveDecodeErrors = 0
                 null
             }
             1 -> {
@@ -110,7 +112,13 @@ class FfmpegVideoDecoder(
                 null
             }
             else -> {
-                FfmpegVideoDecoderException("FFmpeg native decode error: $result")
+                consecutiveDecodeErrors++
+                if (consecutiveDecodeErrors <= 15) {
+                    outputBuffer.shouldBeSkipped = true
+                    null
+                } else {
+                    FfmpegVideoDecoderException("FFmpeg native decode error: $result")
+                }
             }
         }
     }
