@@ -63,7 +63,7 @@ interface PlaybackEngine {
     fun stop()
 
     fun setSpeed(speed: Float)
-    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority)
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, isManual: Boolean = true)
     fun selectAudioTrack(trackId: String)
     fun selectSubtitleTrack(trackId: String?)
     fun setSubtitleDelay(delayMs: Long)

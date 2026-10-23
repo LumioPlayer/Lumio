@@ -147,6 +147,7 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val _decoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = _decoderPriority.asStateFlow()
+    private var isManualDecoderOverride: Boolean = false
 
     private val _videoDimensions = MutableStateFlow(Triple(0, 0, 0))
     override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = _videoDimensions.asStateFlow()
@@ -734,26 +735,36 @@ class Media3PlaybackEngine @Inject constructor(
             val isExceedsCapabilities = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                 error.message?.contains("NO_EXCEEDS_CAPABILITIES", ignoreCase = true) == true
 
-            // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW -> HW+)
-            if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null && decoderFallbackAttemptedMediaId != currentMediaId) {
+            // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW)
+            if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null) {
                 val currentPriority = _decoderPriority.value
-                val nextPriority = when (currentPriority) {
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                }
-
-                if (nextPriority != currentPriority) {
-                    decoderFallbackAttemptedMediaId = currentMediaId
-                    LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
-                    if (currentPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
-                        _userMessages.tryEmit("Software decoder error. Recovered using Hardware+.")
+                if (isManualDecoderOverride) {
+                    // Respect user's explicit manual selection (MX Player parity)
+                    val msg = when (currentPriority) {
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Hardware decoder unsupported for this format."
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware+ decoder unsupported for this format."
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Software decoder failed for this format."
+                        org.lumio.core.model.playback.DecoderPriority.AUTO -> null
                     }
-                    setDecoderPriority(nextPriority)
-                    return
-                } else {
-                    decoderFallbackAttemptedMediaId = currentMediaId
+                    if (msg != null) {
+                        _userMessages.tryEmit(msg)
+                    }
+                } else if (decoderFallbackAttemptedMediaId != currentMediaId) {
+                    val nextPriority = when (currentPriority) {
+                        org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> null // End of ladder; do not loop back
+                    }
+
+                    if (nextPriority != null && nextPriority != currentPriority) {
+                        decoderFallbackAttemptedMediaId = currentMediaId
+                        LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
+                        setDecoderPriority(nextPriority, isManual = false)
+                        return
+                    } else {
+                        decoderFallbackAttemptedMediaId = currentMediaId
+                    }
                 }
             }
 
@@ -1047,6 +1058,7 @@ class Media3PlaybackEngine @Inject constructor(
         if (lastLoadedMediaId != item.id) {
             lastLoadedMediaId = item.id
             decoderFallbackAttemptedMediaId = null
+            isManualDecoderOverride = false
         }
         _currentMedia.value = item
         if (item.isAudio) {
@@ -1556,9 +1568,17 @@ class Media3PlaybackEngine @Inject constructor(
         }
     }
 
-    override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
-        if (_decoderPriority.value == priority) return
-        decoderFallbackAttemptedMediaId = null
+    override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, isManual: Boolean) {
+        if (_decoderPriority.value == priority) {
+            if (isManual) {
+                isManualDecoderOverride = (priority != org.lumio.core.model.playback.DecoderPriority.AUTO)
+            }
+            return
+        }
+        if (isManual) {
+            isManualDecoderOverride = (priority != org.lumio.core.model.playback.DecoderPriority.AUTO)
+            decoderFallbackAttemptedMediaId = null
+        }
         _decoderPriority.value = priority
         val oldPlayer = _player ?: return
         scope.launch(mainDispatcher) {
@@ -1572,13 +1592,13 @@ class Media3PlaybackEngine @Inject constructor(
 
             stopPositionTicker()
             oldPlayer.removeListener(playerListener)
-            oldPlayer.clearVideoSurface()
-            oldPlayer.release()
-            _player = null
 
-            val newPlayer = player
+            val newPlayer = createPlayer().also { _player = it }
             _mediaSession?.player = createSessionPlayer(newPlayer)
             output?.let { attachVideoOutput(it) }
+
+            oldPlayer.clearVideoSurface()
+            oldPlayer.release()
 
             if (currentItem != null) {
                 load(currentItem, currentQueue, currentPos)

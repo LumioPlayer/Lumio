@@ -90,7 +90,7 @@ class MockPlaybackEngine : PlaybackEngine {
     var isReleased: Boolean = false
         private set
 
-    override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
+    override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, isManual: Boolean) {
         mutableDecoderPriority.value = priority
     }
 

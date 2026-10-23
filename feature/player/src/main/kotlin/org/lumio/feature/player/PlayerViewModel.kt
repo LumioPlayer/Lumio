@@ -362,7 +362,6 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackEngine.decoderPriority.collect { priority ->
                 _uiState.update { it.copy(decoderPriority = priority) }
-                userDataRepository.setDecoderPriority(priority)
             }
         }
 
@@ -424,6 +423,8 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update { it.copy(mediaItem = targetItem) }
                 loadLyricsFor(targetItem)
                 mediaRepository.updateLastPlayed(targetItem.id)
+                val prefs = userDataRepository.userPreferences.first()
+                playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority, isManual = false)
                 playbackEngine.playQueueIndex(activeQueueIdx)
                 if (startOver) {
                     _uiState.update { it.copy(resumePromptPositionMs = null) }
@@ -501,6 +502,7 @@ class PlayerViewModel @Inject constructor(
             _externalSubtitleCuesMap.clear()
 
             val prefs = userDataRepository.userPreferences.first()
+            playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority, isManual = false)
             val initialMode = when (prefs.video.defaultAspectRatio.lowercase()) {
                 "fit" -> VideoResizeMode.FIT
                 "fill" -> VideoResizeMode.FILL
@@ -1353,7 +1355,7 @@ class PlayerViewModel @Inject constructor(
 
     fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, persist: Boolean = false) {
         _uiState.update { it.copy(decoderPriority = priority) }
-        playbackEngine.setDecoderPriority(priority)
+        playbackEngine.setDecoderPriority(priority, isManual = true)
         if (persist) {
             viewModelScope.launch {
                 userDataRepository.setDecoderPriority(priority)
