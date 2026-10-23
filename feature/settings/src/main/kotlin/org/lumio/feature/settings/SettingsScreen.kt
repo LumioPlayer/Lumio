@@ -251,6 +251,7 @@ fun SettingsScreen(
                         subtitle = when (prefs.advanced.decoderPriority) {
                             DecoderPriority.AUTO -> "Auto (Prefer Hardware MediaCodec)"
                             DecoderPriority.FORCE_HARDWARE -> "Force Hardware Only"
+                            DecoderPriority.FORCE_HARDWARE_PLUS -> "Force Hardware+ (Permissive Bypass)"
                             DecoderPriority.FORCE_SOFTWARE -> "Force Software Decoders"
                         },
                         onClick = { activeDialog = SettingsDialog.DecoderPriority },
@@ -536,8 +537,9 @@ fun SettingsScreen(
             OptionPickerDialog(
                 title = "Decoder Priority",
                 options = listOf(
-                    DecoderPriority.AUTO to "Auto (Hardware with software fallback)",
-                    DecoderPriority.FORCE_HARDWARE to "Force Hardware Only",
+                    DecoderPriority.AUTO to "Auto (Hardware with dynamic fallback)",
+                    DecoderPriority.FORCE_HARDWARE to "Force Hardware (Strict)",
+                    DecoderPriority.FORCE_HARDWARE_PLUS to "Force Hardware+ (Permissive Bypass)",
                     DecoderPriority.FORCE_SOFTWARE to "Force Software Decoders",
                 ),
                 selectedOption = prefs.advanced.decoderPriority,
