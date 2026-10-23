@@ -79,11 +79,15 @@ fun SubtitleOverlay(
     var copiedFeedback by remember { mutableStateOf(false) }
     var totalSwipeX by remember { mutableFloatStateOf(0f) }
 
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
     Box(modifier = modifier) {
         // 1. Dual / Secondary Subtitle (Top Bilingual Display)
-        if (hasSecondary && uiState.activeSecondarySubtitleCueText != null) {
+        val secondaryCueText = uiState.activeSecondarySubtitleCueText
+        if (hasSecondary && secondaryCueText != null) {
             val secondaryTopPadding by animateDpAsState(
-                targetValue = if (uiState.isControlsVisible) 76.dp else 16.dp,
+                targetValue = if (isLandscape && uiState.isControlsVisible) 76.dp else 16.dp,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
@@ -102,7 +106,7 @@ fun SubtitleOverlay(
                     border = androidx.compose.foundation.BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
                 ) {
                     Text(
-                        text = uiState.activeSecondarySubtitleCueText,
+                        text = secondaryCueText,
                         style = TextStyle(
                             color = LumioTheme.colors.primary,
                             fontSize = (uiState.subtitleStyle.effectiveSizeSp * 0.85f).sp,
@@ -117,9 +121,9 @@ fun SubtitleOverlay(
         }
 
         // 2. Primary Subtitle (Bottom Display with Tap-to-Inspect)
-        if (hasPrimary && uiState.activeSubtitleCueText != null) {
+        val cueText = uiState.activeSubtitleCueText
+        if (hasPrimary && cueText != null) {
             val style = uiState.subtitleStyle
-            val cueText = uiState.activeSubtitleCueText
 
             val verticalAlignment = when (style.verticalPlacement) {
                 SubtitleVerticalPlacement.TOP -> Alignment.TopCenter
@@ -133,16 +137,16 @@ fun SubtitleOverlay(
                 SubtitleHorizontalAlignment.RIGHT -> TextAlign.Right
             }
 
-            val offsetPadding = (style.verticalOffsetPercent * 1.5f).dp
-            val controlsBottomElevation = if (uiState.isControlsVisible) 116.dp else 0.dp
-            val controlsTopElevation = if (uiState.isControlsVisible) 64.dp else 0.dp
+            val offsetPadding = (style.verticalOffsetPercent * if (isLandscape) 1.5f else 0.6f).dp
+            val controlsBottomElevation = if (isLandscape && uiState.isControlsVisible) 116.dp else 0.dp
+            val controlsTopElevation = if (isLandscape && uiState.isControlsVisible) 64.dp else 0.dp
 
             val targetTopPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.TOP) {
                 16.dp + offsetPadding + controlsTopElevation
             } else 12.dp
 
             val targetBottomPadding = if (style.verticalPlacement == SubtitleVerticalPlacement.BOTTOM) {
-                20.dp + offsetPadding + controlsBottomElevation
+                16.dp + offsetPadding + controlsBottomElevation
             } else 12.dp
 
             val animatedTopPadding by animateDpAsState(

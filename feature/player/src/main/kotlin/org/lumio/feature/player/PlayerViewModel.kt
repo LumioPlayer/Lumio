@@ -1330,26 +1330,31 @@ class PlayerViewModel @Inject constructor(
         val speed = _uiState.value.subtitleSpeed
         val effectiveTimeMs = ((posMs - delayMs) * speed).toLong()
 
-        // Primary subtitle cue
-        if (_uiState.value.isExternalSubtitleActive && _externalSubtitleCues.isNotEmpty()) {
-            val cue = subtitleParser.findActiveCue(_externalSubtitleCues, effectiveTimeMs)
-            val text = cue?.text
-            if (_uiState.value.activeSubtitleCueText != text) {
-                _uiState.update { it.copy(activeSubtitleCueText = text) }
+        // Primary subtitle cue: only update if external subtitle is active
+        // Embedded subtitles are driven continuously by playbackEngine.currentCuesText
+        if (_uiState.value.isExternalSubtitleActive) {
+            if (_externalSubtitleCues.isNotEmpty()) {
+                val cue = subtitleParser.findActiveCue(_externalSubtitleCues, effectiveTimeMs)
+                val text = cue?.text
+                if (_uiState.value.activeSubtitleCueText != text) {
+                    _uiState.update { it.copy(activeSubtitleCueText = text) }
+                }
+            } else if (_uiState.value.activeSubtitleCueText != null) {
+                _uiState.update { it.copy(activeSubtitleCueText = null) }
             }
-        } else if (_uiState.value.activeSubtitleCueText != null) {
-            _uiState.update { it.copy(activeSubtitleCueText = null) }
         }
 
         // Secondary bilingual subtitle cue (Top)
-        if (_uiState.value.selectedSecondarySubtitleTrackId != null && _secondarySubtitleCues.isNotEmpty()) {
-            val cue = subtitleParser.findActiveCue(_secondarySubtitleCues, effectiveTimeMs)
-            val text = cue?.text
-            if (_uiState.value.activeSecondarySubtitleCueText != text) {
-                _uiState.update { it.copy(activeSecondarySubtitleCueText = text) }
+        if (_uiState.value.selectedSecondarySubtitleTrackId != null) {
+            if (_secondarySubtitleCues.isNotEmpty()) {
+                val cue = subtitleParser.findActiveCue(_secondarySubtitleCues, effectiveTimeMs)
+                val text = cue?.text
+                if (_uiState.value.activeSecondarySubtitleCueText != text) {
+                    _uiState.update { it.copy(activeSecondarySubtitleCueText = text) }
+                }
+            } else if (_uiState.value.activeSecondarySubtitleCueText != null) {
+                _uiState.update { it.copy(activeSecondarySubtitleCueText = null) }
             }
-        } else if (_uiState.value.activeSecondarySubtitleCueText != null) {
-            _uiState.update { it.copy(activeSecondarySubtitleCueText = null) }
         }
     }
 

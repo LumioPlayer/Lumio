@@ -738,33 +738,37 @@ class Media3PlaybackEngine @Inject constructor(
             // Video Decoder Fallback: multi-tier graceful escalation (HW -> HW+ -> SW)
             if ((isDecoderFailure || isExceedsCapabilities) && currentMediaId != null) {
                 val currentPriority = _decoderPriority.value
-                if (isManualDecoderOverride) {
-                    // Respect user's explicit manual selection (MX Player parity)
-                    val msg = when (currentPriority) {
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Hardware decoder unsupported for this format."
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware+ decoder unsupported for this format."
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Software decoder failed for this format."
-                        org.lumio.core.model.playback.DecoderPriority.AUTO -> null
-                    }
-                    if (msg != null) {
-                        _userMessages.tryEmit(msg)
-                    }
-                } else if (decoderFallbackAttemptedMediaId != currentMediaId) {
-                    val nextPriority = when (currentPriority) {
-                        org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> null // End of ladder; do not loop back
-                    }
+                val nextPriority = when (currentPriority) {
+                    org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> null // End of ladder; do not loop back
+                }
 
-                    if (nextPriority != null && nextPriority != currentPriority) {
-                        decoderFallbackAttemptedMediaId = currentMediaId
-                        LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
-                        setDecoderPriority(nextPriority, isManual = false)
-                        return
-                    } else {
-                        decoderFallbackAttemptedMediaId = currentMediaId
+                if (nextPriority != null && nextPriority != currentPriority && decoderFallbackAttemptedMediaId != currentMediaId) {
+                    decoderFallbackAttemptedMediaId = currentMediaId
+                    LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
+                    val userMsg = if (isManualDecoderOverride) {
+                        when (nextPriority) {
+                            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware decoding unsupported. Trying Hardware+..."
+                            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
+                            else -> null
+                        }
+                    } else if (nextPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                        "Format unsupported in Hardware. Switched to Software decoder."
+                    } else null
+
+                    if (userMsg != null) {
+                        _userMessages.tryEmit(userMsg)
                     }
+                    setDecoderPriority(nextPriority, isManual = false)
+                    return
+                } else if (currentPriority != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE && org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
+                    // Safety net: rescue playback via SW rather than terminating on fatal error dialog
+                    decoderFallbackAttemptedMediaId = currentMediaId
+                    _userMessages.tryEmit("Hardware decoder failed. Rescued playback using Software decoder.")
+                    setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE, isManual = false)
+                    return
                 }
             }
 
@@ -1592,13 +1596,17 @@ class Media3PlaybackEngine @Inject constructor(
 
             stopPositionTicker()
             oldPlayer.removeListener(playerListener)
+            try {
+                oldPlayer.stop()
+            } catch (_: Throwable) {}
 
             val newPlayer = createPlayer().also { _player = it }
             _mediaSession?.player = createSessionPlayer(newPlayer)
             output?.let { attachVideoOutput(it) }
 
-            oldPlayer.clearVideoSurface()
-            oldPlayer.release()
+            try {
+                oldPlayer.release()
+            } catch (_: Throwable) {}
 
             if (currentItem != null) {
                 load(currentItem, currentQueue, currentPos)
