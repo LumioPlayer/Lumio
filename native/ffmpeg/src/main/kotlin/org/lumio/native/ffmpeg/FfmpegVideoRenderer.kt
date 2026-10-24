@@ -54,9 +54,23 @@ class FfmpegVideoRenderer(
     override fun setDecoderOutputMode(outputMode: Int) {
         currentOutputMode = outputMode
         activeDecoder?.outputMode = outputMode
+        if (outputMode == C.VIDEO_OUTPUT_MODE_NONE) {
+            activeDecoder?.clearSurface()
+        }
+    }
+
+    override fun onDisabled() {
+        activeDecoder?.clearSurface()
+        super.onDisabled()
+    }
+
+    override fun onReset() {
+        activeDecoder?.clearSurface()
+        super.onReset()
     }
 
     override fun releaseDecoder() {
+        activeDecoder?.clearSurface()
         super.releaseDecoder()
         activeDecoder = null
     }

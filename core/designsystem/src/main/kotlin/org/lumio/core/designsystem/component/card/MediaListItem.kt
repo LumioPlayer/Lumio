@@ -293,7 +293,7 @@ fun MediaListItem(
                 Text(
                     text = subtitle,
                     style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
+                    color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -575,7 +575,7 @@ fun MediaDetailedListItem(
                 Text(
                     text = artistAlbum,
                     style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
+                    color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -594,7 +594,7 @@ fun MediaDetailedListItem(
                     Text(
                         text = metaFormatted,
                         style = LumioTheme.typography.labelSmall,
-                        color = LumioTheme.colors.outline,
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.90f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

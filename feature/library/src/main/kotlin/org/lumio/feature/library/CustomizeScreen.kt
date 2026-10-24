@@ -1,13 +1,16 @@
 package org.lumio.feature.library
 
 import android.content.Context
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,29 +36,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material3.Button
-import android.os.Build
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -66,9 +67,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,8 +80,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,6 +143,24 @@ val AvailableFolderColors = listOf(
     FolderColorPreset("#F97316", "Sunset Coral", Color(0xFFF97316)),
     FolderColorPreset("#E4E4E7", "Pure Silver", Color(0xFFE4E4E7)),
 )
+
+enum class StudioTab(val title: String) {
+    THEME("Theme & Colors"),
+    CANVAS("Wallpapers"),
+    GLASS("Folders & Glass"),
+}
+
+private fun hsvToColor(hue: Float, saturation: Float = 0.9f, value: Float = 0.95f): Color {
+    val hsv = floatArrayOf(hue, saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+private fun colorToHex(color: Color): String {
+    val r = (color.red * 255).toInt().coerceIn(0, 255)
+    val g = (color.green * 255).toInt().coerceIn(0, 255)
+    val b = (color.blue * 255).toInt().coerceIn(0, 255)
+    return String.format("#%02X%02X%02X", r, g, b)
+}
 
 @HiltViewModel
 class CustomizeViewModel @Inject constructor(
@@ -254,6 +276,7 @@ fun CustomizeScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val appearance = preferences.appearance
 
     val activeAccent = appearance.customAccentColorHex
@@ -264,19 +287,20 @@ fun CustomizeScreen(
     val activeBlur = appearance.backgroundBlurRadius
     val activeGlass = appearance.cardGlassmorphism
 
+    var selectedTab by remember { mutableStateOf(StudioTab.THEME) }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            // Persist image to internal files storage to avoid Android URI permission revocation
             val permanentUri = WallpaperStorageHelper.saveWallpaperImage(context, uri)
             onSetCustomBackground(permanentUri ?: uri.toString(), null, activeDim)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
     val isDark = appearance.theme == ThemeConfig.DARK
 
-    // Dynamic accent color computation with light mode contrast guard
     val previewAccentColor = remember(activeAccent, isDark) {
         if (activeAccent != null) {
             if (activeAccent.equals("#FFFFFF", ignoreCase = true) && !isDark) {
@@ -289,7 +313,6 @@ fun CustomizeScreen(
         }
     }
 
-    // Dynamic folder color computation
     val previewFolderColor = remember(activeFolderColor) {
         if (activeFolderColor != null) {
             runCatching { Color(android.graphics.Color.parseColor(activeFolderColor)) }.getOrDefault(Color(0xFF71717A))
@@ -298,135 +321,45 @@ fun CustomizeScreen(
         }
     }
 
-    var showAccentHexDialog by remember { mutableStateOf(false) }
-    var accentHexInput by remember { mutableStateOf(activeAccent ?: "#3B82F6") }
+    var showVisualColorPickerForAccent by remember { mutableStateOf(false) }
+    var showVisualColorPickerForFolder by remember { mutableStateOf(false) }
+    var showCustomGradientDialog by remember { mutableStateOf(false) }
 
-    var showFolderHexDialog by remember { mutableStateOf(false) }
-    var folderHexInput by remember { mutableStateOf(activeFolderColor ?: "#71717A") }
-
-    if (showAccentHexDialog) {
-        val parsedColor = runCatching { Color(android.graphics.Color.parseColor(accentHexInput.trim())) }.getOrNull()
-        AlertDialog(
-            onDismissRequest = { showAccentHexDialog = false },
-            shape = LumioTheme.customShapes.cardLarge,
-            containerColor = LumioTheme.colors.surfaceContainerHigh,
-            title = {
-                Text("Custom Accent Hex", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+    if (showVisualColorPickerForAccent) {
+        VisualColorPickerDialog(
+            title = "Pick Custom Accent Color",
+            initialHex = activeAccent ?: "#3B82F6",
+            onColorSelected = { hex ->
+                onSetCustomAccentColor(hex)
+                showVisualColorPickerForAccent = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Enter any 6-digit hex color (e.g. #3B82F6, #10B981, #E11D48):",
-                        style = LumioTheme.typography.bodySmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = accentHexInput,
-                        onValueChange = { accentHexInput = it },
-                        singleLine = true,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(parsedColor ?: Color.Transparent)
-                                    .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (parsedColor == null && accentHexInput.isNotBlank()) {
-                        Text(
-                            "Invalid hex format. Use #RRGGBB",
-                            style = LumioTheme.typography.labelSmall,
-                            color = LumioTheme.colors.error,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = accentHexInput.trim()
-                        if (parsedColor != null) {
-                            val formatted = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
-                            onSetCustomAccentColor(formatted)
-                            showAccentHexDialog = false
-                        }
-                    },
-                    enabled = parsedColor != null,
-                ) {
-                    Text("Apply", color = if (parsedColor != null) previewAccentColor else LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAccentHexDialog = false }) {
-                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
+            onDismiss = { showVisualColorPickerForAccent = false },
         )
     }
 
-    if (showFolderHexDialog) {
-        val parsedColor = runCatching { Color(android.graphics.Color.parseColor(folderHexInput.trim())) }.getOrNull()
-        AlertDialog(
-            onDismissRequest = { showFolderHexDialog = false },
-            shape = LumioTheme.customShapes.cardLarge,
-            containerColor = LumioTheme.colors.surfaceContainerHigh,
-            title = {
-                Text("Custom Folder Color Hex", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+    if (showVisualColorPickerForFolder) {
+        VisualColorPickerDialog(
+            title = "Pick Custom Folder Color",
+            initialHex = activeFolderColor ?: "#71717A",
+            onColorSelected = { hex ->
+                onSetCustomFolderColor(hex)
+                showVisualColorPickerForFolder = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Enter any 6-digit hex color for folder emblems (e.g. #F59E0B, #71717A):",
-                        style = LumioTheme.typography.bodySmall,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = folderHexInput,
-                        onValueChange = { folderHexInput = it },
-                        singleLine = true,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(parsedColor ?: Color.Transparent)
-                                    .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (parsedColor == null && folderHexInput.isNotBlank()) {
-                        Text(
-                            "Invalid hex format. Use #RRGGBB",
-                            style = LumioTheme.typography.labelSmall,
-                            color = LumioTheme.colors.error,
-                        )
-                    }
-                }
+            onDismiss = { showVisualColorPickerForFolder = false },
+        )
+    }
+
+    if (showCustomGradientDialog) {
+        CustomGradientBuilderDialog(
+            initialPresetId = activePreset,
+            onGradientSelected = { presetId ->
+                onSetCustomBackground(null, presetId, activeDim)
+                showCustomGradientDialog = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = folderHexInput.trim()
-                        if (parsedColor != null) {
-                            val formatted = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
-                            onSetCustomFolderColor(formatted)
-                            showFolderHexDialog = false
-                        }
-                    },
-                    enabled = parsedColor != null,
-                ) {
-                    Text("Apply", color = if (parsedColor != null) previewAccentColor else LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showFolderHexDialog = false }) {
-                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
-                }
-            },
+            onDismiss = { showCustomGradientDialog = false },
         )
     }
 
@@ -441,7 +374,12 @@ fun CustomizeScreen(
             subtitle = "Theme, custom aesthetics & ambient canvas",
             onBackClick = onBackClick,
             actions = {
-                TextButton(onClick = onResetToDefaults) {
+                TextButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onResetToDefaults()
+                    },
+                ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Reset",
@@ -461,11 +399,10 @@ fun CustomizeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp),
         ) {
             // -------------------------------------------------------------
-            // 1. LIVE LUMIO APP VIEWPORT (Interactive Mockup of Lumio UI)
+            // 1. LIVE LUMIO APP VIEWPORT (Anchored at Top)
             // -------------------------------------------------------------
             Text(
                 text = "LIVE LUMIO APP VIEWPORT",
@@ -475,7 +412,7 @@ fun CustomizeScreen(
                     fontSize = 11.sp,
                 ),
                 color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             )
 
             LiveLumioAppViewport(
@@ -489,478 +426,46 @@ fun CustomizeScreen(
                 isGlass = activeGlass,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp),
+                    .height(200.dp),
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // -------------------------------------------------------------
-            // 2. THEME MODE (Dark / Light)
+            // 2. GOOGLE-STYLE SEGMENTED TABS
             // -------------------------------------------------------------
-            Text(
-                text = "THEME MODE",
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    fontSize = 11.sp,
-                ),
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(LumioTheme.colors.surfaceContainerLow)
-                    .padding(4.dp),
+                    .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Surface(
-                    onClick = { onSetThemeMode(ThemeConfig.DARK) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isDark) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DarkMode,
-                            contentDescription = null,
-                            tint = if (isDark) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Dark Mode",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isDark) FontWeight.Bold else FontWeight.Normal),
-                            color = if (isDark) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = { onSetThemeMode(ThemeConfig.LIGHT) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (!isDark) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LightMode,
-                            contentDescription = null,
-                            tint = if (!isDark) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Light Mode",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (!isDark) FontWeight.Bold else FontWeight.Normal),
-                            color = if (!isDark) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // -------------------------------------------------------------
-            // 3. ACCENT COLOR
-            // -------------------------------------------------------------
-            Text(
-                text = "ACCENT COLOR",
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    fontSize = 11.sp,
-                ),
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Custom color applied to active navigation tab, highlights, and buttons",
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(LumioTheme.colors.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Dynamic Color (Material You)",
-                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = LumioTheme.colors.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Syncs palette dynamically from your Android device wallpaper",
-                            style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    Switch(
-                        checked = appearance.dynamicColor,
-                        onCheckedChange = onSetDynamicColor,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = LumioTheme.colors.onPrimary,
-                            checkedTrackColor = previewAccentColor,
-                            uncheckedThumbColor = LumioTheme.colors.outlineVariant,
-                            uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
-                        ),
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            if (!appearance.dynamicColor) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    AvailableAccents.forEach { preset ->
-                        val effectiveHex = preset.hex
-                        val isSelected = (activeAccent ?: "#3B82F6").equals(effectiveHex, ignoreCase = true)
-                        val chipDisplayColor = if (effectiveHex.equals("#FFFFFF", ignoreCase = true) && !isDark) {
-                            Color(0xFF0F172A)
-                        } else {
-                            preset.color
-                        }
-                        val chipDisplayName = if (effectiveHex.equals("#FFFFFF", ignoreCase = true) && !isDark) {
-                            "Monochrome (Dark)"
-                        } else {
-                            preset.name
-                        }
-
-                        Surface(
-                            onClick = { onSetCustomAccentColor(effectiveHex) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
-                            border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-                            modifier = Modifier.height(44.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(chipDisplayColor)
-                                        .border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.3f)), CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = if (chipDisplayColor.luminance() > 0.5f) Color.Black else Color.White,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = chipDisplayName,
-                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
-                                    color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-
-                    // Custom Hex Chip
-                    val isCustomHexActive = activeAccent != null && AvailableAccents.none { it.hex.equals(activeAccent, ignoreCase = true) }
+                StudioTab.values().forEach { tab ->
+                    val isTabSelected = selectedTab == tab
                     Surface(
                         onClick = {
-                            accentHexInput = activeAccent ?: "#3B82F6"
-                            showAccentHexDialog = true
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isCustomHexActive) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
-                        border = if (isCustomHexActive) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-                        modifier = Modifier.height(44.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Custom Hex",
-                                tint = if (isCustomHexActive) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = if (isCustomHexActive) activeAccent ?: "Custom" else "Custom Hex",
-                                style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isCustomHexActive) FontWeight.Bold else FontWeight.Normal),
-                                color = if (isCustomHexActive) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // -------------------------------------------------------------
-            // 4. FOLDER COLOR
-            // -------------------------------------------------------------
-            Text(
-                text = "FOLDER COLOR",
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    fontSize = 11.sp,
-                ),
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Styling applied to folder emblems across Files and Library screens",
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AvailableFolderColors.forEach { preset ->
-                    val isSelected = if (preset.hex == null) {
-                        activeFolderColor == null
-                    } else {
-                        preset.hex.equals(activeFolderColor, ignoreCase = true)
-                    }
-
-                    Surface(
-                        onClick = { onSetCustomFolderColor(preset.hex) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
-                        border = if (isSelected) {
-                            BorderStroke(1.5.dp, previewAccentColor)
-                        } else {
-                            BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f))
-                        },
-                        modifier = Modifier.width(88.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier.size(38.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Folder,
-                                    contentDescription = preset.name,
-                                    tint = preset.color,
-                                    modifier = Modifier.size(36.dp),
-                                )
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(15.dp)
-                                            .clip(CircleShape)
-                                            .background(previewAccentColor),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = if (previewAccentColor.luminance() > 0.5f) Color.Black else Color.White,
-                                            modifier = Modifier.size(10.dp),
-                                        )
-                                    }
-                                }
+                            if (selectedTab != tab) {
+                                selectedTab = tab
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
-
-                            Spacer(modifier = Modifier.height(5.dp))
-
-                            Text(
-                                text = preset.name,
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                ),
-                                color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-
-                // Custom Hex Chip for Folder Color
-                val isCustomFolderHexActive = activeFolderColor != null && AvailableFolderColors.none { it.hex.equals(activeFolderColor, ignoreCase = true) }
-                Surface(
-                    onClick = {
-                        folderHexInput = activeFolderColor ?: "#71717A"
-                        showFolderHexDialog = true
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isCustomFolderHexActive) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
-                    border = if (isCustomFolderHexActive) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-                    modifier = Modifier.width(88.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (isTabSelected) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Box(
-                            modifier = Modifier.size(38.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = "Custom Hex",
-                                tint = if (isCustomFolderHexActive) previewFolderColor else LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(5.dp))
                         Text(
-                            text = if (isCustomFolderHexActive) activeFolderColor ?: "Custom" else "Custom Hex",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (isCustomFolderHexActive) FontWeight.Bold else FontWeight.Normal,
+                            text = tab.title,
+                            style = LumioTheme.typography.labelMedium.copy(
+                                fontWeight = if (isTabSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.5.sp,
                             ),
-                            color = if (isCustomFolderHexActive) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                            color = if (isTabSelected) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 8.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // -------------------------------------------------------------
-            // 5. BACKDROP CANVAS (Default, Ambient Gradients, Custom Photo)
-            // -------------------------------------------------------------
-            Text(
-                text = "BACKDROP CANVAS",
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    fontSize = 11.sp,
-                ),
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Solid dark/light, ambient cinematic gradients, or custom photo wallpaper",
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Default & Custom Photo options
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val isDefault = activeBgUri.isNullOrBlank() && activePreset.isNullOrBlank()
-
-                Surface(
-                    onClick = {
-                        onSetCustomBackground(null, null, activeDim)
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    color = LumioTheme.colors.surfaceContainerLow,
-                    border = if (isDefault) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(LumioTheme.colors.background)
-                                .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isDefault) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = previewAccentColor,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Solid Background",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Medium),
-                            color = if (isDefault) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    color = LumioTheme.colors.surfaceContainerLow,
-                    border = if (!activeBgUri.isNullOrBlank()) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Image,
-                            contentDescription = "Custom Photo",
-                            tint = if (!activeBgUri.isNullOrBlank()) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(26.dp),
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (!activeBgUri.isNullOrBlank()) "Photo Active" else "Custom Photo",
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (!activeBgUri.isNullOrBlank()) FontWeight.Bold else FontWeight.Medium),
-                            color = if (!activeBgUri.isNullOrBlank()) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                         )
                     }
                 }
@@ -968,235 +473,1023 @@ fun CustomizeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Ambient Gradient Presets
-            Text(
-                text = "Ambient Gradients",
-                style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = LumioTheme.colors.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
+            // -------------------------------------------------------------
+            // 3. TAB CONTENT (Scrollable area beneath viewport)
+            // -------------------------------------------------------------
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
             ) {
-                LumioWallpaperPresets.presets.forEach { preset ->
-                    val isSelected = activeBgUri.isNullOrBlank() &&
-                        preset.id.equals(activePreset, ignoreCase = true)
+                when (selectedTab) {
+                    StudioTab.THEME -> {
+                        ThemeAndColorsSection(
+                            isDark = isDark,
+                            dynamicColor = appearance.dynamicColor,
+                            activeAccent = activeAccent,
+                            previewAccentColor = previewAccentColor,
+                            onSetThemeMode = { mode ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSetThemeMode(mode)
+                            },
+                            onSetDynamicColor = { dynamic ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSetDynamicColor(dynamic)
+                            },
+                            onSelectAccent = { hex ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSetCustomAccentColor(hex)
+                            },
+                            onOpenVisualPicker = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showVisualColorPickerForAccent = true
+                            },
+                        )
+                    }
+                    StudioTab.CANVAS -> {
+                        WallpaperAndCanvasSection(
+                            activeBgUri = activeBgUri,
+                            activePreset = activePreset,
+                            activeDim = activeDim,
+                            activeBlur = activeBlur,
+                            previewAccentColor = previewAccentColor,
+                            onSetCustomBackground = onSetCustomBackground,
+                            onSetBackgroundDimLevel = onSetBackgroundDimLevel,
+                            onSetBackgroundBlurRadius = onSetBackgroundBlurRadius,
+                            onPickPhoto = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onOpenCustomGradientDialog = {
+                                showCustomGradientDialog = true
+                            },
+                        )
+                    }
+                    StudioTab.GLASS -> {
+                        FoldersAndGlassSection(
+                            activeFolderColor = activeFolderColor,
+                            previewFolderColor = previewFolderColor,
+                            activeGlass = activeGlass,
+                            activeBlur = activeBlur,
+                            previewAccentColor = previewAccentColor,
+                            onSetCustomFolderColor = { hex ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSetCustomFolderColor(hex)
+                            },
+                            onSetCardGlassmorphism = { glass ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSetCardGlassmorphism(glass)
+                                if (glass && activeBlur < 4f) {
+                                    onSetBackgroundBlurRadius(16f)
+                                }
+                            },
+                            onSetBackgroundBlurRadius = onSetBackgroundBlurRadius,
+                            onOpenVisualPicker = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showVisualColorPickerForFolder = true
+                            },
+                        )
+                    }
+                }
 
-                    Surface(
-                        onClick = {
-                            onSetCustomBackground(null, preset.id, activeDim)
-                        },
-                        modifier = Modifier
-                            .width(108.dp)
-                            .height(64.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else null,
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Done Button
+                Button(
+                    onClick = onBackClick,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = previewAccentColor,
+                        contentColor = if (previewAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Text(
+                        text = "Apply & Done",
+                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeAndColorsSection(
+    isDark: Boolean,
+    dynamicColor: Boolean,
+    activeAccent: String?,
+    previewAccentColor: Color,
+    onSetThemeMode: (ThemeConfig) -> Unit,
+    onSetDynamicColor: (Boolean) -> Unit,
+    onSelectAccent: (String?) -> Unit,
+    onOpenVisualPicker: () -> Unit,
+) {
+    // Theme Mode Switcher
+    Text(
+        text = "THEME MODE",
+        style = LumioTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp,
+            fontSize = 11.sp,
+        ),
+        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(LumioTheme.colors.surfaceContainerLow)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Surface(
+            onClick = { onSetThemeMode(ThemeConfig.DARK) },
+            shape = RoundedCornerShape(9.dp),
+            color = if (isDark) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+            modifier = Modifier.weight(1f),
+        ) {
+            Row(
+                modifier = Modifier.padding(vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DarkMode,
+                    contentDescription = null,
+                    tint = if (isDark) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Dark Mode",
+                    style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isDark) FontWeight.Bold else FontWeight.Normal),
+                    color = if (isDark) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
+
+        Surface(
+            onClick = { onSetThemeMode(ThemeConfig.LIGHT) },
+            shape = RoundedCornerShape(9.dp),
+            color = if (!isDark) LumioTheme.colors.surfaceContainerHighest else Color.Transparent,
+            modifier = Modifier.weight(1f),
+        ) {
+            Row(
+                modifier = Modifier.padding(vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LightMode,
+                    contentDescription = null,
+                    tint = if (!isDark) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Light Mode",
+                    style = LumioTheme.typography.labelMedium.copy(fontWeight = if (!isDark) FontWeight.Bold else FontWeight.Normal),
+                    color = if (!isDark) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    // Dynamic Color (Material You)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(LumioTheme.colors.surfaceContainerLow)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Dynamic Color (Material You)",
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                )
+                Text(
+                    text = "Syncs palette dynamically from Android wallpaper",
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Switch(
+                checked = dynamicColor,
+                onCheckedChange = onSetDynamicColor,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = LumioTheme.colors.onPrimary,
+                    checkedTrackColor = previewAccentColor,
+                    uncheckedThumbColor = LumioTheme.colors.outlineVariant,
+                    uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
+                ),
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+    }
+
+    if (!dynamicColor) {
+        Text(
+            text = "ACCENT PALETTES",
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.4.sp,
+                fontSize = 11.sp,
+            ),
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Choose a curated palette or pick any custom visual color",
+            style = LumioTheme.typography.bodySmall,
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Visual Color Picker Button
+            val isCustomActive = activeAccent != null && AvailableAccents.none { it.hex.equals(activeAccent, ignoreCase = true) }
+            Surface(
+                onClick = onOpenVisualPicker,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isCustomActive) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                border = if (isCustomActive) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                modifier = Modifier.height(44.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ColorLens,
+                        contentDescription = "Color Picker",
+                        tint = if (isCustomActive) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (isCustomActive) activeAccent ?: "Custom" else "Color Picker",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isCustomActive) FontWeight.Bold else FontWeight.Normal),
+                        color = if (isCustomActive) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            AvailableAccents.forEach { preset ->
+                val isSelected = (activeAccent ?: "#3B82F6").equals(preset.hex, ignoreCase = true)
+                val chipDisplayColor = if (preset.hex.equals("#FFFFFF", ignoreCase = true) && !isDark) {
+                    Color(0xFF0F172A)
+                } else {
+                    preset.color
+                }
+                val chipDisplayName = if (preset.hex.equals("#FFFFFF", ignoreCase = true) && !isDark) {
+                    "Monochrome"
+                } else {
+                    preset.name
+                }
+
+                Surface(
+                    onClick = { onSelectAccent(preset.hex) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                    border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.height(44.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(Brush.verticalGradient(preset.colors)),
-                            contentAlignment = Alignment.BottomStart,
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(chipDisplayColor)
+                                .border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.3f)), CircleShape),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = preset.name,
-                                style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.50f))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                            )
                             if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp)
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(previewAccentColor),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = if (previewAccentColor.luminance() > 0.5f) Color.Black else Color.White,
-                                        modifier = Modifier.size(11.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = if (chipDisplayColor.luminance() > 0.5f) Color.Black else Color.White,
+                                    modifier = Modifier.size(13.dp),
+                                )
                             }
+                        }
+                        Text(
+                            text = chipDisplayName,
+                            style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
+                            color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallpaperAndCanvasSection(
+    activeBgUri: String?,
+    activePreset: String?,
+    activeDim: Float,
+    activeBlur: Float,
+    previewAccentColor: Color,
+    onSetCustomBackground: (uri: String?, gradientPreset: String?, dimLevel: Float) -> Unit,
+    onSetBackgroundDimLevel: (Float) -> Unit,
+    onSetBackgroundBlurRadius: (Float) -> Unit,
+    onPickPhoto: () -> Unit,
+    onOpenCustomGradientDialog: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val hasBackdropActive = !activeBgUri.isNullOrBlank() || !activePreset.isNullOrBlank()
+
+    Text(
+        text = "BACKDROP CANVAS",
+        style = LumioTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp,
+            fontSize = 11.sp,
+        ),
+        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "Clean solid, ambient cinematic gradients, or custom photo wallpaper",
+        style = LumioTheme.typography.bodySmall,
+        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // Solid vs Custom Photo
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val isDefault = activeBgUri.isNullOrBlank() && activePreset.isNullOrBlank()
+
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSetCustomBackground(null, null, activeDim)
+            },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            color = LumioTheme.colors.surfaceContainerLow,
+            border = if (isDefault) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(LumioTheme.colors.background)
+                        .border(1.dp, LumioTheme.colors.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isDefault) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = previewAccentColor,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Solid Background",
+                    style = LumioTheme.typography.labelMedium.copy(fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Medium),
+                    color = if (isDefault) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
+
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onPickPhoto()
+            },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            color = LumioTheme.colors.surfaceContainerLow,
+            border = if (!activeBgUri.isNullOrBlank()) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Image,
+                    contentDescription = "Custom Photo",
+                    tint = if (!activeBgUri.isNullOrBlank()) previewAccentColor else LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (!activeBgUri.isNullOrBlank()) "Photo Active" else "Custom Photo",
+                    style = LumioTheme.typography.labelMedium.copy(fontWeight = if (!activeBgUri.isNullOrBlank()) FontWeight.Bold else FontWeight.Medium),
+                    color = if (!activeBgUri.isNullOrBlank()) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    // Ambient Gradients + Custom Gradient Builder
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Ambient Gradients",
+            style = LumioTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = LumioTheme.colors.onSurfaceVariant,
+        )
+        TextButton(onClick = onOpenCustomGradientDialog) {
+            Icon(Icons.Default.Gradient, contentDescription = null, modifier = Modifier.size(14.dp), tint = previewAccentColor)
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Create Gradient", style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = previewAccentColor)
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        LumioWallpaperPresets.presets.forEach { preset ->
+            val isSelected = activeBgUri.isNullOrBlank() &&
+                preset.id.equals(activePreset, ignoreCase = true)
+
+            Surface(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSetCustomBackground(null, preset.id, activeDim)
+                },
+                modifier = Modifier
+                    .width(108.dp)
+                    .height(64.dp),
+                shape = RoundedCornerShape(10.dp),
+                border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else null,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(preset.colors)),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    Text(
+                        text = preset.name,
+                        style = LumioTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(previewAccentColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = if (previewAccentColor.luminance() > 0.5f) Color.Black else Color.White,
+                                modifier = Modifier.size(11.dp),
+                            )
                         }
                     }
                 }
             }
-
-            // -------------------------------------------------------------
-            // 6. SURFACE STYLING & BACKDROP CONTROLS
-            // -------------------------------------------------------------
-            val hasBackdropActive = !activeBgUri.isNullOrBlank() || !activePreset.isNullOrBlank()
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Glassmorphism Card Translucency Switch
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LumioTheme.colors.surfaceContainerLow)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Frosted Glass Surface",
-                        style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Applies semi-translucent frosted glass effect to cards, bottom nav, and mini player",
-                        style = LumioTheme.typography.bodySmall,
-                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                }
-                Switch(
-                    checked = activeGlass,
-                    onCheckedChange = { isChecked ->
-                        onSetCardGlassmorphism(isChecked)
-                        if (isChecked && activeBlur < 4f) {
-                            onSetBackgroundBlurRadius(16f)
-                        }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = LumioTheme.colors.onPrimary,
-                        checkedTrackColor = previewAccentColor,
-                        uncheckedThumbColor = LumioTheme.colors.outlineVariant,
-                        uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
-                    ),
-                )
-            }
-
-            // Blur Slider: shown whenever Frosted Glass is active OR custom backdrop is active
-            if (activeGlass || hasBackdropActive) {
-                Spacer(modifier = Modifier.height(16.dp))
-
-                val frostLabel = when {
-                    activeBlur < 1f -> "Transparent Glass"
-                    activeBlur < 9f -> "Subtle Frost"
-                    activeBlur < 19f -> "Frosted Glass"
-                    else -> "Heavy Frost"
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "FROST & BLUR INTENSITY",
-                        style = LumioTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
-                            fontSize = 11.sp,
-                        ),
-                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                    Text(
-                        text = "${activeBlur.toInt()} dp • $frostLabel",
-                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                }
-                Text(
-                    text = "Controls frosted diffusion on cards, bottom bar, and background surfaces",
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-                Slider(
-                    value = activeBlur,
-                    onValueChange = onSetBackgroundBlurRadius,
-                    valueRange = 0f..30f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = previewAccentColor,
-                        activeTrackColor = previewAccentColor,
-                        inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            // Wallpaper Dim Scrim (shown only when a background wallpaper or gradient is active)
-            if (hasBackdropActive) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "BACKDROP DIM CONTRAST",
-                        style = LumioTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
-                            fontSize = 11.sp,
-                        ),
-                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                    Text(
-                        text = "${(activeDim * 100).toInt()}%",
-                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                }
-                Text(
-                    text = "Controls protective contrast scrim to guarantee icon & title visibility",
-                    style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-                Slider(
-                    value = activeDim,
-                    onValueChange = onSetBackgroundDimLevel,
-                    valueRange = 0.20f..0.95f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = previewAccentColor,
-                        activeTrackColor = previewAccentColor,
-                        inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Done Button
-            Button(
-                onClick = onBackClick,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = previewAccentColor,
-                    contentColor = if (previewAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-            ) {
-                Text(
-                    text = "Apply & Done",
-                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(48.dp))
         }
     }
+
+    if (hasBackdropActive) {
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "BACKDROP DIM CONTRAST",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    fontSize = 11.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+            Text(
+                text = "${(activeDim * 100).toInt()}%",
+                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = LumioTheme.colors.onSurface,
+            )
+        }
+        Text(
+            text = "Protective contrast scrim guaranteeing icon & title visibility",
+            style = LumioTheme.typography.bodySmall,
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Slider(
+            value = activeDim,
+            onValueChange = onSetBackgroundDimLevel,
+            valueRange = 0.20f..0.95f,
+            colors = SliderDefaults.colors(
+                thumbColor = previewAccentColor,
+                activeTrackColor = previewAccentColor,
+                inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun FoldersAndGlassSection(
+    activeFolderColor: String?,
+    previewFolderColor: Color,
+    activeGlass: Boolean,
+    activeBlur: Float,
+    previewAccentColor: Color,
+    onSetCustomFolderColor: (String?) -> Unit,
+    onSetCardGlassmorphism: (Boolean) -> Unit,
+    onSetBackgroundBlurRadius: (Float) -> Unit,
+    onOpenVisualPicker: () -> Unit,
+) {
+    Text(
+        text = "FOLDER EMBLEMS",
+        style = LumioTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp,
+            fontSize = 11.sp,
+        ),
+        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "Styling applied to folder emblems across Files and Library screens",
+        style = LumioTheme.typography.bodySmall,
+        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Visual Color Picker for Folder
+        val isCustomFolderActive = activeFolderColor != null && AvailableFolderColors.none { it.hex.equals(activeFolderColor, ignoreCase = true) }
+        Surface(
+            onClick = onOpenVisualPicker,
+            shape = RoundedCornerShape(12.dp),
+            color = if (isCustomFolderActive) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+            border = if (isCustomFolderActive) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.width(88.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier.size(38.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Palette,
+                        contentDescription = "Custom Color",
+                        tint = if (isCustomFolderActive) previewFolderColor else LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = if (isCustomFolderActive) activeFolderColor ?: "Custom" else "Color Picker",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = if (isCustomFolderActive) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    color = if (isCustomFolderActive) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        AvailableFolderColors.forEach { preset ->
+            val isSelected = if (preset.hex == null) {
+                activeFolderColor == null
+            } else {
+                preset.hex.equals(activeFolderColor, ignoreCase = true)
+            }
+
+            Surface(
+                onClick = { onSetCustomFolderColor(preset.hex) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSelected) LumioTheme.colors.surfaceContainerHigh else LumioTheme.colors.surfaceContainerLow,
+                border = if (isSelected) BorderStroke(1.5.dp, previewAccentColor) else BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+                modifier = Modifier.width(88.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier.size(38.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Folder,
+                            contentDescription = preset.name,
+                            tint = preset.color,
+                            modifier = Modifier.size(36.dp),
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(15.dp)
+                                    .clip(CircleShape)
+                                    .background(previewAccentColor),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = if (previewAccentColor.luminance() > 0.5f) Color.Black else Color.White,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Text(
+                        text = preset.name,
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(18.dp))
+
+    // Frosted Glass Effect Switch
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(LumioTheme.colors.surfaceContainerLow)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Frosted Glass Surface",
+                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = LumioTheme.colors.onSurface,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Applies real frosted specular glass to cards, bottom nav, and mini player",
+                style = LumioTheme.typography.bodySmall,
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+        Switch(
+            checked = activeGlass,
+            onCheckedChange = onSetCardGlassmorphism,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = LumioTheme.colors.onPrimary,
+                checkedTrackColor = previewAccentColor,
+                uncheckedThumbColor = LumioTheme.colors.outlineVariant,
+                uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
+            ),
+        )
+    }
+
+    if (activeGlass) {
+        Spacer(modifier = Modifier.height(14.dp))
+
+        val frostLabel = when {
+            activeBlur < 1f -> "Transparent Glass"
+            activeBlur < 9f -> "Subtle Frost"
+            activeBlur < 19f -> "Frosted Glass"
+            else -> "Heavy Frost"
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "FROST & BLUR INTENSITY",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    fontSize = 11.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+            Text(
+                text = "${activeBlur.toInt()} dp • $frostLabel",
+                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = LumioTheme.colors.onSurface,
+            )
+        }
+        Text(
+            text = "Controls frosted diffusion on cards, bottom bar, and background surfaces",
+            style = LumioTheme.typography.bodySmall,
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Slider(
+            value = activeBlur,
+            onValueChange = onSetBackgroundBlurRadius,
+            valueRange = 0f..30f,
+            colors = SliderDefaults.colors(
+                thumbColor = previewAccentColor,
+                activeTrackColor = previewAccentColor,
+                inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Visual Color Picker Dialog providing Hue Rainbow Slider + Saturation/Lightness Slider
+ * with live real-time swatch preview and quick palette dots.
+ */
+@Composable
+fun VisualColorPickerDialog(
+    title: String,
+    initialHex: String?,
+    onColorSelected: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var hue by remember {
+        val initialColor = runCatching { Color(android.graphics.Color.parseColor(initialHex ?: "#3B82F6")) }.getOrDefault(Color(0xFF3B82F6))
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(android.graphics.Color.rgb((initialColor.red * 255).toInt(), (initialColor.green * 255).toInt(), (initialColor.blue * 255).toInt()), hsv)
+        mutableFloatStateOf(hsv[0])
+    }
+    var saturation by remember { mutableFloatStateOf(0.9f) }
+    var lightness by remember { mutableFloatStateOf(0.95f) }
+
+    val currentColor = remember(hue, saturation, lightness) {
+        hsvToColor(hue, saturation, lightness)
+    }
+    val currentHex = remember(currentColor) {
+        colorToHex(currentColor)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = LumioTheme.customShapes.cardLarge,
+        containerColor = LumioTheme.colors.surfaceContainerHigh,
+        title = {
+            Text(title, style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Live Swatch Preview & Hex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LumioTheme.colors.surfaceContainerLow)
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(currentColor)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+                    )
+                    Column {
+                        Text(
+                            text = currentHex,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                            color = LumioTheme.colors.onSurface,
+                        )
+                        Text(
+                            text = "Live Color Preview",
+                            style = LumioTheme.typography.bodySmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // Hue Rainbow Slider
+                Text(
+                    text = "Color Hue",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Red,
+                                    Color.Yellow,
+                                    Color.Green,
+                                    Color.Cyan,
+                                    Color.Blue,
+                                    Color.Magenta,
+                                    Color.Red,
+                                ),
+                            ),
+                        ),
+                )
+                Slider(
+                    value = hue,
+                    onValueChange = { hue = it },
+                    valueRange = 0f..360f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = currentColor,
+                        activeTrackColor = Color.Transparent,
+                        inactiveTrackColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Lightness & Saturation Slider
+                Text(
+                    text = "Lightness / Vibrance",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+                Slider(
+                    value = lightness,
+                    onValueChange = { lightness = it },
+                    valueRange = 0.35f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = currentColor,
+                        activeTrackColor = currentColor,
+                        inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onColorSelected(currentHex) },
+                colors = ButtonDefaults.buttonColors(containerColor = currentColor),
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    "Apply Color",
+                    color = if (currentColor.luminance() > 0.5f) Color.Black else Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+            }
+        },
+    )
+}
+
+/**
+ * Custom Gradient Builder Dialog: allows user to visually blend two colors
+ * and see the resulting gradient in real time.
+ */
+@Composable
+fun CustomGradientBuilderDialog(
+    initialPresetId: String?,
+    onGradientSelected: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var color1Hue by remember { mutableFloatStateOf(260f) }
+    var color2Hue by remember { mutableFloatStateOf(340f) }
+
+    val color1 = remember(color1Hue) { hsvToColor(color1Hue, 0.9f, 0.25f) }
+    val color2 = remember(color2Hue) { hsvToColor(color2Hue, 0.9f, 0.15f) }
+
+    val hex1 = remember(color1) { colorToHex(color1) }
+    val hex2 = remember(color2) { colorToHex(color2) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = LumioTheme.customShapes.cardLarge,
+        containerColor = LumioTheme.colors.surfaceContainerHigh,
+        title = {
+            Text("Create Custom Gradient", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Live Gradient Box
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.verticalGradient(listOf(color1, color2, Color.Black)))
+                        .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$hex1  →  $hex2",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+
+                Text("Top Shade", style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = LumioTheme.colors.onSurfaceVariant)
+                Slider(
+                    value = color1Hue,
+                    onValueChange = { color1Hue = it },
+                    valueRange = 0f..360f,
+                    colors = SliderDefaults.colors(thumbColor = color1, activeTrackColor = color1),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text("Bottom Shade", style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = LumioTheme.colors.onSurfaceVariant)
+                Slider(
+                    value = color2Hue,
+                    onValueChange = { color2Hue = it },
+                    valueRange = 0f..360f,
+                    colors = SliderDefaults.colors(thumbColor = color2, activeTrackColor = color2),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onGradientSelected("CUSTOM:$hex1,$hex2") },
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text("Apply Gradient", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+            }
+        },
+    )
 }
 
 /**
@@ -1204,7 +1497,7 @@ fun CustomizeScreen(
  * - Top Bar with search icon
  * - Folder card with selected folder color
  * - Video item with non-bold title and MX-Player style pills
- * - Mini player bar
+ * - Mini player bar with frosted glass specular border
  * - Bottom Navigation Bar with active accent color
  */
 @Composable
@@ -1225,6 +1518,7 @@ private fun LiveLumioAppViewport(
     } else {
         LumioTheme.colors.surfaceContainer
     }
+    val glassBorder = if (isGlass) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.20f)) else BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1276,7 +1570,7 @@ private fun LiveLumioAppViewport(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = cardBg,
-                    border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
+                    border = glassBorder,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -1326,7 +1620,7 @@ private fun LiveLumioAppViewport(
                     }
                 }
 
-                // Mini Middle Elements (Folder Card + MX Player Video Card)
+                // Mini Middle Elements (Folder Card + Video Card)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1337,7 +1631,7 @@ private fun LiveLumioAppViewport(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = cardBg,
-                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                        border = glassBorder,
                         modifier = Modifier.weight(1f),
                     ) {
                         Row(
@@ -1367,11 +1661,11 @@ private fun LiveLumioAppViewport(
                         }
                     }
 
-                    // Mini Video item with MX Player pill (Size & Date, normal weight title)
+                    // Mini Video item with MX Player pill
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = cardBg,
-                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                        border = glassBorder,
                         modifier = Modifier.weight(1f),
                     ) {
                         Column(
@@ -1385,7 +1679,6 @@ private fun LiveLumioAppViewport(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(modifier = Modifier.height(3.dp))
-                            // MX Player style pills
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1428,11 +1721,11 @@ private fun LiveLumioAppViewport(
                     }
                 }
 
-                // Mini Bottom Navigation Bar with live selected Accent Color
+                // Mini Bottom Navigation Bar with live selected Accent Color & Glass specular border
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = cardBg,
-                    border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                    border = glassBorder,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -1442,7 +1735,6 @@ private fun LiveLumioAppViewport(
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Files tab (Selected with accentColor)
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
                                 imageVector = Icons.Default.Folder,
@@ -1457,7 +1749,6 @@ private fun LiveLumioAppViewport(
                             )
                         }
 
-                        // Videos tab
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
                                 imageVector = Icons.Default.Movie,
@@ -1472,7 +1763,6 @@ private fun LiveLumioAppViewport(
                             )
                         }
 
-                        // Audio tab
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
                                 imageVector = Icons.Default.MusicNote,
@@ -1487,7 +1777,6 @@ private fun LiveLumioAppViewport(
                             )
                         }
 
-                        // Profile tab
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
                                 imageVector = Icons.Default.Person,

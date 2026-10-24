@@ -310,8 +310,10 @@ fun PlaybackControls(
                         )
                     }
 
-                    // Screencast (Google Cast / Miracast)
+                    // Screencast (Google Cast / Miracast / Wired Presentation)
                     ScreencastButton(
+                        onClick = { onShowSheet(ActiveSheet.SCREENCAST) },
+                        isExternalConnected = uiState.isExternalDisplayConnected,
                         tint = Color.White,
                         iconSize = 22.dp,
                         buttonSize = 36.dp,

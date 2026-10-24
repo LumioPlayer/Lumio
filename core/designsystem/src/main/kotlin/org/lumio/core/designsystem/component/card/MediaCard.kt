@@ -448,7 +448,7 @@ fun MediaCard(
                 Text(
                     text = subtitleText,
                     style = LumioTheme.typography.bodySmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
+                    color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 2.dp),

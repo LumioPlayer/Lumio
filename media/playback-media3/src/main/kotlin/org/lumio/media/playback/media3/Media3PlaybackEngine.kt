@@ -82,6 +82,7 @@ class Media3PlaybackEngine @Inject constructor(
 
     @Volatile
     private var _player: ExoPlayer? = null
+    private var decoderSwitchJob: Job? = null
 
     @Volatile
     private var _mediaSession: androidx.media3.session.MediaSession? = null
@@ -1106,8 +1107,13 @@ class Media3PlaybackEngine @Inject constructor(
             isManualDecoderOverride = false
         }
         _currentMedia.value = item
-        if (item.isAudio) {
-            _isAudioOnlyMode.value = true
+        _isAudioOnlyMode.value = item.isAudio
+        if (!item.isAudio) {
+            try {
+                trackSelector.parameters = trackSelector.buildUponParameters()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .build()
+            } catch (_: Throwable) {}
         }
         _chapterFractions.value = emptyList()
         val effectiveQueue = if (queue.none { it.id == item.id }) queue + item else queue
@@ -1599,15 +1605,15 @@ class Media3PlaybackEngine @Inject constructor(
     override fun detachVideoOutput() {
         currentVideoOutput = null
         _player?.clearVideoSurface()
-        try {
-            trackSelector.parameters = trackSelector.buildUponParameters()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-                .build()
-        } catch (_: Throwable) {}
     }
 
     override fun setAudioOnlyMode(enabled: Boolean) {
         _isAudioOnlyMode.value = enabled
+        try {
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled)
+                .build()
+        } catch (_: Throwable) {}
         if (enabled) {
             detachVideoOutput()
         }
@@ -1620,13 +1626,16 @@ class Media3PlaybackEngine @Inject constructor(
             }
             return
         }
+        val previousPriority = _decoderPriority.value
         if (isManual) {
             isManualDecoderOverride = (priority != org.lumio.core.model.playback.DecoderPriority.AUTO)
             attemptedDecoderPriorities.clear()
         }
         _decoderPriority.value = priority
         val oldPlayer = _player ?: return
-        scope.launch(mainDispatcher) {
+
+        decoderSwitchJob?.cancel()
+        decoderSwitchJob = scope.launch(mainDispatcher) {
             val currentPos = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
             val wasPlaying = oldPlayer.isPlaying
             val currentItem = _currentMedia.value
@@ -1666,7 +1675,7 @@ class Media3PlaybackEngine @Inject constructor(
             _mediaSession?.player = createSessionPlayer(newPlayer)
 
             // Step 4: Attach video output to new player
-            output?.let { attachVideoOutput(it) }
+            (currentVideoOutput ?: output)?.let { attachVideoOutput(it) }
 
             // Step 5: Reload media item at the exact saved position and resume
             if (currentItem != null) {
@@ -1690,6 +1699,8 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun release() {
         unregisterNoisyReceiver()
+        decoderSwitchJob?.cancel()
+        decoderSwitchJob = null
         loadJob?.cancel()
         loadJob = null
         stopPositionTicker()

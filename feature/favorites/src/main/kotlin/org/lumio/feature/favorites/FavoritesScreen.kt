@@ -233,7 +233,7 @@ fun FavoritesScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(LumioTheme.colors.background),
+            .background(Color.Transparent),
     ) {
         Column(
             modifier = Modifier

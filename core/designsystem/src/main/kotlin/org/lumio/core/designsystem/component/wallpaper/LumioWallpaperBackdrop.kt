@@ -58,6 +58,15 @@ object LumioWallpaperPresets {
     )
 
     fun getPreset(id: String?): GradientPreset? {
+        if (id?.startsWith("CUSTOM:") == true) {
+            val hexes = id.removePrefix("CUSTOM:").split(",")
+            val colors = hexes.mapNotNull { hex ->
+                runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrNull()
+            }
+            if (colors.size >= 2) {
+                return GradientPreset(id, "Custom Gradient", colors)
+            }
+        }
         return presets.firstOrNull { it.id.equals(id, ignoreCase = true) }
     }
 }

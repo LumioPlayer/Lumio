@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,10 +142,12 @@ import org.lumio.feature.player.component.AudioOutputSheet
 import org.lumio.feature.player.component.DecoderSheet
 import org.lumio.feature.player.component.EqualizerSheet
 import org.lumio.feature.player.component.MoreOptionsSheet
+import org.lumio.feature.player.component.ScreencastSheet
 import org.lumio.feature.player.component.SubtitleOverlay
 import org.lumio.feature.player.component.SubtitleTrackModal
 import org.lumio.feature.player.component.SubtitleTrackSheet
 import org.lumio.feature.player.model.PlayerAction
+import org.lumio.feature.player.presentation.ExternalDisplayManager
 import kotlin.time.Duration.Companion.milliseconds
 
 private val VideoOverlayAccent: Color
@@ -221,6 +225,25 @@ fun PlayerRoute(
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+
+    val externalDisplayManager = remember(context) {
+        ExternalDisplayManager(
+            context = context,
+            onDisplayConnected = { display, presentationPlayerView ->
+                viewModel.onExternalDisplayConnected(display.name, presentationPlayerView)
+            },
+            onDisplayDisconnected = {
+                viewModel.onExternalDisplayDisconnected(null)
+            },
+        )
+    }
+
+    DisposableEffect(externalDisplayManager) {
+        externalDisplayManager.start()
+        onDispose {
+            externalDisplayManager.stop()
+        }
+    }
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
 
@@ -649,6 +672,7 @@ fun PlayerRoute(
                     onToggleQuickAction = viewModel::toggleQuickAction,
                     onToggleAudioMode = viewModel::toggleAudioMode,
                     onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
+                    onSelectScreencast = { viewModel.showSheet(ActiveSheet.SCREENCAST) },
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -658,6 +682,15 @@ fun PlayerRoute(
                     onSelectDevice = viewModel::selectAudioOutputDevice,
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onDismiss = viewModel::dismissSheet,
+                )
+            }
+            ActiveSheet.SCREENCAST -> {
+                ScreencastSheet(
+                    uiState = uiState,
+                    onDismiss = viewModel::dismissSheet,
+                    onDisconnectExternalDisplay = {
+                        externalDisplayManager.dismissPresentation()
+                    },
                 )
             }
             ActiveSheet.NONE -> {}
@@ -968,76 +1001,109 @@ fun PlayerScreen(
                     translationY = animatedPanOffset.y
                 }
 
-                var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
-
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
-                            val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
-                            subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (uiState.isExternalDisplayConnected) {
+                    Box(
+                        modifier = scaledVideoModifier
+                            .fillMaxSize()
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.padding(24.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tv,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(64.dp),
                             )
-                            activePlayerView = this
-                            onAction(PlayerAction.AttachVideoOutput(this))
+                            Text(
+                                text = "Playing on ${uiState.externalDisplayName ?: "External Display"}",
+                                style = LumioTheme.typography.titleMedium,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Use this device as a companion remote control",
+                                style = LumioTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.7f),
+                            )
                         }
-                    },
-                    update = { playerView ->
-                        activePlayerView = playerView
-                        val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
-                        playerView.subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
-                        if (playerView.player == null) {
-                            onAction(PlayerAction.AttachVideoOutput(playerView))
-                        }
-                        val contentFrame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
-                        if (lastResizeMode != uiState.resizeMode) {
-                            when (uiState.resizeMode) {
-                                VideoResizeMode.FIT -> {
-                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
-                                    val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
-                                    if (w > 0 && h > 0) {
-                                        contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
+                    }
+                } else {
+                    key(uiState.decoderPriority) {
+                        var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
+
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
+                                    val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
+                                    subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
+                                    activePlayerView = this
+                                    onAction(PlayerAction.AttachVideoOutput(this))
+                                }
+                            },
+                            update = { playerView ->
+                                activePlayerView = playerView
+                                val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
+                                playerView.subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
+                                if (playerView.player == null) {
+                                    onAction(PlayerAction.AttachVideoOutput(playerView))
+                                }
+                                val contentFrame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+                                if (lastResizeMode != uiState.resizeMode) {
+                                    when (uiState.resizeMode) {
+                                        VideoResizeMode.FIT -> {
+                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
+                                            val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
+                                            if (w > 0 && h > 0) {
+                                                contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
+                                            }
+                                        }
+                                        VideoResizeMode.FILL -> {
+                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                        }
+                                        VideoResizeMode.CROP -> {
+                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        }
+                                        VideoResizeMode.RATIO_16_9 -> {
+                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            contentFrame?.setAspectRatio(16f / 9f)
+                                        }
+                                        VideoResizeMode.RATIO_4_3 -> {
+                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            contentFrame?.setAspectRatio(4f / 3f)
+                                        }
+                                        VideoResizeMode.ORIGINAL -> {
+                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
+                                            val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
+                                            if (w > 0 && h > 0) {
+                                                contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
+                                            }
+                                        }
                                     }
+                                    lastResizeMode = uiState.resizeMode
                                 }
-                                VideoResizeMode.FILL -> {
-                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            },
+                            onRelease = { playerView ->
+                                if (activePlayerView == playerView) {
+                                    activePlayerView = null
                                 }
-                                VideoResizeMode.CROP -> {
-                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                }
-                                VideoResizeMode.RATIO_16_9 -> {
-                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    contentFrame?.setAspectRatio(16f / 9f)
-                                }
-                                VideoResizeMode.RATIO_4_3 -> {
-                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    contentFrame?.setAspectRatio(4f / 3f)
-                                }
-                                VideoResizeMode.ORIGINAL -> {
-                                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
-                                    val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
-                                    if (w > 0 && h > 0) {
-                                        contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
-                                    }
-                                }
-                            }
-                            lastResizeMode = uiState.resizeMode
-                        }
-                    },
-                    onRelease = { playerView ->
-                        if (activePlayerView == playerView) {
-                            activePlayerView = null
-                        }
-                        playerView.player = null
-                        onAction(PlayerAction.DetachVideoOutput)
-                    },
-                    modifier = scaledVideoModifier,
-                )
+                                playerView.player = null
+                            },
+                            modifier = scaledVideoModifier,
+                        )
+                    }
+                }
             }
         }
 

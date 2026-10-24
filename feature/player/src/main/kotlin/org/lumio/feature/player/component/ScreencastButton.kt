@@ -1,17 +1,10 @@
 package org.lumio.feature.player.component
 
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.Intent
-import android.provider.Settings
-import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -20,80 +13,74 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.fragment.app.FragmentActivity
-import androidx.mediarouter.app.MediaRouteButton
-import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
+import org.lumio.core.designsystem.theme.LumioTheme
 
-private fun Context.findActivity(): ComponentActivity? {
-    var ctx = this
-    while (ctx is ContextWrapper) {
-        if (ctx is ComponentActivity) return ctx
-        ctx = ctx.baseContext
+private val VideoOverlayAccent: Color
+    @Composable
+    get() {
+        val primary = LumioTheme.colors.primary
+        return if (primary.luminance() > 0.35f) primary else Color.White
     }
-    return null
-}
 
 /**
- * Universal Screencast button for Lumio supporting Google Cast and Android Wireless Display / Miracast.
+ * Modern Screencast button for Lumio supporting Google Cast, Miracast (Wireless Display),
+ * and wired secondary displays (HDMI / USB-C DisplayPort).
  *
- * It embeds Google Cast's native MediaRouteButton overlaid invisibly or falls back to launching
- * Android's Cast settings screen when clicked.
+ * Reflects active presentation or cast connectivity and triggers the screencast bottom sheet.
  */
 @Composable
 fun ScreencastButton(
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isExternalConnected: Boolean = false,
     tint: Color = Color.White,
     iconSize: Dp = 22.dp,
     buttonSize: Dp = 36.dp,
-    onClickFallback: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var isConnected by remember { mutableStateOf(false) }
-    var isCastAvailable by remember { mutableStateOf(true) }
+    var isCastConnected by remember { mutableStateOf(false) }
 
     DisposableEffect(context) {
         var castContext: CastContext? = null
         val listener = object : SessionManagerListener<CastSession> {
             override fun onSessionStarting(session: CastSession) {}
             override fun onSessionStarted(session: CastSession, sessionId: String) {
-                isConnected = true
+                isCastConnected = true
             }
             override fun onSessionStartFailed(session: CastSession, error: Int) {
-                isConnected = false
+                isCastConnected = false
             }
             override fun onSessionEnding(session: CastSession) {}
             override fun onSessionEnded(session: CastSession, error: Int) {
-                isConnected = false
+                isCastConnected = false
             }
             override fun onSessionResuming(session: CastSession, sessionId: String) {
-                isConnected = true
+                isCastConnected = true
             }
             override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-                isConnected = true
+                isCastConnected = true
             }
             override fun onSessionResumeFailed(session: CastSession, error: Int) {
-                isConnected = false
+                isCastConnected = false
             }
             override fun onSessionSuspended(session: CastSession, reason: Int) {}
         }
 
         try {
             castContext = CastContext.getSharedInstance(context)
-            isConnected = castContext.sessionManager.currentCastSession?.isConnected == true
+            isCastConnected = castContext.sessionManager.currentCastSession?.isConnected == true
             castContext.sessionManager.addSessionManagerListener(listener, CastSession::class.java)
         } catch (_: Throwable) {
-            isCastAvailable = false
+            isCastConnected = false
         }
 
         onDispose {
@@ -103,70 +90,21 @@ fun ScreencastButton(
         }
     }
 
-    var mediaRouteButtonRef by remember { mutableStateOf<MediaRouteButton?>(null) }
+    val isConnected = isExternalConnected || isCastConnected
 
-    Box(
+    IconButton(
+        onClick = onClick,
         modifier = modifier.size(buttonSize),
-        contentAlignment = Alignment.Center,
     ) {
-        if (isCastAvailable) {
-            AndroidView(
-                modifier = Modifier
-                    .size(buttonSize)
-                    .alpha(0.005f),
-                factory = { ctx ->
-                    MediaRouteButton(ctx).apply {
-                        try {
-                            CastButtonFactory.setUpMediaRouteButton(ctx, this)
-                        } catch (_: Throwable) {}
-                        mediaRouteButtonRef = this
-                    }
-                },
-                update = { button ->
-                    mediaRouteButtonRef = button
-                },
-            )
-        }
-
-        // Visible icon matching Lumio's sleek player UI
-        IconButton(
-            onClick = {
-                val opened = if (isCastAvailable && mediaRouteButtonRef != null) {
-                    try {
-                        mediaRouteButtonRef?.showDialog() == true || mediaRouteButtonRef?.performClick() == true
-                    } catch (_: Throwable) {
-                        false
-                    }
-                } else false
-
-                if (!opened) {
-                    if (onClickFallback != null) {
-                        onClickFallback()
-                    } else {
-                        try {
-                            val intent = Intent(Settings.ACTION_CAST_SETTINGS).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(intent)
-                        } catch (_: Throwable) {
-                            try {
-                                val alt = Intent(Settings.ACTION_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(alt)
-                            } catch (_: Throwable) {}
-                        }
-                    }
-                }
+        Icon(
+            imageVector = when {
+                isExternalConnected -> Icons.Default.Tv
+                isCastConnected -> Icons.Default.CastConnected
+                else -> Icons.Default.Cast
             },
-            modifier = Modifier.size(buttonSize),
-        ) {
-            Icon(
-                imageVector = if (isConnected) Icons.Default.CastConnected else Icons.Default.Cast,
-                contentDescription = "Screencast",
-                tint = tint,
-                modifier = Modifier.size(iconSize),
-            )
-        }
+            contentDescription = "Screencast & Displays",
+            tint = if (isConnected) VideoOverlayAccent else tint,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }

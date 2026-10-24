@@ -32,6 +32,7 @@ enum class ActiveSheet {
     DECODER,
     MORE_OPTIONS,
     AUDIO_OUTPUT,
+    SCREENCAST,
 }
 
 @Immutable
@@ -112,6 +113,8 @@ data class PlayerUiState(
     val onlineSubtitles: List<org.lumio.media.subtitles.RemoteSubtitle> = emptyList(),
     val isSearchingOnlineSubtitles: Boolean = false,
     val onlineSubtitlesError: String? = null,
+    val isExternalDisplayConnected: Boolean = false,
+    val externalDisplayName: String? = null,
 ) {
     val isPlaying: Boolean
         get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||

@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -213,7 +214,13 @@ fun ExpandableAudioPlayerSheet(
 
     val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
     val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
-    val baseSurfaceColor = if (hasBottomBar) LumioTheme.colors.surfaceContainerLow else LumioTheme.colors.surfaceContainer
+    val baseSurfaceColor = if (LumioTheme.cardGlassmorphism) {
+        LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
+    } else if (hasBottomBar) {
+        LumioTheme.colors.surfaceContainerLow
+    } else {
+        LumioTheme.colors.surfaceContainer
+    }
     val containerColor = lerp(
         baseSurfaceColor,
         LumioTheme.colors.background,
@@ -222,9 +229,13 @@ fun ExpandableAudioPlayerSheet(
     val elevation = if (animatedCornerRadiusDp > 0.dp) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
     val border = if (animatedCornerRadiusDp > 0.dp && currentFraction < 0.4f) {
         val borderAlpha = ((1f - currentFraction * 2.5f) * 0.40f).coerceIn(0f, 1f)
-        BorderStroke(0.75.dp, LumioTheme.colors.outlineVariant.copy(alpha = borderAlpha))
+        if (LumioTheme.cardGlassmorphism) {
+            BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
+        } else {
+            BorderStroke(0.75.dp, LumioTheme.colors.outlineVariant.copy(alpha = borderAlpha))
+        }
     } else if (LumioTheme.cardGlassmorphism && currentFraction < 0.4f) {
-        BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
+        BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
     } else null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }

@@ -50,6 +50,7 @@ object FfmpegDecoderExtension {
             MimeTypes.VIDEO_VC1 -> "vc1"
             "video/wvc1", "video/x-wmv" -> "wmv3"
             MimeTypes.VIDEO_H263 -> "h263"
+            MimeTypes.VIDEO_AV1 -> "av1"
             else -> null
         }
     }

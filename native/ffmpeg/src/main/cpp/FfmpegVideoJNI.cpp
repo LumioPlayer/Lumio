@@ -394,6 +394,27 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeFlush(
 }
 
 JNIEXPORT void JNICALL
+Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeClearSurface(
+    JNIEnv* env,
+    jobject thiz,
+    jlong handle
+) {
+    if (!handle) return;
+    auto* ctx = reinterpret_cast<DecoderContext*>(handle);
+    std::lock_guard<std::mutex> lock(ctx->decodeMutex);
+    if (ctx->nativeWindow) {
+        ANativeWindow_release(ctx->nativeWindow);
+        ctx->nativeWindow = nullptr;
+    }
+    if (ctx->surfaceRef) {
+        env->DeleteGlobalRef(ctx->surfaceRef);
+        ctx->surfaceRef = nullptr;
+    }
+    ctx->windowWidth = 0;
+    ctx->windowHeight = 0;
+}
+
+JNIEXPORT void JNICALL
 Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeRelease(
     JNIEnv* env,
     jobject thiz,
@@ -403,13 +424,13 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeRelease(
     auto* ctx = reinterpret_cast<DecoderContext*>(handle);
     {
         std::lock_guard<std::mutex> lock(ctx->decodeMutex);
-        if (ctx->surfaceRef) {
-            env->DeleteGlobalRef(ctx->surfaceRef);
-            ctx->surfaceRef = nullptr;
-        }
         if (ctx->nativeWindow) {
             ANativeWindow_release(ctx->nativeWindow);
             ctx->nativeWindow = nullptr;
+        }
+        if (ctx->surfaceRef) {
+            env->DeleteGlobalRef(ctx->surfaceRef);
+            ctx->surfaceRef = nullptr;
         }
     }
     delete ctx;

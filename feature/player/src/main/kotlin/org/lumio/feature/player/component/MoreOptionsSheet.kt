@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -58,6 +59,7 @@ fun MoreOptionsSheet(
     onToggleQuickAction: (PlayerQuickAction) -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
     onSelectAudioOutput: () -> Unit = {},
+    onSelectScreencast: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -87,6 +89,15 @@ fun MoreOptionsSheet(
             onClick = {
                 onDismiss()
                 onSelectAudioOutput()
+            },
+        ),
+        OptionTile(
+            label = "Cast",
+            icon = Icons.Default.Cast,
+            isSelected = uiState.isExternalDisplayConnected,
+            onClick = {
+                onDismiss()
+                onSelectScreencast()
             },
         ),
         OptionTile(

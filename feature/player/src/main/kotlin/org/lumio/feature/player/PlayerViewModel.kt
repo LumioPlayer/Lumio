@@ -786,6 +786,28 @@ class PlayerViewModel @Inject constructor(
         playbackEngine.detachVideoOutput()
     }
 
+    fun onExternalDisplayConnected(displayName: String, presentationOutput: Any) {
+        _uiState.update {
+            it.copy(
+                isExternalDisplayConnected = true,
+                externalDisplayName = displayName,
+            )
+        }
+        attachVideoOutput(presentationOutput)
+    }
+
+    fun onExternalDisplayDisconnected(localPlayerView: Any?) {
+        _uiState.update {
+            it.copy(
+                isExternalDisplayConnected = false,
+                externalDisplayName = null,
+            )
+        }
+        if (localPlayerView != null) {
+            attachVideoOutput(localPlayerView)
+        }
+    }
+
     fun toggleAudioMode() {
         val newMode = !_uiState.value.forceAudioMode
         playbackEngine.setAudioOnlyMode(newMode)

@@ -81,23 +81,27 @@ fun LumioBottomNavigation(
     profileAvatarId: String = "avatar_1",
     profileCustomAvatarUri: String? = null,
 ) {
+    val isGlass = LumioTheme.cardGlassmorphism
+    val navColor = if (isGlass) LumioTheme.colors.surfaceContainer.copy(alpha = 0.82f) else LumioTheme.colors.surfaceContainerLow
+    val navBorder = if (isGlass) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)) else null
+
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = LumioTheme.colors.surfaceContainerLow,
+        color = navColor,
         tonalElevation = 0.dp,
-        border = if (LumioTheme.cardGlassmorphism) BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)) else null,
+        border = navBorder,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding(),
         ) {
-
-
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = LumioTheme.colors.outlineVariant,
-            )
+            if (!isGlass) {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = LumioTheme.colors.outlineVariant,
+                )
+            }
 
             Row(
                 modifier = Modifier

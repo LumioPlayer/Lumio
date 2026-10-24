@@ -130,6 +130,12 @@ class FfmpegVideoDecoder(
         }
     }
 
+    fun clearSurface() {
+        if (nativeHandle != 0L) {
+            nativeClearSurface(nativeHandle)
+        }
+    }
+
     override fun release() {
         super.release()
         if (nativeHandle != 0L) {
@@ -147,6 +153,7 @@ class FfmpegVideoDecoder(
         outputMetadata: LongArray,
     ): Int
     private external fun nativeRenderToSurface(handle: Long, surface: Surface, slot: Int): Int
+    private external fun nativeClearSurface(handle: Long)
     private external fun nativeReleaseFrame(handle: Long, slot: Int)
     private external fun nativeFlush(handle: Long)
     private external fun nativeRelease(handle: Long)
