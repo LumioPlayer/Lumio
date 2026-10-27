@@ -110,4 +110,15 @@ class DefaultMediaRepositoryTest {
         coVerify { mockHistoryDao.deleteHistoryForMedia("media-1") }
         coVerify { mockThumbnailCache.remove("media-1") }
     }
+
+    @Test
+    fun deleteMediaItemFromDatabaseOnly_deletesFromAllDaosAndCache() = runTest(testDispatcher) {
+        repository.deleteMediaItemFromDatabaseOnly("media-1")
+
+        coVerify { mockMediaDao.deleteMediaItem("media-1") }
+        coVerify { mockPositionDao.deletePosition("media-1") }
+        coVerify { mockFavoriteDao.removeFavorite("media-1") }
+        coVerify { mockHistoryDao.deleteHistoryForMedia("media-1") }
+        coVerify { mockThumbnailCache.remove("media-1") }
+    }
 }

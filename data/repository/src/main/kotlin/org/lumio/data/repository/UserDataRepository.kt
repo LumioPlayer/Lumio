@@ -42,6 +42,7 @@ interface UserDataRepository {
     suspend fun setBackgroundDimLevel(dimLevel: Float)
     suspend fun setBackgroundBlurRadius(radius: Float)
     suspend fun setCardGlassmorphism(enabled: Boolean)
+    suspend fun setPureBlackOled(enabled: Boolean)
     suspend fun addRecentStream(url: String)
     suspend fun removeRecentStream(url: String)
 }

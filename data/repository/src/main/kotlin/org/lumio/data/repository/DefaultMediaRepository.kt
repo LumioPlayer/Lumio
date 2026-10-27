@@ -247,14 +247,10 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
-        var uri: String? = null
-        var path: String? = null
         if (context != null) {
             try {
                 val entity = mediaDao.getMediaItem(id).first()
                 if (entity != null) {
-                    uri = entity.uri
-                    path = entity.path
                     val result = FileDeletionHelper.deleteFile(context, entity.uri, entity.path)
                     if (result is DeletionResult.RequiresConsent) {
                         LumioLog.w(TAG, "deleteMediaItem requires user consent for $id; postponing entity removal")
@@ -265,6 +261,19 @@ class DefaultMediaRepository @Inject constructor(
                 LumioLog.w(TAG, "Error deleting file for $id: ${e.message}")
             }
         }
+        deleteMediaItemFromDatabaseOnly(id)
+    }
+
+    override suspend fun deleteMediaItemFromDatabaseOnly(id: String) = withContext(ioDispatcher) {
+        var uri: String? = null
+        var path: String? = null
+        try {
+            val entity = mediaDao.getMediaItem(id).first()
+            if (entity != null) {
+                uri = entity.uri
+                path = entity.path
+            }
+        } catch (_: Exception) {}
         mediaDao.deleteMediaItem(id)
         playbackPositionDao.deletePosition(id)
         favoriteDao.removeFavorite(id)

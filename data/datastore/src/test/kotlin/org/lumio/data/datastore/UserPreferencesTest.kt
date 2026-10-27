@@ -15,6 +15,7 @@ class UserPreferencesTest {
 
         assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.DARK)
         assertThat(prefs.appearance.dynamicColor).isFalse()
+        assertThat(prefs.appearance.pureBlackOled).isFalse()
         assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.AUTO)
         assertThat(prefs.gestures.doubleTapSeekSeconds).isEqualTo(10)
         assertThat(prefs.audio.volumeBoostLimit).isEqualTo(200)
@@ -23,9 +24,10 @@ class UserPreferencesTest {
     @Test
     fun appearancePreferences_copyUpdatesTheme() {
         val appearance = AppearancePreferences(theme = ThemeConfig.DARK)
-        val updated = appearance.copy(theme = ThemeConfig.LIGHT, customFolderColorHex = "#F59E0B")
+        val updated = appearance.copy(theme = ThemeConfig.LIGHT, customFolderColorHex = "#F59E0B", pureBlackOled = true)
 
         assertThat(updated.theme).isEqualTo(ThemeConfig.LIGHT)
         assertThat(updated.customFolderColorHex).isEqualTo("#F59E0B")
+        assertThat(updated.pureBlackOled).isTrue()
     }
 }

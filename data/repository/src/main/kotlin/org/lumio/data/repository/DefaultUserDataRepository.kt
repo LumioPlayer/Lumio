@@ -152,6 +152,10 @@ class DefaultUserDataRepository @Inject constructor(
         dataStore.setCardGlassmorphism(enabled)
     }
 
+    override suspend fun setPureBlackOled(enabled: Boolean) {
+        dataStore.setPureBlackOled(enabled)
+    }
+
     override suspend fun addRecentStream(url: String) {
         dataStore.addRecentStream(url)
     }

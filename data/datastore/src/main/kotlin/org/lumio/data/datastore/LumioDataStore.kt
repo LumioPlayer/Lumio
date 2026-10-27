@@ -84,6 +84,7 @@ class LumioDataStore @Inject constructor(
         val BACKGROUND_DIM_LEVEL = floatPreferencesKey("background_dim_level")
         val BACKGROUND_BLUR_RADIUS = floatPreferencesKey("background_blur_radius")
         val CARD_GLASSMORPHISM = booleanPreferencesKey("card_glassmorphism")
+        val PURE_BLACK_OLED = booleanPreferencesKey("pure_black_oled")
         val RECENT_STREAMS = stringSetPreferencesKey("profile_recent_streams")
     }
 
@@ -100,6 +101,7 @@ class LumioDataStore @Inject constructor(
                 backgroundDimLevel = prefs[Keys.BACKGROUND_DIM_LEVEL] ?: 0.80f,
                 backgroundBlurRadius = prefs[Keys.BACKGROUND_BLUR_RADIUS] ?: 0f,
                 cardGlassmorphism = prefs[Keys.CARD_GLASSMORPHISM] ?: false,
+                pureBlackOled = prefs[Keys.PURE_BLACK_OLED] ?: false,
             ),
             playback = PlaybackPreferences(
                 defaultSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
@@ -344,6 +346,10 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setCardGlassmorphism(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CARD_GLASSMORPHISM] = enabled }
+    }
+
+    suspend fun setPureBlackOled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PURE_BLACK_OLED] = enabled }
     }
 
     suspend fun addRecentStream(url: String) {

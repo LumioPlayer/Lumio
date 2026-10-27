@@ -71,6 +71,7 @@ data class AppearancePreferences(
     val backgroundDimLevel: Float = 0.80f,
     val backgroundBlurRadius: Float = 0f,
     val cardGlassmorphism: Boolean = false,
+    val pureBlackOled: Boolean = false,
 )
 
 @Serializable

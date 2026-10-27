@@ -24,6 +24,7 @@ interface MediaRepository {
     suspend fun clearPlaybackPosition(mediaItemId: String)
     suspend fun updateLastPlayed(mediaItemId: String, timestamp: Long = System.currentTimeMillis()) {}
     suspend fun deleteMediaItem(id: String)
+    suspend fun deleteMediaItemFromDatabaseOnly(id: String)
     suspend fun toggleFavorite(mediaItemId: String)
     suspend fun rescanMedia()
     suspend fun clearWatchHistory()
