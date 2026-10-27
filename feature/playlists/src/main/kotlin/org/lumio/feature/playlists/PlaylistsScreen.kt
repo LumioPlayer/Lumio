@@ -1,5 +1,9 @@
 package org.lumio.feature.playlists
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -48,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +68,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.common.util.TimeFormatter
+import org.lumio.core.designsystem.component.card.PlaylistArtworkCollage
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
@@ -96,6 +104,12 @@ class PlaylistsViewModel @Inject constructor(
             mediaRepository.deletePlaylist(playlistId)
         }
     }
+
+    fun importM3u(title: String, content: String) {
+        viewModelScope.launch {
+            mediaRepository.importM3uPlaylist(title, content)
+        }
+    }
 }
 
 @Composable
@@ -105,6 +119,26 @@ fun PlaylistsRoute(
     modifier: Modifier = Modifier,
     viewModel: PlaylistsViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    val importM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val content = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    stream.bufferedReader().readText()
+                }.orEmpty()
+                val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Imported Playlist"
+                if (content.isNotBlank()) {
+                    viewModel.importM3u(fileName, content)
+                    Toast.makeText(context, "Importing playlist: $fileName", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure {
+                Toast.makeText(context, "Failed to import M3U: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistTitle by remember { mutableStateOf("") }
@@ -161,6 +195,9 @@ fun PlaylistsRoute(
         playlists = playlists,
         onPlaylistClick = onPlaylistClick,
         onCreatePlaylistClick = { showCreateDialog = true },
+        onImportM3uClick = {
+            importM3uLauncher.launch(arrayOf("audio/x-mpegurl", "application/x-mpegurl", "text/plain", "*/*"))
+        },
         onRenamePlaylist = viewModel::renamePlaylist,
         onBackClick = onBackClick,
         onDeletePlaylist = viewModel::deletePlaylist,
@@ -173,6 +210,7 @@ fun PlaylistsScreen(
     playlists: List<Playlist>,
     onPlaylistClick: (Playlist) -> Unit,
     onCreatePlaylistClick: () -> Unit,
+    onImportM3uClick: () -> Unit = {},
     onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
     onBackClick: () -> Unit = {},
     onDeletePlaylist: (String) -> Unit = {},
@@ -266,14 +304,22 @@ fun PlaylistsScreen(
         )
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        topBar = {
+    LumioScreen(modifier = modifier) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
             LumioTopBar(
                 title = "Playlists",
                 onBackClick = onBackClick,
                 actions = {
+                    IconButton(onClick = onImportM3uClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = "Import M3U Playlist",
+                            tint = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
                     IconButton(onClick = onCreatePlaylistClick) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -327,31 +373,40 @@ fun PlaylistsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(52.dp)
-                                            .clip(LumioTheme.customShapes.control)
-                                            .background(LumioTheme.colors.primary.copy(alpha = 0.12f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary,
-                                            modifier = Modifier.size(28.dp),
-                                        )
-                                    }
+                                    PlaylistArtworkCollage(
+                                        artworkUris = playlist.artworkUris,
+                                        modifier = Modifier.size(52.dp),
+                                    )
 
                                     Spacer(modifier = Modifier.width(14.dp))
 
                                     Column {
-                                        Text(
-                                            text = playlist.title,
-                                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LumioTheme.colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = playlist.title,
+                                                style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = LumioTheme.colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (playlist.isSmart) {
+                                                Surface(
+                                                    color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
+                                                    shape = RoundedCornerShape(4.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "Smart",
+                                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = LumioTheme.colors.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(2.dp))
                                         val countText = "${playlist.itemCount} ${if (playlist.itemCount == 1) "track" else "tracks"}"
                                         val subtitleText = if (playlist.totalDurationMs > 0L) {
@@ -390,31 +445,33 @@ fun PlaylistsScreen(
                                                 onPlaylistClick(playlist)
                                             },
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Rename") },
-                                            leadingIcon = {
-                                                Icon(imageVector = Icons.Default.Edit, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                showMenu = false
-                                                renameTitleInput = playlist.title
-                                                playlistPendingRename = playlist
-                                            },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Delete Playlist", color = LumioTheme.colors.error) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.DeleteOutline,
-                                                    contentDescription = null,
-                                                    tint = LumioTheme.colors.error,
-                                                )
-                                            },
-                                            onClick = {
-                                                showMenu = false
-                                                playlistPendingDelete = playlist
-                                            },
-                                        )
+                                        if (!playlist.isSmart) {
+                                            DropdownMenuItem(
+                                                text = { Text("Rename") },
+                                                leadingIcon = {
+                                                    Icon(imageVector = Icons.Default.Edit, contentDescription = null)
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    renameTitleInput = playlist.title
+                                                    playlistPendingRename = playlist
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Delete Playlist", color = LumioTheme.colors.error) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = LumioTheme.colors.error,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    playlistPendingDelete = playlist
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -424,4 +481,5 @@ fun PlaylistsScreen(
             }
         }
     }
+}
 }

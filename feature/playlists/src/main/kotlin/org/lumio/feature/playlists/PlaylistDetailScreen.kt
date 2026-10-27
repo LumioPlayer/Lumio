@@ -2,9 +2,15 @@
 
 package org.lumio.feature.playlists
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -35,7 +41,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -43,10 +51,12 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +64,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,11 +85,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.lumio.core.model.playlist.M3uHelper
+import org.lumio.core.designsystem.component.card.PlaylistArtworkCollage
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -109,6 +125,16 @@ import org.lumio.data.repository.MediaRepository
 import org.lumio.media.playback.api.PlaybackEngine
 import kotlin.time.Duration
 import javax.inject.Inject
+
+enum class PlaylistSortOrder(val label: String) {
+    MANUAL("Custom Order"),
+    TITLE_ASC("Title (A-Z)"),
+    TITLE_DESC("Title (Z-A)"),
+    ARTIST_ASC("Artist"),
+    DURATION_DESC("Duration (Longest)"),
+    DURATION_ASC("Duration (Shortest)"),
+    DATE_ADDED_DESC("Recently Added"),
+}
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -222,6 +248,25 @@ fun PlaylistDetailRoute(
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
     val allMedia by viewModel.allMedia.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-mpegurl"),
+    ) { uri: Uri? ->
+        if (uri != null && playlist != null) {
+            try {
+                val content = M3uHelper.generateM3u8(playlist!!.title, items)
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.bufferedWriter().use { writer ->
+                        writer.write(content)
+                    }
+                }
+                Toast.makeText(context, "Exported ${playlist!!.title}.m3u8", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     PlaylistDetailScreen(
         playlist = playlist,
@@ -246,6 +291,9 @@ fun PlaylistDetailRoute(
         onRenamePlaylist = viewModel::renamePlaylist,
         onMoveItem = viewModel::moveItem,
         onDeletePlaylist = { viewModel.deletePlaylist(onBackClick) },
+        onExportM3u = {
+            exportLauncher.launch("${playlist?.title ?: "playlist"}.m3u8")
+        },
         onBackClick = onBackClick,
         modifier = modifier,
     )
@@ -262,6 +310,7 @@ fun PlaylistDetailScreen(
     onRemoveItems: (Set<String>) -> Unit = {},
     onRenamePlaylist: (String) -> Unit = {},
     onDeletePlaylist: () -> Unit,
+    onExportM3u: () -> Unit = {},
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     onPlayAll: () -> Unit = { items.firstOrNull()?.let(onMediaClick) },
@@ -274,6 +323,31 @@ fun PlaylistDetailScreen(
     var renameTitleInput by remember { mutableStateOf("") }
     var showAddTracksSheet by remember { mutableStateOf(false) }
     var selectedItemIds by remember { mutableStateOf(emptySet<String>()) }
+    var isSearchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortOrder by remember { mutableStateOf(PlaylistSortOrder.MANUAL) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    val filteredItems = remember(items, searchQuery) {
+        if (searchQuery.isBlank()) items
+        else items.filter { item ->
+            item.title.contains(searchQuery, ignoreCase = true) ||
+                (item.artist?.contains(searchQuery, ignoreCase = true) == true) ||
+                (item.album?.contains(searchQuery, ignoreCase = true) == true)
+        }
+    }
+
+    val displayedItems = remember(filteredItems, sortOrder) {
+        when (sortOrder) {
+            PlaylistSortOrder.MANUAL -> filteredItems
+            PlaylistSortOrder.TITLE_ASC -> filteredItems.sortedBy { it.title.lowercase() }
+            PlaylistSortOrder.TITLE_DESC -> filteredItems.sortedByDescending { it.title.lowercase() }
+            PlaylistSortOrder.ARTIST_ASC -> filteredItems.sortedBy { it.artist.orEmpty().lowercase() }
+            PlaylistSortOrder.DURATION_DESC -> filteredItems.sortedByDescending { it.durationMs }
+            PlaylistSortOrder.DURATION_ASC -> filteredItems.sortedBy { it.durationMs }
+            PlaylistSortOrder.DATE_ADDED_DESC -> filteredItems.sortedByDescending { it.addedAt }
+        }
+    }
 
     val isSelectionMode = selectedItemIds.isNotEmpty()
 
@@ -338,11 +412,7 @@ fun PlaylistDetailScreen(
         )
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent),
-    ) {
+    LumioScreen(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isSelectionMode) {
                 MultiSelectTopBar(
@@ -362,32 +432,140 @@ fun PlaylistDetailScreen(
                     title = playlist?.title ?: "Playlist",
                     onBackClick = onBackClick,
                     actions = {
-                        IconButton(onClick = { showAddTracksSheet = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Add Tracks",
-                                tint = LumioTheme.colors.primary,
-                            )
-                        }
                         IconButton(onClick = {
-                            renameTitleInput = playlist?.title.orEmpty()
-                            showRenameDialog = true
+                            isSearchVisible = !isSearchVisible
+                            if (!isSearchVisible) searchQuery = ""
                         }) {
                             Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Rename Playlist",
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search tracks",
+                                tint = if (isSearchVisible) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                        if (playlist?.isSmart != true) {
+                            IconButton(onClick = { showAddTracksSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add Tracks",
+                                    tint = LumioTheme.colors.primary,
+                                )
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "Sort Options",
+                                    tint = if (sortOrder != PlaylistSortOrder.MANUAL) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                            ) {
+                                PlaylistSortOrder.entries.forEach { order ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = order.label,
+                                                    fontWeight = if (sortOrder == order) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (sortOrder == order) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                                )
+                                                if (sortOrder == order) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        tint = LumioTheme.colors.primary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            sortOrder = order
+                                            showSortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = onExportM3u) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Export as M3U8",
                                 tint = LumioTheme.colors.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete Playlist",
-                                tint = LumioTheme.colors.error,
-                            )
+                        if (playlist?.isSmart != true) {
+                            IconButton(onClick = {
+                                renameTitleInput = playlist?.title.orEmpty()
+                                showRenameDialog = true
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Rename Playlist",
+                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { showDeleteConfirm = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete Playlist",
+                                    tint = LumioTheme.colors.error,
+                                )
+                            }
                         }
                     },
                 )
+
+                AnimatedVisibility(
+                    visible = isSearchVisible && !isSelectionMode,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Filter tracks in playlist...", style = LumioTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear search",
+                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = LumioTheme.customShapes.pill,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 4.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = LumioTheme.colors.surfaceContainerHigh,
+                            unfocusedContainerColor = LumioTheme.colors.surfaceContainerHigh,
+                            focusedBorderColor = LumioTheme.colors.primary.copy(alpha = 0.5f),
+                            unfocusedBorderColor = Color.Transparent,
+                        ),
+                    )
+                }
             }
 
             if (playlist == null && items.isEmpty()) {
@@ -421,17 +599,43 @@ fun PlaylistDetailScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    PlaylistArtworkCollage(
+                                        artworkUris = playlist?.artworkUris?.ifEmpty { null }
+                                            ?: items.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+                                        modifier = Modifier.size(72.dp),
+                                    )
+
+                                    Spacer(modifier = Modifier.width(16.dp))
+
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = playlist?.title ?: "Untitled Playlist",
-                                            style = LumioTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LumioTheme.colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = playlist?.title ?: "Untitled Playlist",
+                                                style = LumioTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = LumioTheme.colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (playlist?.isSmart == true) {
+                                                Surface(
+                                                    color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
+                                                    shape = RoundedCornerShape(4.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "Smart",
+                                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = LumioTheme.colors.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = "${items.size} ${if (items.size == 1) "track" else "tracks"} • ${TimeFormatter.formatDuration(totalDurationMs)}",
@@ -440,17 +644,19 @@ fun PlaylistDetailScreen(
                                         )
                                     }
 
-                                    IconButton(
-                                        onClick = {
-                                            renameTitleInput = playlist?.title.orEmpty()
-                                            showRenameDialog = true
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Rename",
-                                            tint = LumioTheme.colors.onSurfaceVariant,
-                                        )
+                                    if (playlist?.isSmart != true) {
+                                        IconButton(
+                                            onClick = {
+                                                renameTitleInput = playlist?.title.orEmpty()
+                                                showRenameDialog = true
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Rename",
+                                                tint = LumioTheme.colors.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
 
@@ -506,27 +712,75 @@ fun PlaylistDetailScreen(
                                         }
                                     }
 
-                                    OutlinedButton(
-                                        onClick = { showAddTracksSheet = true },
-                                        modifier = Modifier
-                                            .weight(if (items.isNotEmpty()) 1f else 2f)
-                                            .height(44.dp),
-                                        shape = LumioTheme.customShapes.pill,
-                                        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = LumioTheme.colors.primary.copy(alpha = 0.08f),
-                                            contentColor = LumioTheme.colors.primary,
-                                        ),
+                                    if (playlist?.isSmart != true) {
+                                        OutlinedButton(
+                                            onClick = { showAddTracksSheet = true },
+                                            modifier = Modifier
+                                                .weight(if (items.isNotEmpty()) 1f else 2f)
+                                                .height(44.dp),
+                                            shape = LumioTheme.customShapes.pill,
+                                            border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = LumioTheme.colors.primary.copy(alpha = 0.08f),
+                                                contentColor = LumioTheme.colors.primary,
+                                            ),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Add Tracks",
+                                                style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (items.isNotEmpty()) {
+                        item(key = "sort_controls_bar") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (searchQuery.isNotBlank()) {
+                                        "Found ${displayedItems.size} of ${items.size} tracks"
+                                    } else {
+                                        "${items.size} ${if (items.size == 1) "track" else "tracks"}"
+                                    },
+                                    style = LumioTheme.typography.labelMedium,
+                                    color = LumioTheme.colors.onSurfaceVariant,
+                                )
+
+                                Surface(
+                                    shape = LumioTheme.customShapes.pill,
+                                    color = if (sortOrder != PlaylistSortOrder.MANUAL) LumioTheme.colors.primary.copy(alpha = 0.14f) else LumioTheme.colors.surfaceContainerHigh,
+                                    onClick = { showSortMenu = true },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Add,
+                                            imageVector = Icons.AutoMirrored.Filled.Sort,
                                             contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
+                                            tint = if (sortOrder != PlaylistSortOrder.MANUAL) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp),
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "Add Tracks",
-                                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            text = sortOrder.label,
+                                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = if (sortOrder != PlaylistSortOrder.MANUAL) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                                         )
                                     }
                                 }
@@ -543,8 +797,29 @@ fun PlaylistDetailScreen(
                                 onActionClick = { showAddTracksSheet = true },
                             )
                         }
+                    } else if (displayedItems.isEmpty()) {
+                        item(key = "no_search_results") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 40.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "No tracks match \"$searchQuery\"",
+                                        style = LumioTheme.typography.titleMedium,
+                                        color = LumioTheme.colors.onSurface,
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    TextButton(onClick = { searchQuery = "" }) {
+                                        Text("Clear search", color = LumioTheme.colors.primary)
+                                    }
+                                }
+                            }
+                        }
                     } else {
-                        itemsIndexed(items, key = { index, item -> "${item.id}_$index" }) { index, item ->
+                        itemsIndexed(displayedItems, key = { index, item -> "${item.id}_$index" }) { index, item ->
                             val isSelected = item.id in selectedItemIds
 
                             Row(
@@ -563,12 +838,14 @@ fun PlaylistDetailScreen(
                                                 onMediaClick(item)
                                             }
                                         },
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            selectedItemIds = if (isSelected) {
-                                                selectedItemIds - item.id
-                                            } else {
-                                                selectedItemIds + item.id
+                                        onLongClick = if (playlist?.isSmart == true) null else {
+                                            {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                selectedItemIds = if (isSelected) {
+                                                    selectedItemIds - item.id
+                                                } else {
+                                                    selectedItemIds + item.id
+                                                }
                                             }
                                         },
                                     )
@@ -635,43 +912,106 @@ fun PlaylistDetailScreen(
                                 }
 
                                 if (!isSelectionMode) {
+                                    val originalIndex = remember(items, item.id) { items.indexOfFirst { it.id == item.id } }
+                                    val isManualOrder = playlist?.isSmart != true && sortOrder == PlaylistSortOrder.MANUAL && searchQuery.isBlank()
+                                    var showItemMenu by remember { mutableStateOf(false) }
+
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (index > 0) {
-                                            IconButton(
-                                                onClick = { onMoveItem(index, index - 1) },
-                                                modifier = Modifier.size(32.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.KeyboardArrowUp,
-                                                    contentDescription = "Move Up",
-                                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
+                                        if (isManualOrder) {
+                                            if (originalIndex > 0) {
+                                                IconButton(
+                                                    onClick = { onMoveItem(originalIndex, originalIndex - 1) },
+                                                    modifier = Modifier.size(28.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowUp,
+                                                        contentDescription = "Move Up",
+                                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                            if (originalIndex in 0 until items.lastIndex) {
+                                                IconButton(
+                                                    onClick = { onMoveItem(originalIndex, originalIndex + 1) },
+                                                    modifier = Modifier.size(28.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                                        contentDescription = "Move Down",
+                                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
                                             }
                                         }
-                                        if (index < items.lastIndex) {
-                                            IconButton(
-                                                onClick = { onMoveItem(index, index + 1) },
-                                                modifier = Modifier.size(32.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                                    contentDescription = "Move Down",
-                                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
+
+                                        if (playlist?.isSmart != true || isManualOrder) {
+                                            Box {
+                                                IconButton(
+                                                    onClick = { showItemMenu = true },
+                                                    modifier = Modifier.size(32.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.MoreVert,
+                                                        contentDescription = "Track Options",
+                                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+
+                                                DropdownMenu(
+                                                    expanded = showItemMenu,
+                                                    onDismissRequest = { showItemMenu = false },
+                                                ) {
+                                                    if (isManualOrder && originalIndex > 0) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move to Top") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                                                    contentDescription = null,
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showItemMenu = false
+                                                                onMoveItem(originalIndex, 0)
+                                                            },
+                                                        )
+                                                    }
+                                                    if (isManualOrder && originalIndex in 0 until items.lastIndex) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move to Bottom") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                                    contentDescription = null,
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showItemMenu = false
+                                                                onMoveItem(originalIndex, items.lastIndex)
+                                                            },
+                                                        )
+                                                    }
+                                                    if (playlist?.isSmart != true) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Remove from Playlist", color = LumioTheme.colors.error) },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.DeleteOutline,
+                                                                    contentDescription = null,
+                                                                    tint = LumioTheme.colors.error,
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showItemMenu = false
+                                                                onRemoveItem(item.id)
+                                                            },
+                                                        )
+                                                    }
+                                                }
                                             }
-                                        }
-                                        IconButton(
-                                            onClick = { onRemoveItem(item.id) },
-                                            modifier = Modifier.size(32.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DeleteOutline,
-                                                contentDescription = "Remove",
-                                                tint = LumioTheme.colors.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp),
-                                            )
                                         }
                                     }
                                 }

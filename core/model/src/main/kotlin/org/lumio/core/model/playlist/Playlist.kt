@@ -2,6 +2,9 @@ package org.lumio.core.model.playlist
 
 import kotlinx.serialization.Serializable
 
+const val SMART_PLAYLIST_RECENTLY_ADDED = "smart_recently_added"
+const val SMART_PLAYLIST_CONTINUE_WATCHING = "smart_continue_watching"
+
 @Serializable
 data class Playlist(
     val id: String,
@@ -12,6 +15,7 @@ data class Playlist(
     val itemCount: Int = 0,
     val totalDurationMs: Long = 0L,
     val isSmart: Boolean = false,
+    val artworkUris: List<String> = emptyList(),
 )
 
 @Serializable

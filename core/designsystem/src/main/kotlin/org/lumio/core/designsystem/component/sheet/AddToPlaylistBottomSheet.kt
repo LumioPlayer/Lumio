@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.lumio.core.designsystem.component.card.PlaylistArtworkCollage
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.playlist.Playlist
 
@@ -199,11 +200,9 @@ fun AddToPlaylistBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
-                                    modifier = Modifier.size(24.dp),
+                                PlaylistArtworkCollage(
+                                    artworkUris = playlist.artworkUris,
+                                    modifier = Modifier.size(44.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
