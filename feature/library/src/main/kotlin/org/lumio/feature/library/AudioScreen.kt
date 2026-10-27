@@ -336,13 +336,13 @@ class AudioViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
-            mediaRepository.deleteMediaItem(itemId)
+            mediaRepository.deleteMediaItemFromDatabaseOnly(itemId)
         }
     }
 
     fun onConsentDeleteSuccess(itemIds: List<String>) {
         viewModelScope.launch {
-            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
+            itemIds.forEach { mediaRepository.deleteMediaItemFromDatabaseOnly(it) }
         }
     }
 }
@@ -483,6 +483,13 @@ fun AudioScreen(
     var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var activeAlbumDetail by remember { mutableStateOf<AlbumItem?>(null) }
     var activeArtistDetail by remember { mutableStateOf<ArtistItem?>(null) }
+    val albumsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val artistsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val artistsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val foldersListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val foldersGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val songsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val songsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val context = LocalContext.current
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -1174,6 +1181,7 @@ fun AudioScreen(
                         )
                     } else {
                         LazyVerticalGrid(
+                            state = albumsGridState,
                             columns = GridCells.Adaptive(150.dp),
                             contentPadding = PaddingValues(
                                 start = LumioTheme.spacing.marginMobile,
@@ -1185,7 +1193,7 @@ fun AudioScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(displayedAlbums, key = { it.name }) { album ->
+                            items(displayedAlbums, key = { it.name }, contentType = { "album_card" }) { album ->
                                 AlbumCard(
                                     album = album,
                                     onClick = {
@@ -1205,10 +1213,11 @@ fun AudioScreen(
                         )
                     } else {
                         LazyColumn(
+                            state = artistsListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 168.dp),
                         ) {
-                            items(displayedArtists, key = { it.name }) { artist ->
+                            items(displayedArtists, key = { it.name }, contentType = { "artist_card" }) { artist ->
                                 ArtistListItem(
                                     artist = artist,
                                     onClick = {
@@ -1231,10 +1240,11 @@ fun AudioScreen(
                         when (viewMode) {
                             "LIST" -> {
                                 LazyColumn(
+                                    state = foldersListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(displayedFolders, key = { it.id }) { folder ->
+                                    items(displayedFolders, key = { it.id }, contentType = { "folder_item" }) { folder ->
                                         FolderListItem(
                                             folder = folder,
                                             onClick = onFolderClick,
@@ -1245,10 +1255,11 @@ fun AudioScreen(
                             }
                             "DETAILED" -> {
                                 LazyColumn(
+                                    state = foldersListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(displayedFolders, key = { it.id }) { folder ->
+                                    items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
                                         FolderDetailedListItem(
                                             folder = folder,
                                             onClick = onFolderClick,
@@ -1259,6 +1270,7 @@ fun AudioScreen(
                             }
                             else -> {
                                 LazyVerticalGrid(
+                                    state = foldersGridState,
                                     columns = GridCells.Adaptive(150.dp),
                                     contentPadding = PaddingValues(
                                         start = LumioTheme.spacing.marginMobile,
@@ -1270,7 +1282,7 @@ fun AudioScreen(
                                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(displayedFolders, key = { it.id }) { folder ->
+                                    items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
                                         FolderCard(
                                             folder = folder,
                                             onClick = onFolderClick,
@@ -1293,6 +1305,7 @@ fun AudioScreen(
                         when (viewMode) {
                             "GRID" -> {
                                 LazyVerticalGrid(
+                                    state = songsGridState,
                                     columns = GridCells.Adaptive(150.dp),
                                     contentPadding = PaddingValues(
                                         start = LumioTheme.spacing.marginMobile,
@@ -1304,7 +1317,7 @@ fun AudioScreen(
                                     verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(displayedSongs, key = { it.id }) { item ->
+                                    items(displayedSongs, key = { it.id }, contentType = { "song_item" }) { item ->
                                         MediaCard(
                                             mediaItem = item,
                                             onClick = { clickedItem ->
@@ -1327,10 +1340,11 @@ fun AudioScreen(
                             }
                             "DETAILED" -> {
                                 LazyColumn(
+                                    state = songsListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(displayedSongs, key = { it.id }) { item ->
+                                    items(displayedSongs, key = { it.id }, contentType = { "song_detailed_item" }) { item ->
                                         MediaDetailedListItem(
                                             mediaItem = item,
                                             onClick = { clickedItem ->
@@ -1355,10 +1369,11 @@ fun AudioScreen(
                             else -> {
                                 // LIST (Default for music)
                                 LazyColumn(
+                                    state = songsListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 168.dp),
                                 ) {
-                                    items(displayedSongs, key = { it.id }) { item ->
+                                    items(displayedSongs, key = { it.id }, contentType = { "song_card" }) { item ->
                                         MediaListItem(
                                             mediaItem = item,
                                             onClick = { clickedItem ->
