@@ -50,15 +50,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.media.network.MediaSourceProvider
+import org.lumio.media.playback.api.PlaybackEngine
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface NetworkStreamEntryPoint {
+    fun playbackEngine(): PlaybackEngine
+}
 
 @Composable
 fun NetworkStreamDialog(
@@ -68,6 +80,7 @@ fun NetworkStreamDialog(
     onSaveRecentStream: (String) -> Unit = {},
     onRemoveRecentStream: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     val mediaSourceProvider = remember { MediaSourceProvider() }
@@ -107,14 +120,27 @@ fun NetworkStreamDialog(
                 isResolving = false
                 if (result.isValid) {
                     onSaveRecentStream(trimmed)
-                    val streamItem = MediaItem(
-                        id = result.directStreamUri,
-                        title = result.title ?: "Network Stream",
-                        uri = result.directStreamUri,
-                        path = result.directStreamUri,
-                        mimeType = result.mimeType ?: "video/*",
-                    )
-                    onPlayStream(streamItem)
+                    val playlist = result.playlist
+                    if (result.isPlaylist && playlist != null && playlist.channels.isNotEmpty()) {
+                        val channels = playlist.toMediaItems()
+                        try {
+                            val entryPoint = EntryPointAccessors.fromApplication(
+                                context.applicationContext,
+                                NetworkStreamEntryPoint::class.java,
+                            )
+                            entryPoint.playbackEngine().loadQueue(channels, startIndex = 0)
+                        } catch (_: Exception) {}
+                        onPlayStream(channels.first())
+                    } else {
+                        val streamItem = MediaItem(
+                            id = result.directStreamUri,
+                            title = result.title ?: "Network Stream",
+                            uri = result.directStreamUri,
+                            path = result.directStreamUri,
+                            mimeType = result.mimeType ?: "video/*",
+                        )
+                        onPlayStream(streamItem)
+                    }
                     onDismiss()
                 } else {
                     validationError = result.errorMessage ?: "Unable to stream from this URL."
@@ -200,6 +226,33 @@ fun NetworkStreamDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (trimmed.endsWith(".m3u", ignoreCase = true) || trimmed.contains(".m3u?", ignoreCase = true)) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = LumioTheme.colors.primary.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "M3U Playlist detected (Channels will be imported)",
+                                style = LumioTheme.typography.labelSmall,
+                                color = LumioTheme.colors.primary,
+                            )
+                        }
+                    }
+                }
 
                 if (clipboardUrl != null && clipboardUrl != urlText && !isResolving) {
                     Spacer(modifier = Modifier.height(6.dp))
