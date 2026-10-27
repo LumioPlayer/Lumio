@@ -132,12 +132,13 @@ fun AudioTrackSheet(
     audioDelayMs: Long = 0L,
     onAdjustAudioDelay: (Long) -> Unit = {},
     onResetAudioDelay: () -> Unit = {},
+    onOpenFloatingSync: (() -> Unit)? = null,
     onTrackSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     LumioBottomSheet(
         onDismissRequest = onDismiss,
-        maxHeight = 260.dp,
+        maxHeight = 360.dp,
     ) {
         Column(
             modifier = Modifier
@@ -248,6 +249,19 @@ fun AudioTrackSheet(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenFloatingSync != null) {
+                        Surface(
+                            onClick = onOpenFloatingSync,
+                            shape = RoundedCornerShape(6.dp),
+                            color = LumioTheme.colors.primary.copy(alpha = 0.18f),
+                        ) {
+                            Text(
+                                "Float HUD",
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = LumioTheme.colors.primary),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                     Surface(
                         onClick = { onAdjustAudioDelay(-50L) },
                         shape = RoundedCornerShape(6.dp),

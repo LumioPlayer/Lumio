@@ -161,6 +161,7 @@ fun SubtitleTrackSheet(
     onSetSubtitleDelay: (Long) -> Unit = {},
     onResetDelay: () -> Unit = {},
     onSetSubtitleSpeed: (Float) -> Unit = {},
+    onOpenFloatingSync: ((org.lumio.feature.player.SyncAdjustmentMode) -> Unit)? = null,
     onSearchOnlineSubtitles: (String?, String) -> Unit = { _, _ -> },
     onDownloadOnlineSubtitle: (org.lumio.media.subtitles.RemoteSubtitle) -> Unit = {},
     onDismiss: () -> Unit,
@@ -1220,11 +1221,26 @@ fun SubtitleTrackSheet(
                                             color = LumioTheme.colors.onSurface,
                                         )
                                     }
-                                    Text(
-                                        text = "${if (audioDelayMs > 0) "+" else ""}${audioDelayMs}ms",
-                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (audioDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (onOpenFloatingSync != null) {
+                                            Surface(
+                                                onClick = { onOpenFloatingSync(org.lumio.feature.player.SyncAdjustmentMode.AUDIO) },
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = LumioTheme.colors.primary.copy(alpha = 0.18f),
+                                            ) {
+                                                Text(
+                                                    "Float HUD",
+                                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = LumioTheme.colors.primary),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${if (audioDelayMs > 0) "+" else ""}${audioDelayMs}ms",
+                                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (audioDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                        )
+                                    }
                                 }
 
                                 Row(
@@ -1309,11 +1325,26 @@ fun SubtitleTrackSheet(
                                         style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                                         color = LumioTheme.colors.onSurface,
                                     )
-                                    Text(
-                                        text = "${if (delaySec > 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", delaySec)}s (${uiState.subtitleDelayMs}ms)",
-                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (onOpenFloatingSync != null) {
+                                            Surface(
+                                                onClick = { onOpenFloatingSync(org.lumio.feature.player.SyncAdjustmentMode.SUBTITLE) },
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = LumioTheme.colors.primary.copy(alpha = 0.18f),
+                                            ) {
+                                                Text(
+                                                    "Float HUD",
+                                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = LumioTheme.colors.primary),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${if (delaySec > 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", delaySec)}s (${uiState.subtitleDelayMs}ms)",
+                                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                        )
+                                    }
                                 }
 
 
