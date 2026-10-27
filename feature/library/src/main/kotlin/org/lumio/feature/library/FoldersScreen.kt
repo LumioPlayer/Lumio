@@ -272,7 +272,7 @@ class FoldersViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemIds: List<String>) {
         viewModelScope.launch {
-            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
+            itemIds.forEach { mediaRepository.deleteMediaItemFromDatabaseOnly(it) }
         }
     }
 

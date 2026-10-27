@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
@@ -147,7 +148,7 @@ val AvailableFolderColors = listOf(
 enum class StudioTab(val title: String) {
     THEME("Theme & Colors"),
     CANVAS("Wallpapers"),
-    GLASS("Folders & Glass"),
+    SURFACES("Cards & Surfaces"),
 }
 
 private fun hsvToColor(hue: Float, saturation: Float = 0.9f, value: Float = 0.95f): Color {
@@ -222,6 +223,12 @@ class CustomizeViewModel @Inject constructor(
         }
     }
 
+    fun setPureBlackOled(enabled: Boolean) {
+        viewModelScope.launch {
+            userDataRepository.setPureBlackOled(enabled)
+        }
+    }
+
     fun resetToDefaults() {
         viewModelScope.launch {
             userDataRepository.setTheme(ThemeConfig.DARK)
@@ -231,6 +238,7 @@ class CustomizeViewModel @Inject constructor(
             userDataRepository.setCustomBackground(null, null, 0.80f)
             userDataRepository.setBackgroundBlurRadius(0f)
             userDataRepository.setCardGlassmorphism(false)
+            userDataRepository.setPureBlackOled(false)
         }
     }
 }
@@ -246,6 +254,7 @@ fun CustomizeRoute(
     CustomizeScreen(
         preferences = prefs,
         onSetThemeMode = viewModel::setTheme,
+        onSetPureBlackOled = viewModel::setPureBlackOled,
         onSetDynamicColor = viewModel::setDynamicColor,
         onSetCustomAccentColor = viewModel::setCustomAccentColor,
         onSetCustomFolderColor = viewModel::setCustomFolderColor,
@@ -264,6 +273,7 @@ fun CustomizeRoute(
 fun CustomizeScreen(
     preferences: UserPreferences,
     onSetThemeMode: (ThemeConfig) -> Unit,
+    onSetPureBlackOled: (Boolean) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSetCustomAccentColor: (String?) -> Unit,
     onSetCustomFolderColor: (String?) -> Unit,
@@ -286,6 +296,7 @@ fun CustomizeScreen(
     val activeDim = appearance.backgroundDimLevel
     val activeBlur = appearance.backgroundBlurRadius
     val activeGlass = appearance.cardGlassmorphism
+    val activePureBlackOled = appearance.pureBlackOled
 
     var selectedTab by remember { mutableStateOf(StudioTab.THEME) }
 
@@ -417,6 +428,7 @@ fun CustomizeScreen(
 
             LiveLumioAppViewport(
                 isDark = isDark,
+                pureBlackOled = activePureBlackOled,
                 accentColor = previewAccentColor,
                 folderColor = previewFolderColor,
                 bgUri = activeBgUri,
@@ -485,12 +497,17 @@ fun CustomizeScreen(
                     StudioTab.THEME -> {
                         ThemeAndColorsSection(
                             isDark = isDark,
+                            pureBlackOled = activePureBlackOled,
                             dynamicColor = appearance.dynamicColor,
                             activeAccent = activeAccent,
                             previewAccentColor = previewAccentColor,
                             onSetThemeMode = { mode ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onSetThemeMode(mode)
+                            },
+                            onSetPureBlackOled = { oled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSetPureBlackOled(oled)
                             },
                             onSetDynamicColor = { dynamic ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -526,12 +543,11 @@ fun CustomizeScreen(
                             },
                         )
                     }
-                    StudioTab.GLASS -> {
-                        FoldersAndGlassSection(
+                    StudioTab.SURFACES -> {
+                        CardsAndFoldersSection(
                             activeFolderColor = activeFolderColor,
                             previewFolderColor = previewFolderColor,
                             activeGlass = activeGlass,
-                            activeBlur = activeBlur,
                             previewAccentColor = previewAccentColor,
                             onSetCustomFolderColor = { hex ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -540,11 +556,7 @@ fun CustomizeScreen(
                             onSetCardGlassmorphism = { glass ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onSetCardGlassmorphism(glass)
-                                if (glass && activeBlur < 4f) {
-                                    onSetBackgroundBlurRadius(16f)
-                                }
                             },
-                            onSetBackgroundBlurRadius = onSetBackgroundBlurRadius,
                             onOpenVisualPicker = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showVisualColorPickerForFolder = true
@@ -582,10 +594,12 @@ fun CustomizeScreen(
 @Composable
 private fun ThemeAndColorsSection(
     isDark: Boolean,
+    pureBlackOled: Boolean,
     dynamicColor: Boolean,
     activeAccent: String?,
     previewAccentColor: Color,
     onSetThemeMode: (ThemeConfig) -> Unit,
+    onSetPureBlackOled: (Boolean) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSelectAccent: (String?) -> Unit,
     onOpenVisualPicker: () -> Unit,
@@ -660,6 +674,43 @@ private fun ThemeAndColorsSection(
                     color = if (!isDark) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                 )
             }
+        }
+    }
+
+    if (isDark) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(LumioTheme.colors.surfaceContainerLow)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "OLED Pure Black",
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumioTheme.colors.onSurface,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Turns dark surfaces to true #000000 for infinite contrast & battery saving",
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Switch(
+                checked = pureBlackOled,
+                onCheckedChange = onSetPureBlackOled,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = LumioTheme.colors.onPrimary,
+                    checkedTrackColor = previewAccentColor,
+                    uncheckedThumbColor = LumioTheme.colors.outlineVariant,
+                    uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
+                ),
+            )
         }
     }
 
@@ -1037,19 +1088,88 @@ private fun WallpaperAndCanvasSection(
             ),
             modifier = Modifier.fillMaxWidth(),
         )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        val blurLabel = when {
+            activeBlur < 1f -> "Sharp / No Blur"
+            activeBlur < 9f -> "Subtle Soft Focus"
+            activeBlur < 19f -> "Ambient Bokeh"
+            else -> "Deep Cinematic Blur"
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "WALLPAPER BLUR DIFFUSION",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    fontSize = 11.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+            Text(
+                text = "${activeBlur.toInt()} dp • $blurLabel",
+                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = LumioTheme.colors.onSurface,
+            )
+        }
+        Text(
+            text = "Diffuses photo wallpaper or gradient presets into smooth ambient backdrops",
+            style = LumioTheme.typography.bodySmall,
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Slider(
+            value = activeBlur,
+            onValueChange = onSetBackgroundBlurRadius,
+            valueRange = 0f..30f,
+            colors = SliderDefaults.colors(
+                thumbColor = previewAccentColor,
+                activeTrackColor = previewAccentColor,
+                inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        Spacer(modifier = Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = LumioTheme.colors.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Select a photo wallpaper or gradient preset above to adjust ambient blur and contrast dimming.",
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun FoldersAndGlassSection(
+private fun CardsAndFoldersSection(
     activeFolderColor: String?,
     previewFolderColor: Color,
     activeGlass: Boolean,
-    activeBlur: Float,
     previewAccentColor: Color,
     onSetCustomFolderColor: (String?) -> Unit,
     onSetCardGlassmorphism: (Boolean) -> Unit,
-    onSetBackgroundBlurRadius: (Float) -> Unit,
     onOpenVisualPicker: () -> Unit,
 ) {
     Text(
@@ -1181,7 +1301,7 @@ private fun FoldersAndGlassSection(
 
     Spacer(modifier = Modifier.height(18.dp))
 
-    // Frosted Glass Effect Switch
+    // Translucent Cards Switch
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1193,13 +1313,13 @@ private fun FoldersAndGlassSection(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Frosted Glass Surface",
+                text = "Translucent Cards & Outlines",
                 style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = LumioTheme.colors.onSurface,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Applies real frosted specular glass to cards, bottom nav, and mini player",
+                text = "Subtle surface transparency and hairline borders so your ambient wallpaper shines through",
                 style = LumioTheme.typography.bodySmall,
                 color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
             )
@@ -1213,54 +1333,6 @@ private fun FoldersAndGlassSection(
                 uncheckedThumbColor = LumioTheme.colors.outlineVariant,
                 uncheckedTrackColor = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f),
             ),
-        )
-    }
-
-    if (activeGlass) {
-        Spacer(modifier = Modifier.height(14.dp))
-
-        val frostLabel = when {
-            activeBlur < 1f -> "Transparent Glass"
-            activeBlur < 9f -> "Subtle Frost"
-            activeBlur < 19f -> "Frosted Glass"
-            else -> "Heavy Frost"
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "FROST & BLUR INTENSITY",
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    fontSize = 11.sp,
-                ),
-                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Text(
-                text = "${activeBlur.toInt()} dp • $frostLabel",
-                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = LumioTheme.colors.onSurface,
-            )
-        }
-        Text(
-            text = "Controls frosted diffusion on cards, bottom bar, and background surfaces",
-            style = LumioTheme.typography.bodySmall,
-            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
-        )
-        Slider(
-            value = activeBlur,
-            onValueChange = onSetBackgroundBlurRadius,
-            valueRange = 0f..30f,
-            colors = SliderDefaults.colors(
-                thumbColor = previewAccentColor,
-                activeTrackColor = previewAccentColor,
-                inactiveTrackColor = LumioTheme.colors.surfaceContainerHighest,
-            ),
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -1503,6 +1575,7 @@ fun CustomGradientBuilderDialog(
 @Composable
 private fun LiveLumioAppViewport(
     isDark: Boolean,
+    pureBlackOled: Boolean = false,
     accentColor: Color,
     folderColor: Color,
     bgUri: String?,
@@ -1520,9 +1593,15 @@ private fun LiveLumioAppViewport(
     }
     val glassBorder = if (isGlass) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.20f)) else BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f))
 
+    val viewportSurfaceColor = when {
+        isDark && pureBlackOled -> Color.Black
+        isDark -> Color(0xFF0A0D14)
+        else -> Color(0xFFF1F5F9)
+    }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isDark) Color(0xFF0A0D14) else Color(0xFFF1F5F9),
+        color = viewportSurfaceColor,
         border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
         modifier = modifier.shadow(8.dp, RoundedCornerShape(18.dp)),
     ) {

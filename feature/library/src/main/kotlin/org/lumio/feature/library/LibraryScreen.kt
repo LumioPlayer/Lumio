@@ -165,7 +165,7 @@ class LibraryViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
-            mediaRepository.deleteMediaItem(itemId)
+            mediaRepository.deleteMediaItemFromDatabaseOnly(itemId)
         }
     }
 

@@ -85,6 +85,7 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
 
 val LocalLumioFolderColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 val LocalLumioCardGlassmorphism = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
+val LocalLumioPureBlackOled = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
 val LocalMiniPlayerPadding = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.Dp> { 0.dp }
 
 @Composable
@@ -94,6 +95,7 @@ fun LumioTheme(
     customAccentColor: Color? = null,
     customFolderColor: Color? = null,
     cardGlassmorphism: Boolean = false,
+    pureBlackOled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -159,16 +161,31 @@ fun LumioTheme(
         basePalette
     }
 
-    val finalPalette = if (cardGlassmorphism) {
+    val oledAdjustedPalette = if (isDark && pureBlackOled) {
         lumioPalette.copy(
-            surfaceContainerLowest = lumioPalette.surfaceContainerLowest.copy(alpha = 0.65f),
-            surfaceContainerLow = lumioPalette.surfaceContainerLow.copy(alpha = 0.70f),
-            surfaceContainer = lumioPalette.surfaceContainer.copy(alpha = 0.72f),
-            surfaceContainerHigh = lumioPalette.surfaceContainerHigh.copy(alpha = 0.78f),
-            surfaceContainerHighest = lumioPalette.surfaceContainerHighest.copy(alpha = 0.82f),
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF080808),
+            surfaceContainer = Color(0xFF111111),
+            surfaceContainerHigh = Color(0xFF181818),
+            surfaceContainerHighest = Color(0xFF222222),
+            scrim = Color.Black,
         )
     } else {
         lumioPalette
+    }
+
+    val finalPalette = if (cardGlassmorphism) {
+        oledAdjustedPalette.copy(
+            surfaceContainerLowest = oledAdjustedPalette.surfaceContainerLowest.copy(alpha = 0.65f),
+            surfaceContainerLow = oledAdjustedPalette.surfaceContainerLow.copy(alpha = 0.70f),
+            surfaceContainer = oledAdjustedPalette.surfaceContainer.copy(alpha = 0.72f),
+            surfaceContainerHigh = oledAdjustedPalette.surfaceContainerHigh.copy(alpha = 0.78f),
+            surfaceContainerHighest = oledAdjustedPalette.surfaceContainerHighest.copy(alpha = 0.82f),
+        )
+    } else {
+        oledAdjustedPalette
     }
 
     val spacing = LumioSpacing()
@@ -194,6 +211,7 @@ fun LumioTheme(
         LocalLumioCustomTypography provides customTypography,
         LocalLumioFolderColor provides customFolderColor,
         LocalLumioCardGlassmorphism provides cardGlassmorphism,
+        LocalLumioPureBlackOled provides pureBlackOled,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -219,6 +237,11 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLumioCardGlassmorphism.current
+
+    val pureBlackOled: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioPureBlackOled.current
 
     val miniPlayerPadding: androidx.compose.ui.unit.Dp
         @Composable

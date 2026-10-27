@@ -111,6 +111,7 @@ class MainActivity : FragmentActivity() {
                 customAccentColor = customAccent,
                 customFolderColor = customFolder,
                 cardGlassmorphism = preferences.appearance.cardGlassmorphism,
+                pureBlackOled = preferences.appearance.pureBlackOled,
             ) {
                 LumioWallpaperBackdrop(
                     customBackgroundUri = preferences.appearance.customBackgroundUri,
@@ -187,7 +188,13 @@ class MainActivity : FragmentActivity() {
             }
 
             if (isAudioGuessed == false) {
-                PlayerActivity.start(this, uriStr, isExternal = true)
+                val intent = Intent(this, PlayerActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    data = uri
+                    putExtra(PlayerActivity.EXTRA_MEDIA_ID, uriStr)
+                    putExtra(PlayerActivity.EXTRA_IS_EXTERNAL, true)
+                }
+                startActivity(intent)
                 finish()
                 return
             }

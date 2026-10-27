@@ -323,13 +323,13 @@ class VideosViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
-            mediaRepository.deleteMediaItem(itemId)
+            mediaRepository.deleteMediaItemFromDatabaseOnly(itemId)
         }
     }
 
     fun onConsentDeleteSuccess(itemIds: List<String>) {
         viewModelScope.launch {
-            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
+            itemIds.forEach { mediaRepository.deleteMediaItemFromDatabaseOnly(it) }
         }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -26,10 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -395,6 +398,102 @@ fun ProfileScreen(
                         subtitle = "Stream live network URLs (HLS, RTSP, M3U, MP4)",
                         onClick = { showStreamDialog = true },
                     )
+                }
+            }
+
+            // Recent Streams Section
+            if (preferences.profile.recentStreams.isNotEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = "RECENT STREAMS",
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.8.sp,
+                                fontSize = 11.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(bottom = 8.dp, start = 4.dp),
+                        )
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            items(preferences.profile.recentStreams, key = { it }) { streamUrl ->
+                                val isM3u = streamUrl.contains(".m3u", ignoreCase = true)
+                                val icon = if (isM3u) Icons.Default.LiveTv else Icons.Default.Language
+                                val title = remember(streamUrl) {
+                                    try {
+                                        val uri = android.net.Uri.parse(streamUrl)
+                                        val segment = uri.lastPathSegment
+                                        if (!segment.isNullOrBlank()) {
+                                            segment.substringBeforeLast('.').ifBlank { segment }
+                                        } else {
+                                            uri.host ?: streamUrl
+                                        }
+                                    } catch (_: Throwable) {
+                                        streamUrl.substringAfterLast('/').substringBeforeLast('.').ifBlank { streamUrl }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = LumioTheme.colors.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .widthIn(min = 140.dp, max = 220.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onPlayStream(
+                                                MediaItem(
+                                                    id = streamUrl,
+                                                    title = title,
+                                                    uri = streamUrl,
+                                                    path = streamUrl,
+                                                    mimeType = "video/*",
+                                                ),
+                                            )
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = title,
+                                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                            color = LumioTheme.colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(
+                                            onClick = { onRemoveRecentStream(streamUrl) },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Remove stream",
+                                                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
