@@ -108,6 +108,15 @@ import coil.request.ImageRequest
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material.icons.filled.PlayArrow
+import org.lumio.core.designsystem.theme.LumioMotion
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.runtime.DisposableEffect
@@ -375,6 +384,7 @@ fun PlayerRoute(
         } else if (isAudio) {
             LumioAudioPlayer(
                 uiState = uiState,
+                positionStream = viewModel.positionStream,
                 positionProvider = { viewModel.positionStream.value },
                 onBackClick = handleBack,
                 onTogglePlayPause = viewModel::togglePlayPause,
@@ -411,6 +421,7 @@ fun PlayerRoute(
         } else {
             PlayerScreen(
                 uiState = uiState,
+                positionStream = viewModel.positionStream,
                 positionProvider = { viewModel.positionStream.value },
                 onAction = { action ->
                     when (action) {
@@ -757,6 +768,7 @@ fun PlayerRoute(
 fun PlayerScreen(
     uiState: PlayerUiState,
     onAction: (PlayerAction) -> Unit,
+    positionStream: kotlinx.coroutines.flow.StateFlow<kotlin.time.Duration>? = null,
     positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
@@ -1091,77 +1103,75 @@ fun PlayerScreen(
                         }
                     }
                 } else {
-                    key(uiState.decoderPriority) {
-                        var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
+                    var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
 
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    useController = false
-                                    artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
-                                    val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
-                                    subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                    activePlayerView = this
-                                    onAction(PlayerAction.AttachVideoOutput(this))
-                                }
-                            },
-                            update = { playerView ->
-                                activePlayerView = playerView
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
                                 val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
-                                playerView.subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
-                                if (playerView.player == null) {
-                                    onAction(PlayerAction.AttachVideoOutput(playerView))
-                                }
-                                val contentFrame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
-                                if (lastResizeMode != uiState.resizeMode) {
-                                    when (uiState.resizeMode) {
-                                        VideoResizeMode.FIT -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
-                                            val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
-                                            if (w > 0 && h > 0) {
-                                                contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
-                                            }
-                                        }
-                                        VideoResizeMode.FILL -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        }
-                                        VideoResizeMode.CROP -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                        }
-                                        VideoResizeMode.RATIO_16_9 -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            contentFrame?.setAspectRatio(16f / 9f)
-                                        }
-                                        VideoResizeMode.RATIO_4_3 -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            contentFrame?.setAspectRatio(4f / 3f)
-                                        }
-                                        VideoResizeMode.ORIGINAL -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
-                                            val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
-                                            if (w > 0 && h > 0) {
-                                                contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
-                                            }
+                                subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                                activePlayerView = this
+                                onAction(PlayerAction.AttachVideoOutput(this))
+                            }
+                        },
+                        update = { playerView ->
+                            activePlayerView = playerView
+                            val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
+                            playerView.subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
+                            if (playerView.player == null) {
+                                onAction(PlayerAction.AttachVideoOutput(playerView))
+                            }
+                            val contentFrame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+                            if (lastResizeMode != uiState.resizeMode) {
+                                when (uiState.resizeMode) {
+                                    VideoResizeMode.FIT -> {
+                                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
+                                        val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
+                                        if (w > 0 && h > 0) {
+                                            contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
                                         }
                                     }
-                                    lastResizeMode = uiState.resizeMode
+                                    VideoResizeMode.FILL -> {
+                                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                    }
+                                    VideoResizeMode.CROP -> {
+                                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    }
+                                    VideoResizeMode.RATIO_16_9 -> {
+                                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        contentFrame?.setAspectRatio(16f / 9f)
+                                    }
+                                    VideoResizeMode.RATIO_4_3 -> {
+                                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        contentFrame?.setAspectRatio(4f / 3f)
+                                    }
+                                    VideoResizeMode.ORIGINAL -> {
+                                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
+                                        val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
+                                        if (w > 0 && h > 0) {
+                                            contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
+                                        }
+                                    }
                                 }
-                            },
-                            onRelease = { playerView ->
-                                if (activePlayerView == playerView) {
-                                    activePlayerView = null
-                                }
-                                playerView.player = null
-                            },
-                            modifier = scaledVideoModifier,
-                        )
-                    }
+                                lastResizeMode = uiState.resizeMode
+                            }
+                        },
+                        onRelease = { playerView ->
+                            if (activePlayerView == playerView) {
+                                activePlayerView = null
+                            }
+                            playerView.player = null
+                        },
+                        modifier = scaledVideoModifier,
+                    )
                 }
             }
         }
@@ -1388,6 +1398,7 @@ fun PlayerScreen(
         if (!isInPip) {
             PlaybackControls(
                 uiState = uiState,
+                positionStream = positionStream,
                 positionProvider = positionProvider,
                 onBackClick = { onAction(PlayerAction.Back) },
                 onTogglePlayPause = { onAction(PlayerAction.TogglePlayPause) },
@@ -1633,82 +1644,151 @@ fun PlayerScreen(
             }
         }
 
-        // Volume Indicator HUD
+        // Volume Indicator HUD: Modern Vertical Level Capsule
         AnimatedVisibility(
             visible = uiState.volumePercent != null && !isInPip,
-            enter = fadeIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = 0.90f),
-            exit = fadeOut(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleOut(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), targetScale = 0.90f),
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 36.dp),
+            enter = slideInHorizontally(
+                initialOffsetX = { it / 2 },
+                animationSpec = tween(LumioMotion.DurationQuick, easing = LumioMotion.EmphasizedEnter),
+            ) + fadeIn(tween(LumioMotion.DurationQuick)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { it / 2 },
+                animationSpec = tween(LumioMotion.DurationStandard, easing = LumioMotion.EmphasizedExit),
+            ) + fadeOut(tween(LumioMotion.DurationStandard)),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 28.dp),
         ) {
             uiState.volumePercent?.let { vol ->
                 val isBoost = vol > 1.0f
                 val percentInt = (vol * 100).toInt()
                 val boostColor = Color(0xFFFFB300)
+                val activeColor = if (isBoost) boostColor else LumioTheme.colors.primary
+                val maxVolume = (uiState.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
+                val fillFraction = (vol / maxVolume).coerceIn(0f, 1f)
+
                 Surface(
-                    shape = LumioTheme.customShapes.pill,
-                    color = Color.Black.copy(alpha = 0.88f),
-                    border = null,
-                    shadowElevation = 8.dp,
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Black.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    shadowElevation = 12.dp,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(160.dp)
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Icon(
                             imageVector = if (vol <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = null,
-                            tint = if (isBoost) boostColor else LumioTheme.colors.primary,
+                            tint = activeColor,
                             modifier = Modifier.size(20.dp),
                         )
+
+                        // Vertical Progress Level Bar
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .weight(1f)
+                                .padding(vertical = 8.dp)
+                                .clip(RoundedCornerShape(2.5.dp))
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(fillFraction)
+                                    .clip(RoundedCornerShape(2.5.dp))
+                                    .background(activeColor),
+                            )
+                        }
+
                         Text(
-                            text = if (isBoost) "BOOST $percentInt%" else "$percentInt%",
+                            text = if (isBoost) "$percentInt%" else "$percentInt%",
                             color = if (isBoost) boostColor else Color.White,
-                            fontWeight = if (isBoost) FontWeight.Bold else FontWeight.SemiBold,
-                            style = LumioTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            style = LumioTheme.typography.labelSmall,
                         )
                     }
                 }
             }
         }
 
-        // Brightness Indicator HUD
+        // Brightness Indicator HUD: Modern Vertical Level Capsule
         AnimatedVisibility(
             visible = uiState.brightnessPercent != null && !isInPip,
-            enter = fadeIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = 0.90f),
-            exit = fadeOut(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleOut(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), targetScale = 0.90f),
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 36.dp),
+            enter = slideInHorizontally(
+                initialOffsetX = { -it / 2 },
+                animationSpec = tween(LumioMotion.DurationQuick, easing = LumioMotion.EmphasizedEnter),
+            ) + fadeIn(tween(LumioMotion.DurationQuick)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { -it / 2 },
+                animationSpec = tween(LumioMotion.DurationStandard, easing = LumioMotion.EmphasizedExit),
+            ) + fadeOut(tween(LumioMotion.DurationStandard)),
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 28.dp),
         ) {
             uiState.brightnessPercent?.let { bright ->
+                val isNightMode = bright < 0f
+                val activeColor = LumioTheme.colors.primary
+                val fillFraction = if (isNightMode) {
+                    ((-bright / 0.50f)).coerceIn(0f, 1f)
+                } else {
+                    bright.coerceIn(0f, 1f)
+                }
+                val labelText = if (isNightMode) {
+                    val nightPercent = ((-bright / 0.50f) * 100).toInt().coerceIn(1, 100)
+                    "-$nightPercent%"
+                } else {
+                    "${(bright * 100).toInt()}%"
+                }
+
                 Surface(
-                    shape = LumioTheme.customShapes.pill,
-                    color = Color.Black.copy(alpha = 0.88f),
-                    border = null,
-                    shadowElevation = 8.dp,
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Black.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    shadowElevation = 12.dp,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(160.dp)
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Icon(
                             imageVector = Icons.Default.BrightnessMedium,
                             contentDescription = null,
-                            tint = LumioTheme.colors.primary,
+                            tint = activeColor,
                             modifier = Modifier.size(20.dp),
                         )
-                        val isNightMode = bright < 0f
-                        val labelText = if (isNightMode) {
-                            val nightPercent = ((-bright / 0.50f) * 100).toInt().coerceIn(1, 100)
-                            "NIGHT $nightPercent%"
-                        } else {
-                            "${(bright * 100).toInt()}%"
+
+                        // Vertical Progress Level Bar
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .weight(1f)
+                                .padding(vertical = 8.dp)
+                                .clip(RoundedCornerShape(2.5.dp))
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(fillFraction)
+                                    .clip(RoundedCornerShape(2.5.dp))
+                                    .background(activeColor),
+                            )
                         }
+
                         Text(
                             text = labelText,
-                            color = if (isNightMode) LumioTheme.colors.primary else Color.White,
-                            fontWeight = if (isNightMode) FontWeight.Bold else FontWeight.SemiBold,
-                            style = LumioTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = LumioTheme.typography.labelSmall,
                         )
                     }
                 }
@@ -1747,7 +1827,7 @@ fun PlayerScreen(
             )
         }
 
-        // Double-Tap Seek Indicator HUD: Pure translucent minimal floating badge
+        // Double-Tap Seek Indicator HUD: Cascading YouTube Chevrons + Seconds Badge
         AnimatedVisibility(
             visible = doubleTapFeedback != null && !isInPip,
             enter = scaleIn(
@@ -1768,21 +1848,16 @@ fun PlayerScreen(
             doubleTapFeedback?.let { (isForward, seconds) ->
                 Surface(
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.40f),
-                    border = null,
+                    color = Color.Black.copy(alpha = 0.50f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                     shadowElevation = 0.dp,
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(
-                            imageVector = if (isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.92f),
-                            modifier = Modifier.size(32.dp),
-                        )
+                        CascadingSeekChevrons(isForward = isForward)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${if (isForward) "+" else "-"}${seconds}s",
@@ -1805,26 +1880,30 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center),
         ) {
             uiState.seekPreviewPosition?.let { previewPos ->
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.85f))
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Black.copy(alpha = 0.88f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
+                    shadowElevation = 8.dp,
                 ) {
-                    Text(
-                        text = TimeFormatter.formatDuration(previewPos.inWholeMilliseconds),
-                        color = Color.White,
-                        style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    )
-                    val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - positionProvider().inWholeMilliseconds)
-                    val diffSec = diffMs / 1000
-                    if (diffSec != 0L) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text(
-                            text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
-                            color = VideoOverlayAccent,
-                            style = LumioTheme.typography.labelSmall,
+                            text = TimeFormatter.formatDuration(previewPos.inWholeMilliseconds),
+                            color = Color.White,
+                            style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         )
+                        val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - positionProvider().inWholeMilliseconds)
+                        val diffSec = diffMs / 1000
+                        if (diffSec != 0L) {
+                            Text(
+                                text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
+                                color = VideoOverlayAccent,
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
                     }
                 }
             }
@@ -2222,5 +2301,40 @@ private fun DebugRow(label: String, value: String) {
             ),
             color = Color.White,
         )
+    }
+}
+
+@Composable
+private fun CascadingSeekChevrons(isForward: Boolean) {
+    val infiniteTransition = rememberInfiniteTransition(label = "chevronWave")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(650, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "chevronPhase",
+    )
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy((-6).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val indices = if (isForward) listOf(0, 1, 2) else listOf(2, 1, 0)
+        for (i in indices) {
+            val dist = (phase - i).let { if (it < 0f) it + 3f else it }
+            val alpha = (1f - (dist / 2f)).coerceIn(0.25f, 1.0f)
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = alpha),
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        if (!isForward) rotationZ = 180f
+                    },
+            )
+        }
     }
 }

@@ -385,6 +385,7 @@ fun ExpandableAudioPlayerSheet(
                     ) {
                         LumioAudioPlayer(
                             uiState = uiState,
+                            positionStream = viewModel.positionStream,
                             onBackClick = { sheetState.collapse(coroutineScope) },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onPlayNext = viewModel::playNext,

@@ -97,17 +97,31 @@ fun FloatingSyncHud(
                 }
             }
 
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Surface(
+                onClick = onDismiss,
+                shape = LumioTheme.customShapes.pill,
+                color = accentColor.copy(alpha = 0.22f),
+                border = BorderStroke(0.6.dp, accentColor.copy(alpha = 0.5f)),
+            ) {
+                Text(
+                    text = "Done",
+                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
 
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Close Sync HUD",
-                    tint = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.size(16.dp),
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

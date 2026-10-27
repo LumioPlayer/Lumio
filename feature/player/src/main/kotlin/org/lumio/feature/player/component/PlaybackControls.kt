@@ -48,6 +48,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
@@ -179,6 +181,7 @@ fun PlaybackControls(
     onCycleDecoderPriority: () -> Unit = {},
     onToggleSubtitles: () -> Unit = {},
     onUserInteraction: () -> Unit = {},
+    positionStream: StateFlow<Duration>? = null,
     positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
@@ -195,8 +198,21 @@ fun PlaybackControls(
         onMenuOpenChange(isAnyMenuOpen)
     }
 
+    LaunchedEffect(uiState.activeSyncMode, uiState.audioDelayMs, uiState.subtitleDelayMs) {
+        if (uiState.activeSyncMode != null) {
+            kotlinx.coroutines.delay(5000L)
+            onSetActiveSyncMode(null)
+        }
+    }
+
+    LaunchedEffect(uiState.isControlsVisible) {
+        if (!uiState.isControlsVisible && uiState.activeSyncMode != null) {
+            onSetActiveSyncMode(null)
+        }
+    }
+
     AnimatedVisibility(
-        visible = (uiState.isControlsVisible || isAnyMenuOpen || uiState.activeSyncMode != null) && !uiState.isLocked && !uiState.isInPipMode,
+        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode,
         enter = fadeIn(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         exit = fadeOut(tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         modifier = modifier.fillMaxSize(),
@@ -1091,6 +1107,7 @@ fun PlaybackControls(
                     }
 
                     PlayerTimelineSection(
+                        positionStream = positionStream,
                         positionProvider = positionProvider,
                         duration = uiState.duration,
                         abRepeatStart = uiState.abRepeatStart,
@@ -1644,6 +1661,7 @@ fun PlaybackControls(
 
 @Composable
 private fun ColumnScope.PlayerTimelineSection(
+    positionStream: StateFlow<Duration>? = null,
     positionProvider: () -> Duration,
     duration: Duration,
     abRepeatStart: Duration?,
@@ -1657,8 +1675,12 @@ private fun ColumnScope.PlayerTimelineSection(
     onCycleDecoderPriority: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val livePosition by (positionStream?.collectAsStateWithLifecycle()
+        ?: androidx.compose.runtime.remember(positionProvider) {
+            androidx.compose.runtime.derivedStateOf { positionProvider() }
+        })
+    val currentPosition = livePosition
     val durationMs = duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
-    val currentPosition = positionProvider()
     val currentPosMs = currentPosition.inWholeMilliseconds.toFloat().coerceIn(0f, durationMs)
 
     var isUserSeeking by remember { mutableStateOf(false) }

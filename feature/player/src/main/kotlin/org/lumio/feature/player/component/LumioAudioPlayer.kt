@@ -13,6 +13,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -90,6 +92,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -167,6 +170,7 @@ fun LumioAudioPlayer(
     onDragDown: ((Float) -> Unit)? = null,
     onDragDownEnd: ((Float) -> Unit)? = null,
     onDragDownCancel: (() -> Unit)? = null,
+    positionStream: StateFlow<Duration>? = null,
     positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
@@ -726,65 +730,13 @@ fun LumioAudioPlayer(
                 }
 
                 // 2C. Thin, Elegant Progress Bar & Timestamps
-                var isUserSeeking by remember { mutableStateOf(false) }
-                var seekSliderValue by remember { mutableFloatStateOf(0f) }
-                val durMs = uiState.duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
-                val currentPosition = positionProvider()
-                val posMs = currentPosition.inWholeMilliseconds.toFloat()
-
-                LaunchedEffect(posMs, isUserSeeking) {
-                    if (!isUserSeeking) {
-                        seekSliderValue = posMs
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                ) {
-                    LumioThinSlider(
-                        value = if (isUserSeeking) seekSliderValue else posMs.coerceIn(0f, durMs),
-                        onValueChange = {
-                            isUserSeeking = true
-                            seekSliderValue = it
-                        },
-                        onValueChangeFinished = {
-                            onSeekTo(seekSliderValue.toLong().milliseconds)
-                            isUserSeeking = false
-                        },
-                        valueRange = 0f..durMs,
-                        modifier = Modifier.fillMaxWidth(),
-                        chapterFractions = uiState.chapterFractions,
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val currentDisplayMs = if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds
-                        val currentDisplaySec = currentDisplayMs / 1000L
-                        val formattedElapsed = remember(currentDisplaySec) {
-                            TimeFormatter.formatDuration(currentDisplayMs)
-                        }
-                        val durSec = uiState.duration.inWholeSeconds
-                        val formattedDuration = remember(durSec) {
-                            TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
-                        }
-                        Text(
-                            text = formattedElapsed,
-                            style = LumioTheme.typography.labelSmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
-                        )
-                        Text(
-                            text = formattedDuration,
-                            style = LumioTheme.typography.labelSmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                }
+                AudioTimelineSection(
+                    duration = uiState.duration,
+                    chapterFractions = uiState.chapterFractions,
+                    onSeekTo = onSeekTo,
+                    positionStream = positionStream,
+                    positionProvider = positionProvider,
+                )
 
                 // 2D. Primary Transport Controls: Previous → Play/Pause → Next
                 Row(
@@ -1073,6 +1025,79 @@ private fun VerticalVolumeProgressBar(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AudioTimelineSection(
+    duration: Duration,
+    chapterFractions: List<Float>,
+    onSeekTo: (Duration) -> Unit,
+    positionStream: StateFlow<Duration>? = null,
+    positionProvider: () -> Duration = { Duration.ZERO },
+    modifier: Modifier = Modifier,
+) {
+    val livePosition by (positionStream?.collectAsStateWithLifecycle()
+        ?: remember(positionProvider) { derivedStateOf { positionProvider() } })
+    val currentPosition = livePosition
+    val durMs = duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
+    val posMs = currentPosition.inWholeMilliseconds.toFloat()
+
+    var isUserSeeking by remember { mutableStateOf(false) }
+    var seekSliderValue by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(posMs, isUserSeeking) {
+        if (!isUserSeeking) {
+            seekSliderValue = posMs
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+    ) {
+        LumioThinSlider(
+            value = if (isUserSeeking) seekSliderValue else posMs.coerceIn(0f, durMs),
+            onValueChange = {
+                isUserSeeking = true
+                seekSliderValue = it
+            },
+            onValueChangeFinished = {
+                onSeekTo(seekSliderValue.toLong().milliseconds)
+                isUserSeeking = false
+            },
+            valueRange = 0f..durMs,
+            modifier = Modifier.fillMaxWidth(),
+            chapterFractions = chapterFractions,
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val currentDisplayMs = if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds
+            val currentDisplaySec = currentDisplayMs / 1000L
+            val formattedElapsed = remember(currentDisplaySec) {
+                TimeFormatter.formatDuration(currentDisplayMs)
+            }
+            val durSec = duration.inWholeSeconds
+            val formattedDuration = remember(durSec) {
+                TimeFormatter.formatDuration(duration.inWholeMilliseconds)
+            }
+            Text(
+                text = formattedElapsed,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+            )
+            Text(
+                text = formattedDuration,
+                style = LumioTheme.typography.labelSmall,
+                color = LumioTheme.colors.onSurfaceVariant,
+            )
         }
     }
 }
