@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
+import org.lumio.core.designsystem.theme.tactilePressEffect
 import org.lumio.core.model.media.Folder
 
 fun getFolderCategoryIcon(folder: Folder): ImageVector = Icons.Rounded.Folder
@@ -47,16 +49,6 @@ fun FolderCard(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "folderCardScale",
-    )
-
     val baseModifier = if (modifier == Modifier) Modifier.fillMaxWidth() else modifier
 
     Surface(
@@ -64,10 +56,7 @@ fun FolderCard(
         color = LumioTheme.colors.surfaceContainerLow,
         border = if (LumioTheme.cardGlassmorphism) androidx.compose.foundation.BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)) else null,
         modifier = baseModifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.CardPressScale)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
+import org.lumio.core.designsystem.theme.tactilePressEffect
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -97,23 +99,11 @@ fun MediaListItem(
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "mediaListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .then(
                 if (isSelected) {
                     Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
@@ -331,23 +321,11 @@ fun MediaDetailedListItem(
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "mediaDetailedListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .then(
                 if (isSelected) {
                     Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
@@ -627,23 +605,11 @@ fun FolderListItem(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "folderListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -712,23 +678,11 @@ fun FolderDetailedListItem(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "folderDetailedListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

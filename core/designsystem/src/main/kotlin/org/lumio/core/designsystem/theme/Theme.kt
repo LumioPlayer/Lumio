@@ -272,4 +272,7 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLumioCustomTypography.current
+
+    val motion: LumioMotion
+        get() = LumioMotion
 }

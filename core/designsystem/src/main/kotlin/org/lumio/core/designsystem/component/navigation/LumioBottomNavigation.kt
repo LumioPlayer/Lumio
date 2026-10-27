@@ -53,8 +53,6 @@ enum class LumioNavDestination(
     VIDEOS("Videos", Icons.Default.Movie, "Navigate to Videos"),
     AUDIO("Audio", Icons.Default.MusicNote, "Navigate to Audio"),
     PROFILE("Profile", Icons.Default.Person, "Navigate to Profile"),
-    HOME("Home", Icons.Default.Home, "Navigate to Home"),
-    LIBRARY("Library", Icons.Default.VideoLibrary, "Navigate to Library"),
     SEARCH("Search", Icons.Default.Search, "Search Media"),
     FAVORITES("Favorites", Icons.Default.Favorite, "Navigate to Favorites"),
     SETTINGS("Settings", Icons.Default.Settings, "Navigate to Settings");

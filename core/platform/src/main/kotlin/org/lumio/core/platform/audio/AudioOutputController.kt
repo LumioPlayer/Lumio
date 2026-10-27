@@ -72,7 +72,15 @@ class AudioOutputController @Inject constructor(
                 dev.type != AudioDeviceInfo.TYPE_TELEPHONY
             }
 
-            val hasExternalAudio = filteredRaw.any {
+            val isInternalSpeaker = { dev: AudioDeviceInfo ->
+                dev.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dev.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE)
+            }
+
+            val hasInternalSpeaker = filteredRaw.any(isInternalSpeaker)
+            val externalDevices = filteredRaw.filterNot(isInternalSpeaker)
+
+            val hasExternalAudio = externalDevices.any {
                 it.type in listOf(
                     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                     AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -82,10 +90,8 @@ class AudioOutputController @Inject constructor(
                 )
             }
 
-            val list = filteredRaw.map { dev ->
+            val externalList = externalDevices.map { dev ->
                 val type = when (dev.type) {
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioDeviceType.SPEAKER
-
                     AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
                     AudioDeviceInfo.TYPE_WIRED_HEADSET -> AudioDeviceType.WIRED_HEADPHONES
 
@@ -103,19 +109,17 @@ class AudioOutputController @Inject constructor(
 
                 val displayName = dev.productName?.toString()?.takeIf { it.isNotBlank() }
                     ?: when (type) {
-                        AudioDeviceType.SPEAKER -> "Phone Speaker"
                         AudioDeviceType.WIRED_HEADPHONES -> "Wired Headphones"
                         AudioDeviceType.BLUETOOTH -> "Bluetooth Audio Device"
                         AudioDeviceType.USB -> "USB Audio Device"
                         AudioDeviceType.OTHER -> "Audio Device (${dev.id})"
+                        else -> "Audio Output"
                     }
 
                 val isSelected = if (currentCommunication != null) {
                     dev.id == currentCommunication.id
-                } else if (hasExternalAudio) {
-                    type in listOf(AudioDeviceType.BLUETOOTH, AudioDeviceType.WIRED_HEADPHONES, AudioDeviceType.USB)
                 } else {
-                    type == AudioDeviceType.SPEAKER
+                    hasExternalAudio && type in listOf(AudioDeviceType.BLUETOOTH, AudioDeviceType.WIRED_HEADPHONES, AudioDeviceType.USB)
                 }
 
                 AudioOutputDevice(
@@ -124,9 +128,27 @@ class AudioOutputController @Inject constructor(
                     type = type,
                     isSelected = isSelected,
                 )
-            }.distinctBy { "${it.type}_${it.name}" }
+            }.distinctBy { "${it.type}_${it.name}_${it.id}" }
 
-            _availableDevices.value = list
+            val resultList = mutableListOf<AudioOutputDevice>()
+            if (hasInternalSpeaker || externalList.isEmpty()) {
+                val isSpeakerSelected = if (currentCommunication != null) {
+                    isInternalSpeaker(currentCommunication)
+                } else {
+                    !hasExternalAudio
+                }
+                resultList.add(
+                    AudioOutputDevice(
+                        id = 0,
+                        name = "Phone Speaker",
+                        type = AudioDeviceType.SPEAKER,
+                        isSelected = isSpeakerSelected,
+                    ),
+                )
+            }
+            resultList.addAll(externalList)
+
+            _availableDevices.value = resultList
         } else {
             _availableDevices.value = listOf(
                 AudioOutputDevice(id = 0, name = "Default Speaker", type = AudioDeviceType.SPEAKER, isSelected = true),
@@ -142,6 +164,10 @@ class AudioOutputController @Inject constructor(
     }
 
     fun selectDevice(device: AudioOutputDevice): Boolean {
+        if (device.type == AudioDeviceType.SPEAKER || device.id == 0) {
+            clearDeviceOverride()
+            return true
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val rawDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             val target = rawDevices.firstOrNull { it.id == device.id }

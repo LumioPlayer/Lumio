@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
+import org.lumio.core.designsystem.theme.tactilePressEffect
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.platform.util.TimeFormatter
@@ -120,23 +122,10 @@ fun MediaCard(
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val baseModifier = if (modifier == Modifier) Modifier.width(format.defaultWidth) else modifier
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "mediaCardScale",
-    )
 
     Column(
         modifier = baseModifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.CardPressScale)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,

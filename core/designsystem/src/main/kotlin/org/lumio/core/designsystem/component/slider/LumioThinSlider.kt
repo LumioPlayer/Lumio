@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
 
 /**
  * Modern, thin, refined slider matching Lumio's cinematic design system.
@@ -46,7 +47,7 @@ fun LumioThinSlider(
     enabled: Boolean = true,
     trackHeight: Dp = 3.dp,
     thumbNormalRadius: Dp = 5.dp,
-    thumbPressedRadius: Dp = 7.5.dp,
+    thumbPressedRadius: Dp = 8.5.dp,
     activeTrackColor: Color = LumioTheme.colors.primary,
     inactiveTrackColor: Color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f),
     thumbColor: Color = LumioTheme.colors.primary,
@@ -66,19 +67,13 @@ fun LumioThinSlider(
 
     val animatedThumbRadius by animateDpAsState(
         targetValue = if (isDragging) thumbPressedRadius else thumbNormalRadius,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = LumioMotion.springBouncy(),
         label = "thumbRadius",
     )
 
     val animatedTrackHeight by animateDpAsState(
         targetValue = if (isDragging) (trackHeight * 1.8f).coerceAtLeast(5.5.dp) else trackHeight,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        animationSpec = LumioMotion.springTactile(),
         label = "trackHeight",
     )
 
