@@ -20,6 +20,12 @@ extern "C" {
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 static constexpr int MAX_FRAME_SLOTS = 16;
+static JavaVM* gVm = nullptr;
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
+    gVm = vm;
+    return JNI_VERSION_1_6;
+}
 
 struct DecoderContext {
     AVCodecContext* codecContext = nullptr;
@@ -42,6 +48,13 @@ struct DecoderContext {
     std::mutex decodeMutex;
 
     ~DecoderContext() {
+        if (surfaceRef && gVm) {
+            JNIEnv* env = nullptr;
+            if (gVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK && env) {
+                env->DeleteGlobalRef(surfaceRef);
+            }
+            surfaceRef = nullptr;
+        }
         if (nativeWindow) {
             ANativeWindow_release(nativeWindow);
             nativeWindow = nullptr;
@@ -215,10 +228,7 @@ Java_org_lumio_native_ffmpeg_FfmpegVideoDecoder_nativeDecode(
             }
         }
         if (slot == -1) {
-            slot = 0;
-            if (ctx->frames[0]) {
-                av_frame_unref(ctx->frames[0]);
-            }
+            return 1;
         }
 
         av_frame_move_ref(ctx->frames[slot], ctx->tempFrame);

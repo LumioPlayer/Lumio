@@ -20,6 +20,15 @@ import org.lumio.core.model.playback.DecoderPriority
 object PermissiveMediaCodecSelector {
 
     private const val TAG = "PermissiveCodecSelector"
+    private val originalProfileLevels = java.util.concurrent.ConcurrentHashMap<String, Array<CodecProfileLevel>>()
+
+    internal fun restoreOriginalProfiles(decoders: List<MediaCodecInfo>) {
+        decoders.forEach { info ->
+            originalProfileLevels[info.name]?.let { original ->
+                info.capabilities?.profileLevels = original
+            }
+        }
+    }
 
     fun create(priority: DecoderPriority): MediaCodecSelector {
         val defaultSelector = MediaCodecSelector.DEFAULT
@@ -40,6 +49,7 @@ object PermissiveMediaCodecSelector {
                 DecoderPriority.FORCE_HARDWARE -> {
                     // Strict hardware only: no profile augmentation
                     val (hw, _) = decoders.partition { it.hardwareAccelerated }
+                    restoreOriginalProfiles(hw)
                     if (hw.isNotEmpty()) hw else decoders
                 }
 
@@ -54,6 +64,7 @@ object PermissiveMediaCodecSelector {
                     // Software mode: software decoders first (without 10-bit injection) followed by
                     // augmented HW decoders as safe fallback if SW cannot render the format
                     val (sw, hw) = decoders.partition { it.softwareOnly || !it.hardwareAccelerated }
+                    restoreOriginalProfiles(sw)
                     val augmentedHw = augmentDecodersWithPermissiveProfiles(hw, mimeType, allowHardware = true, allowSoftware = false)
                     if (sw.isNotEmpty()) sw + augmentedHw else augmentedHw
                 }
@@ -87,6 +98,7 @@ object PermissiveMediaCodecSelector {
 
             try {
                 val existingProfiles = capabilities.profileLevels ?: emptyArray()
+                originalProfileLevels.putIfAbsent(info.name, existingProfiles.copyOf())
                 val hasMain10 = existingProfiles.any {
                     it.profile == CodecProfileLevel.HEVCProfileMain10 ||
                         it.profile == CodecProfileLevel.HEVCProfileMain10HDR10 ||

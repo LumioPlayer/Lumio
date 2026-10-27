@@ -139,4 +139,43 @@ class PermissiveMediaCodecSelectorTest {
         val selector = PermissiveMediaCodecSelector.create(DecoderPriority.FORCE_SOFTWARE)
         assertThat(selector).isNotNull()
     }
+
+    @Test
+    fun `restoreOriginalProfiles restores original profile levels after augmentDecodersWithPermissiveProfiles`() {
+        val hwCapabilities = CodecCapabilities().apply {
+            profileLevels = arrayOf(
+                CodecProfileLevel().apply {
+                    profile = CodecProfileLevel.HEVCProfileMain
+                    level = CodecProfileLevel.HEVCMainTierLevel41
+                },
+            )
+        }
+
+        val hwDecoder = MediaCodecInfo.newInstance(
+            /* name = */ "c2.mtk.hevc.decoder.restoreTest",
+            /* mimeType = */ "video/hevc",
+            /* codecMimeType = */ "video/hevc",
+            /* capabilities = */ hwCapabilities,
+            /* hardwareAccelerated = */ true,
+            /* softwareOnly = */ false,
+            /* vendor = */ true,
+            /* forceDisableAdaptive = */ false,
+            /* forceSecure = */ false,
+        )
+
+        val augmented = PermissiveMediaCodecSelector.augmentDecodersWithPermissiveProfiles(
+            decoders = listOf(hwDecoder),
+            mimeType = "video/hevc",
+            allowHardware = true,
+            allowSoftware = false,
+        )
+
+        assertThat(augmented[0].getProfileLevels().any { it.profile == CodecProfileLevel.HEVCProfileMain10 }).isTrue()
+
+        PermissiveMediaCodecSelector.restoreOriginalProfiles(augmented)
+
+        val restoredProfiles = augmented[0].getProfileLevels()
+        assertThat(restoredProfiles).hasLength(1)
+        assertThat(restoredProfiles[0].profile).isEqualTo(CodecProfileLevel.HEVCProfileMain)
+    }
 }
