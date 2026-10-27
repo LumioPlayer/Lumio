@@ -1,0 +1,363 @@
+package org.lumio.core.platform.cast
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.lumio.core.logging.LumioLog
+import java.io.BufferedOutputStream
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStreamReader
+import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "LocalMediaStreamingServer"
+private const val BUFFER_SIZE = 64 * 1024 // 64KB buffer for smooth streaming
+
+@Singleton
+class LocalMediaStreamingServer @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private var serverSocket: ServerSocket? = null
+    private var serverThread: Thread? = null
+    private var clientExecutor: ExecutorService? = null
+    private val activeClientSockets = ConcurrentHashMap.newKeySet<Socket>()
+
+    @Volatile
+    private var running = false
+
+    @Synchronized
+    fun start(): Int {
+        if (running && serverSocket != null && !serverSocket!!.isClosed) {
+            return serverSocket!!.localPort
+        }
+        stop()
+
+        val ss = ServerSocket(0)
+        ss.reuseAddress = true
+        serverSocket = ss
+        running = true
+        val port = ss.localPort
+
+        val executor = Executors.newCachedThreadPool { r ->
+            Thread(r, "StreamingClientWorker").apply { isDaemon = true }
+        }
+        clientExecutor = executor
+
+        val thread = Thread({
+            LumioLog.i(TAG, "LocalMediaStreamingServer started on port $port")
+            while (running && !ss.isClosed) {
+                try {
+                    val clientSocket = ss.accept()
+                    clientSocket.tcpNoDelay = true
+                    activeClientSockets.add(clientSocket)
+                    executor.execute {
+                        try {
+                            handleClient(clientSocket)
+                        } catch (_: SocketException) {
+                            // Client disconnected / seek aborted stream
+                        } catch (e: Exception) {
+                            LumioLog.w(TAG, "Error serving stream client: ${e.message}")
+                        } finally {
+                            try {
+                                clientSocket.close()
+                            } catch (_: Throwable) {}
+                            activeClientSockets.remove(clientSocket)
+                        }
+                    }
+                } catch (_: SocketException) {
+                    // ServerSocket closed
+                    break
+                } catch (e: Exception) {
+                    if (running) {
+                        LumioLog.w(TAG, "Exception in server accept loop: ${e.message}")
+                    }
+                }
+            }
+            LumioLog.i(TAG, "LocalMediaStreamingServer accept loop terminated")
+        }, "LocalMediaStreamingServer")
+        thread.isDaemon = true
+        serverThread = thread
+        thread.start()
+
+        return port
+    }
+
+    @Synchronized
+    fun stop() {
+        running = false
+        try {
+            serverSocket?.close()
+        } catch (_: Throwable) {}
+        serverSocket = null
+
+        activeClientSockets.forEach { socket ->
+            try {
+                socket.close()
+            } catch (_: Throwable) {}
+        }
+        activeClientSockets.clear()
+
+        clientExecutor?.shutdownNow()
+        clientExecutor = null
+
+        serverThread?.interrupt()
+        serverThread = null
+    }
+
+    fun isRunning(): Boolean = running && serverSocket != null && !serverSocket!!.isClosed
+
+    fun getPort(): Int? = if (isRunning()) serverSocket?.localPort else null
+
+    fun getLocalIpAddress(): String? {
+        try {
+            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            val nonLoopbackIpv4 = mutableListOf<Pair<String, Inet4Address>>()
+
+            for (iface in interfaces) {
+                if (iface.isLoopback || !iface.isUp || iface.isVirtual) continue
+                val addresses = Collections.list(iface.inetAddresses)
+                for (addr in addresses) {
+                    if (!addr.isLoopbackAddress && addr is Inet4Address) {
+                        nonLoopbackIpv4.add(iface.name to addr)
+                    }
+                }
+            }
+
+            // Prefer wlan0 / Wi-Fi interfaces
+            val wifiAddr = nonLoopbackIpv4.firstOrNull { (name, _) ->
+                name.startsWith("wlan", ignoreCase = true) || name.startsWith("ap", ignoreCase = true)
+            }?.second
+
+            if (wifiAddr != null) {
+                return wifiAddr.hostAddress
+            }
+
+            // Prefer eth0 / ethernet interfaces
+            val ethAddr = nonLoopbackIpv4.firstOrNull { (name, _) ->
+                name.startsWith("eth", ignoreCase = true)
+            }?.second
+
+            if (ethAddr != null) {
+                return ethAddr.hostAddress
+            }
+
+            return nonLoopbackIpv4.firstOrNull()?.second?.hostAddress
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Failed to resolve local IP: ${e.message}")
+            return null
+        }
+    }
+
+    fun getStreamUrl(mediaUri: String): String? {
+        val port = getPort() ?: return null
+        val ip = getLocalIpAddress() ?: "127.0.0.1"
+        val encodedUri = URLEncoder.encode(mediaUri, "UTF-8")
+        return "http://$ip:$port/media?uri=$encodedUri"
+    }
+
+    private fun handleClient(socket: Socket) {
+        val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+        val requestLine = reader.readLine() ?: return
+        if (requestLine.isBlank()) return
+
+        val parts = requestLine.split(" ")
+        if (parts.size < 2) return
+        val method = parts[0].uppercase()
+        val path = parts[1]
+
+        if (method != "GET" && method != "HEAD") {
+            sendError(socket.getOutputStream(), 405, "Method Not Allowed")
+            return
+        }
+
+        var rangeHeader: String? = null
+        var line: String? = reader.readLine()
+        while (!line.isNullOrBlank()) {
+            if (line.startsWith("Range:", ignoreCase = true)) {
+                rangeHeader = line.substringAfter(":").trim()
+            }
+            line = reader.readLine()
+        }
+
+        if (!path.startsWith("/media")) {
+            sendError(socket.getOutputStream(), 404, "Not Found")
+            return
+        }
+
+        val rawUri = path.substringAfter("uri=", "").takeIf { it.isNotBlank() }
+        if (rawUri == null) {
+            sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
+            return
+        }
+
+        val mediaUriString = try {
+            URLDecoder.decode(rawUri, "UTF-8")
+        } catch (_: Exception) {
+            rawUri
+        }
+
+        serveMedia(socket, method, mediaUriString, rangeHeader)
+    }
+
+    private fun serveMedia(socket: Socket, method: String, uriString: String, rangeHeader: String?) {
+        val isContentUri = uriString.startsWith("content://")
+        val isFileUri = uriString.startsWith("file://")
+        var pfd: ParcelFileDescriptor? = null
+        var localFile: File? = null
+
+        try {
+            if (isContentUri) {
+                val parsedUri = runCatching { Uri.parse(uriString) }.getOrNull()
+                pfd = parsedUri?.let { runCatching { context.contentResolver.openFileDescriptor(it, "r") }.getOrNull() }
+                if (pfd == null) {
+                    sendError(socket.getOutputStream(), 404, "Content resolver returned null descriptor")
+                    return
+                }
+            } else {
+                val filePath = if (isFileUri) uriString.removePrefix("file://") else uriString
+                val file = File(filePath)
+                if (!file.exists() || !file.canRead()) {
+                    sendError(socket.getOutputStream(), 404, "File not found")
+                    return
+                }
+                localFile = file
+            }
+
+            val totalLength = localFile?.length() ?: pfd?.statSize ?: 0L
+            if (totalLength <= 0L) {
+                sendError(socket.getOutputStream(), 404, "Empty media resource")
+                return
+            }
+
+            val mimeType = if (isContentUri) {
+                runCatching {
+                    val parsedUri = runCatching { Uri.parse(uriString) }.getOrNull()
+                    parsedUri?.let { context.contentResolver.getType(it) }
+                }.getOrNull() ?: guessMimeType(uriString)
+            } else {
+                guessMimeType(uriString)
+            }
+
+            val out = BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE)
+
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                // Parse Range: bytes=start-end or bytes=start-
+                val rangeValue = rangeHeader.removePrefix("bytes=").trim()
+                val parts = rangeValue.split("-")
+                val start = parts[0].toLongOrNull() ?: 0L
+                val end = if (parts.size > 1 && parts[1].isNotBlank()) {
+                    parts[1].toLongOrNull() ?: (totalLength - 1L)
+                } else {
+                    totalLength - 1L
+                }.coerceAtMost(totalLength - 1L)
+
+                if (start > end || start >= totalLength) {
+                    val response = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+                        "Content-Range: bytes */$totalLength\r\n" +
+                        "Connection: close\r\n\r\n"
+                    out.write(response.toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                    return
+                }
+
+                val contentLength = end - start + 1L
+                val header = "HTTP/1.1 206 Partial Content\r\n" +
+                    "Content-Type: $mimeType\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "Content-Range: bytes $start-$end/$totalLength\r\n" +
+                    "Content-Length: $contentLength\r\n" +
+                    "Connection: keep-alive\r\n\r\n"
+                out.write(header.toByteArray(Charsets.US_ASCII))
+
+                if (method == "GET") {
+                    streamBytes(localFile, pfd, start, contentLength, out)
+                }
+                out.flush()
+            } else {
+                // Full content
+                val header = "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: $mimeType\r\n" +
+                    "Content-Length: $totalLength\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "Connection: keep-alive\r\n\r\n"
+                out.write(header.toByteArray(Charsets.US_ASCII))
+
+                if (method == "GET") {
+                    streamBytes(localFile, pfd, 0L, totalLength, out)
+                }
+                out.flush()
+            }
+        } finally {
+            try {
+                pfd?.close()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun streamBytes(
+        file: File?,
+        pfd: ParcelFileDescriptor?,
+        offset: Long,
+        length: Long,
+        out: OutputStream,
+    ) {
+        val fis = file?.let { FileInputStream(it) }
+            ?: pfd?.let { FileInputStream(it.fileDescriptor) }
+            ?: return
+        fis.use { input ->
+            val channel = input.channel
+            channel.position(offset)
+            val buffer = ByteArray(BUFFER_SIZE)
+            var remaining = length
+            while (remaining > 0L) {
+                val toRead = remaining.coerceAtMost(buffer.size.toLong()).toInt()
+                val read = input.read(buffer, 0, toRead)
+                if (read == -1) break
+                out.write(buffer, 0, read)
+                remaining -= read
+            }
+        }
+    }
+
+    private fun sendError(out: OutputStream, code: Int, message: String) {
+        val response = "HTTP/1.1 $code $message\r\n" +
+            "Content-Type: text/plain\r\n" +
+            "Content-Length: ${message.length}\r\n" +
+            "Connection: close\r\n\r\n" +
+            message
+        out.write(response.toByteArray(Charsets.US_ASCII))
+        out.flush()
+    }
+
+    private fun guessMimeType(pathOrUri: String): String {
+        val lower = pathOrUri.lowercase()
+        return when {
+            lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
+            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".avi") -> "video/x-msvideo"
+            lower.endsWith(".ts") -> "video/mp2t"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".aac") -> "audio/aac"
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".ogg") || lower.endsWith(".oga") -> "audio/ogg"
+            else -> "video/mp4"
+        }
+    }
+}

@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.Usb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +40,21 @@ private fun Context.findFragmentActivity(): FragmentActivity? {
     return null
 }
 
-fun showGoogleCastDialog(context: Context) {
-    val activity = context.findFragmentActivity() ?: return
-    try {
+fun showGoogleCastDialog(context: Context): Boolean {
+    val activity = context.findFragmentActivity() ?: return false
+    if (activity.supportFragmentManager.isStateSaved) return false
+    if (activity.supportFragmentManager.findFragmentByTag("MediaRouteControllerDialogFragment") != null ||
+        activity.supportFragmentManager.findFragmentByTag("MediaRouteChooserDialogFragment") != null
+    ) {
+        return true
+    }
+    return try {
         val castContext = CastContext.getSharedInstance(context)
         val session = castContext.sessionManager.currentCastSession
         if (session != null && session.isConnected) {
             val controllerDialog = MediaRouteControllerDialogFragment()
             controllerDialog.show(activity.supportFragmentManager, "MediaRouteControllerDialogFragment")
+            true
         } else {
             val selector = castContext.mergedSelector
             if (selector != null) {
@@ -56,9 +62,14 @@ fun showGoogleCastDialog(context: Context) {
                     routeSelector = selector
                 }
                 chooserDialog.show(activity.supportFragmentManager, "MediaRouteChooserDialogFragment")
+                true
+            } else {
+                false
             }
         }
-    } catch (_: Throwable) {}
+    } catch (_: Throwable) {
+        false
+    }
 }
 
 fun openWirelessDisplaySettings(context: Context) {
@@ -82,6 +93,8 @@ fun ScreencastSheet(
     uiState: PlayerUiState,
     onDismiss: () -> Unit,
     onDisconnectExternalDisplay: () -> Unit = {},
+    onStartCasting: () -> Unit = {},
+    onStopCasting: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -130,17 +143,31 @@ fun ScreencastSheet(
             }
 
             // Active Google Cast
-            if (isCastConnected) {
-                LumioSheetTile(
-                    title = castDeviceName ?: "Google Cast Receiver",
-                    subtitle = "Connected • Tap to open Cast controls",
-                    isSelected = true,
-                    leadingIcon = Icons.Default.CastConnected,
-                    onClick = {
-                        onDismiss()
-                        showGoogleCastDialog(context)
-                    },
-                )
+            if (isCastConnected || uiState.isCastConnected) {
+                val device = castDeviceName ?: uiState.castDeviceName ?: "Google Cast Receiver"
+                if (uiState.isCastingMedia) {
+                    LumioSheetTile(
+                        title = "Casting to $device",
+                        subtitle = "Playing on TV • Tap to Stop Casting",
+                        isSelected = true,
+                        leadingIcon = Icons.Default.CastConnected,
+                        onClick = {
+                            onStopCasting()
+                            onDismiss()
+                        },
+                    )
+                } else {
+                    LumioSheetTile(
+                        title = "Cast to $device",
+                        subtitle = "Ready • Tap to cast this video to TV",
+                        isSelected = true,
+                        leadingIcon = Icons.Default.CastConnected,
+                        onClick = {
+                            onStartCasting()
+                            onDismiss()
+                        },
+                    )
+                }
             }
 
             // Wireless Display (Miracast / Wi-Fi Display / Smart View)
@@ -165,18 +192,14 @@ fun ScreencastSheet(
                         showGoogleCastDialog(context)
                     },
                 )
+            } else {
+                LumioSheetTile(
+                    title = "Google Cast Unavailable",
+                    subtitle = "Google Play Services or Cast framework is not available on this device",
+                    leadingIcon = Icons.Default.Cast,
+                    onClick = {},
+                )
             }
-
-            // Wired HDMI / USB-C DisplayPort
-            LumioSheetTile(
-                title = "Wired Screen (HDMI / USB-C)",
-                subtitle = if (uiState.isExternalDisplayConnected) "Connected" else "Connect via HDMI or USB-C adapter for zero-latency 4K presentation",
-                isSelected = uiState.isExternalDisplayConnected,
-                leadingIcon = Icons.Default.Usb,
-                onClick = {
-                    // Informative tile
-                },
-            )
 
             Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
         }
