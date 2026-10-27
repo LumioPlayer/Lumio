@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
 import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
-import org.lumio.core.designsystem.component.card.getPlaceholderPalette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator

@@ -32,45 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
-import kotlin.math.abs
-
-/**
- * Curated gradient palettes with rich, modern tones and high-contrast accents.
- */
-data class PlaceholderPalette(
-    val topColor: Color,
-    val bottomColor: Color,
-    val accentColor: Color,
-    val watermarkColor: Color = Color.White.copy(alpha = 0.15f),
-)
-
-val PLACEHOLDER_PALETTES = listOf(
-    // 0. Electric Violet to Deep Plum
-    PlaceholderPalette(Color(0xFF4A148C), Color(0xFF1A0033), Color(0xFFE1BEE7)),
-    // 1. Midnight Teal to Deep Pine
-    PlaceholderPalette(Color(0xFF004D40), Color(0xFF001A15), Color(0xFF80CBC4)),
-    // 2. Sunset Crimson to Dark Burgundy
-    PlaceholderPalette(Color(0xFF880E4F), Color(0xFF2B0014), Color(0xFFFF80AB)),
-    // 3. Deep Cobalt to Midnight Navy
-    PlaceholderPalette(Color(0xFF0D47A1), Color(0xFF041530), Color(0xFF90CAF9)),
-    // 4. Burnt Amber to Warm Charcoal
-    PlaceholderPalette(Color(0xFFE65100), Color(0xFF260D00), Color(0xFFFFCC80)),
-    // 5. Emerald Forest to Deep Slate
-    PlaceholderPalette(Color(0xFF1B5E20), Color(0xFF0A220C), Color(0xFFA5D6A7)),
-    // 6. Cyber Azure to Deep Space Blue
-    PlaceholderPalette(Color(0xFF0277BD), Color(0xFF012136), Color(0xFF81D4FA)),
-    // 7. Royal Amethyst to Obsidian
-    PlaceholderPalette(Color(0xFF6A1B9A), Color(0xFF1F0030), Color(0xFFCE93D8)),
-    // 8. Wine Red to Dark Espresso
-    PlaceholderPalette(Color(0xFFB71C1C), Color(0xFF2E0404), Color(0xFFFF8A80)),
-    // 9. Steel Titanium to Obsidian
-    PlaceholderPalette(Color(0xFF37474F), Color(0xFF10171A), Color(0xFFCFD8DC)),
-)
-
-fun getPlaceholderPalette(seed: String): PlaceholderPalette {
-    val hash = abs(seed.hashCode())
-    return PLACEHOLDER_PALETTES[hash % PLACEHOLDER_PALETTES.size]
-}
 
 /**
  * Extracts a clean typographic lettermark from the title, stripping leading track numbers,
@@ -113,9 +74,6 @@ fun MediaArtworkPlaceholder(
     modifier: Modifier = Modifier,
     isCompact: Boolean = false,
 ) {
-    val palette = remember(mediaItem.id, mediaItem.title) {
-        getPlaceholderPalette(mediaItem.id.ifBlank { mediaItem.title })
-    }
     val initial = remember(mediaItem.title) {
         extractMediaInitial(mediaItem.title)
     }

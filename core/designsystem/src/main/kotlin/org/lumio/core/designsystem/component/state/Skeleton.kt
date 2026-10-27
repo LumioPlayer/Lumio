@@ -164,67 +164,6 @@ fun SearchSkeleton(
 }
 
 @Composable
-fun HomeSkeleton(
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        // Hero Skeleton
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(190.dp)
-                .lumioPlaceholder(shape = RoundedCornerShape(16.dp)),
-        )
-
-        // Rail 1 Skeleton
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .width(130.dp)
-                    .height(18.dp)
-                    .lumioPlaceholder(shape = RoundedCornerShape(4.dp)),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(4) {
-                    MediaCardSkeleton(format = CardFormat.LANDSCAPE)
-                }
-            }
-        }
-
-        // Rail 2 Skeleton
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .width(110.dp)
-                    .height(18.dp)
-                    .lumioPlaceholder(shape = RoundedCornerShape(4.dp)),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(4) {
-                    MediaCardSkeleton(format = CardFormat.SQUARE)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun FolderCardSkeleton(
     modifier: Modifier = Modifier,
 ) {
