@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.lumio.core.model.playlist.M3uHelper
 import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.model.media.Folder
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
 import org.lumio.core.model.playlist.Playlist
+import org.lumio.core.model.playlist.SMART_PLAYLIST_CONTINUE_WATCHING
+import org.lumio.core.model.playlist.SMART_PLAYLIST_RECENTLY_ADDED
 import org.lumio.core.model.storage.StorageAuditResult
 import org.lumio.data.database.dao.PlaylistDao
 import org.lumio.data.database.dao.TrashDao
@@ -369,10 +372,109 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override fun getPlaylists(): Flow<List<Playlist>> =
-        playlistDao.getAllPlaylists().map { list -> list.map { it.asExternalModel() } }
+        combine(
+            playlistDao.getAllPlaylistsWithStats(),
+            playlistDao.getAllPlaylistArtworks(),
+            mediaDao.getRecentlyAdded(limit = 20),
+            mediaDao.getContinueWatching(
+                sinceTimestamp = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L,
+                limit = 20,
+            ),
+        ) { statsList, artworks, recentlyAdded, continueWatching ->
+            val userPlaylists = statsList.map { stats ->
+                Playlist(
+                    id = stats.id,
+                    title = stats.title,
+                    description = stats.description,
+                    createdAt = stats.createdAt,
+                    updatedAt = stats.updatedAt,
+                    itemCount = stats.itemCount,
+                    totalDurationMs = stats.totalDurationMs,
+                    isSmart = stats.isSmart,
+                    artworkUris = artworks
+                        .filter { it.playlistId == stats.id }
+                        .map { it.artworkUri }
+                        .filter { it.isNotBlank() }
+                        .take(4),
+                )
+            }
 
-    override fun getPlaylist(id: String): Flow<Playlist?> =
-        playlistDao.getPlaylist(id).map { it?.asExternalModel() }
+            val smartPlaylists = mutableListOf<Playlist>()
+            if (recentlyAdded.isNotEmpty()) {
+                smartPlaylists.add(
+                    Playlist(
+                        id = SMART_PLAYLIST_RECENTLY_ADDED,
+                        title = "Recently Added",
+                        description = "Latest media added to your library",
+                        itemCount = recentlyAdded.size,
+                        totalDurationMs = recentlyAdded.sumOf { it.durationMs },
+                        isSmart = true,
+                        artworkUris = recentlyAdded.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+                    ),
+                )
+            }
+            if (continueWatching.isNotEmpty()) {
+                smartPlaylists.add(
+                    Playlist(
+                        id = SMART_PLAYLIST_CONTINUE_WATCHING,
+                        title = "Continue Watching",
+                        description = "In-progress videos and episodes",
+                        itemCount = continueWatching.size,
+                        totalDurationMs = continueWatching.sumOf { it.durationMs },
+                        isSmart = true,
+                        artworkUris = continueWatching.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+                    ),
+                )
+            }
+
+            smartPlaylists + userPlaylists
+        }
+
+    override fun getPlaylist(id: String): Flow<Playlist?> = when (id) {
+        SMART_PLAYLIST_RECENTLY_ADDED -> mediaDao.getRecentlyAdded(limit = 50).map { items ->
+            Playlist(
+                id = SMART_PLAYLIST_RECENTLY_ADDED,
+                title = "Recently Added",
+                description = "Latest media added to your library",
+                itemCount = items.size,
+                totalDurationMs = items.sumOf { it.durationMs },
+                isSmart = true,
+                artworkUris = items.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+            )
+        }
+        SMART_PLAYLIST_CONTINUE_WATCHING -> mediaDao.getContinueWatching(
+            sinceTimestamp = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L,
+            limit = 50,
+        ).map { items ->
+            Playlist(
+                id = SMART_PLAYLIST_CONTINUE_WATCHING,
+                title = "Continue Watching",
+                description = "In-progress videos and episodes",
+                itemCount = items.size,
+                totalDurationMs = items.sumOf { it.durationMs },
+                isSmart = true,
+                artworkUris = items.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+            )
+        }
+        else -> combine(
+            playlistDao.getPlaylistWithStats(id),
+            playlistDao.getPlaylistArtworks(id),
+        ) { stats, artworks ->
+            stats?.let {
+                Playlist(
+                    id = it.id,
+                    title = it.title,
+                    description = it.description,
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt,
+                    itemCount = it.itemCount,
+                    totalDurationMs = it.totalDurationMs,
+                    isSmart = it.isSmart,
+                    artworkUris = artworks.filter { uri -> uri.isNotBlank() }.take(4),
+                )
+            }
+        }
+    }
 
     override suspend fun createPlaylist(title: String, description: String?): String =
         createPlaylistWithMedia(title, emptyList(), description)
@@ -406,6 +508,7 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun renamePlaylist(id: String, newTitle: String) = withContext(ioDispatcher) {
+        if (id == SMART_PLAYLIST_RECENTLY_ADDED || id == SMART_PLAYLIST_CONTINUE_WATCHING) return@withContext
         val trimmed = newTitle.trim()
         if (trimmed.isNotBlank()) {
             playlistDao.renamePlaylist(id, trimmed)
@@ -413,6 +516,7 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override suspend fun deletePlaylist(id: String) = withContext(ioDispatcher) {
+        if (id == SMART_PLAYLIST_RECENTLY_ADDED || id == SMART_PLAYLIST_CONTINUE_WATCHING) return@withContext
         playlistDao.deletePlaylist(id)
     }
 
@@ -454,8 +558,39 @@ class DefaultMediaRepository @Inject constructor(
         }
     }
 
-    override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
-        playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
+    override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = when (playlistId) {
+        SMART_PLAYLIST_RECENTLY_ADDED -> mediaDao.getRecentlyAdded(limit = 50).map { list -> list.map { it.asExternalModel() } }
+        SMART_PLAYLIST_CONTINUE_WATCHING -> mediaDao.getContinueWatching(
+            sinceTimestamp = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L,
+            limit = 50,
+        ).map { list -> list.map { it.asExternalModel() } }
+        else -> playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
+    }
+
+    override suspend fun importM3uPlaylist(title: String, m3uContent: String): String = withContext(ioDispatcher) {
+        val parsed = M3uHelper.parseM3u(m3uContent, fallbackTitle = title)
+        val allMediaEntities = mediaDao.getAllMediaItems().first()
+        val mediaItemIds = mutableListOf<String>()
+
+        for (track in parsed.tracks) {
+            val trackFilename = track.pathOrUrl.substringAfterLast('/')
+            val match = allMediaEntities.firstOrNull { media ->
+                media.path.equals(track.pathOrUrl, ignoreCase = true) ||
+                    media.uri.equals(track.pathOrUrl, ignoreCase = true) ||
+                    (trackFilename.isNotBlank() && media.path.substringAfterLast('/').equals(trackFilename, ignoreCase = true)) ||
+                    media.title.equals(track.title, ignoreCase = true)
+            }
+            if (match != null) {
+                mediaItemIds.add(match.id)
+            }
+        }
+
+        createPlaylistWithMedia(
+            title = parsed.title.ifBlank { title },
+            mediaItemIds = mediaItemIds.distinct(),
+            description = "Imported from M3U (${mediaItemIds.size} tracks matched)",
+        )
+    }
 
     // --- Trash (Deprecated - direct permanent deletion used) ---
     override fun getTrashItems(): Flow<List<MediaItem>> = kotlinx.coroutines.flow.flowOf(emptyList())

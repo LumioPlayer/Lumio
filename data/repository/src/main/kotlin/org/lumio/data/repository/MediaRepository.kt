@@ -41,6 +41,7 @@ interface MediaRepository {
     suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String)
     suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int)
     fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
+    suspend fun importM3uPlaylist(title: String, m3uContent: String): String = ""
 
     // Trash (7-day safety net)
     fun getTrashItems(): Flow<List<MediaItem>>

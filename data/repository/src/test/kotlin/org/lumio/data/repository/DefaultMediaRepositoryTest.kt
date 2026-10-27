@@ -15,6 +15,8 @@ import org.lumio.data.database.dao.FavoriteDao
 import org.lumio.data.database.dao.FolderDao
 import org.lumio.data.database.dao.MediaDao
 import org.lumio.data.database.dao.PlaybackPositionDao
+import org.lumio.data.database.dao.PlaylistArtworkEntry
+import org.lumio.data.database.dao.PlaylistWithStats
 import org.lumio.data.database.entity.MediaItemEntity
 import org.lumio.data.database.entity.asEntity
 import org.lumio.data.mediastore.MediaStoreScanner
@@ -53,6 +55,8 @@ class DefaultMediaRepositoryTest {
     fun setUp() {
         coEvery { mockTrashDao.getTrashedIds() } returns flowOf(emptyList())
         coEvery { mockMediaDao.getAllMediaItems() } returns flowOf(emptyList())
+        coEvery { mockMediaDao.getRecentlyAdded(any()) } returns flowOf(emptyList())
+        coEvery { mockMediaDao.getContinueWatching(any(), any(), any(), any()) } returns flowOf(emptyList())
         repository = createRepository()
     }
 
@@ -120,5 +124,110 @@ class DefaultMediaRepositoryTest {
         coVerify { mockFavoriteDao.removeFavorite("media-1") }
         coVerify { mockHistoryDao.deleteHistoryForMedia("media-1") }
         coVerify { mockThumbnailCache.remove("media-1") }
+    }
+
+    @Test
+    fun getPlaylists_combinesStatsAndArtworkCollage() = runTest(testDispatcher) {
+        val stats = listOf(
+            PlaylistWithStats(
+                id = "pl-1",
+                title = "Driving Beats",
+                description = "Synthwave and rock",
+                createdAt = 1000L,
+                updatedAt = 2000L,
+                isSmart = false,
+                itemCount = 6,
+                totalDurationMs = 720000L,
+            ),
+        )
+        val artworks = listOf(
+            PlaylistArtworkEntry(playlistId = "pl-1", artworkUri = "content://media/1"),
+            PlaylistArtworkEntry(playlistId = "pl-1", artworkUri = "content://media/2"),
+            PlaylistArtworkEntry(playlistId = "pl-1", artworkUri = "content://media/3"),
+            PlaylistArtworkEntry(playlistId = "pl-1", artworkUri = "content://media/4"),
+            PlaylistArtworkEntry(playlistId = "pl-1", artworkUri = "content://media/5"),
+        )
+        coEvery { mockPlaylistDao.getAllPlaylistsWithStats() } returns flowOf(stats)
+        coEvery { mockPlaylistDao.getAllPlaylistArtworks() } returns flowOf(artworks)
+
+        val result = repository.getPlaylists().first()
+
+        assertThat(result).hasSize(1)
+        assertThat(result[0].id).isEqualTo("pl-1")
+        assertThat(result[0].itemCount).isEqualTo(6)
+        assertThat(result[0].totalDurationMs).isEqualTo(720000L)
+        assertThat(result[0].artworkUris).containsExactly(
+            "content://media/1",
+            "content://media/2",
+            "content://media/3",
+            "content://media/4",
+        ).inOrder()
+    }
+
+    @Test
+    fun getPlaylist_combinesStatsAndArtworks() = runTest(testDispatcher) {
+        val stats = PlaylistWithStats(
+            id = "pl-2",
+            title = "Chill Study",
+            description = null,
+            createdAt = 1000L,
+            updatedAt = 2000L,
+            itemCount = 2,
+            totalDurationMs = 300000L,
+        )
+        val artworks = listOf("content://media/10", "content://media/11")
+        coEvery { mockPlaylistDao.getPlaylistWithStats("pl-2") } returns flowOf(stats)
+        coEvery { mockPlaylistDao.getPlaylistArtworks("pl-2") } returns flowOf(artworks)
+
+        val result = repository.getPlaylist("pl-2").first()
+
+        assertThat(result).isNotNull()
+        assertThat(result?.id).isEqualTo("pl-2")
+        assertThat(result?.itemCount).isEqualTo(2)
+        assertThat(result?.totalDurationMs).isEqualTo(300000L)
+        assertThat(result?.artworkUris).containsExactly(
+            "content://media/10",
+            "content://media/11",
+        ).inOrder()
+    }
+
+    @Test
+    fun importM3uPlaylist_matchesTracksAndCreatesPlaylist() = runTest(testDispatcher) {
+        val mediaEntity1 = MediaItemEntity(
+            id = "track-1",
+            title = "Midnight City",
+            durationMs = 240000L,
+            sizeBytes = 1000L,
+            width = null,
+            height = null,
+            container = "mp3",
+            videoCodec = null,
+            audioCodec = "mp3",
+            hdrFormat = null,
+            frameRate = null,
+            bitrate = null,
+            addedAt = 1000L,
+            modifiedAt = 1000L,
+            lastPlayedAt = null,
+            folderId = "music",
+            path = "/storage/emulated/0/Music/Midnight_City.mp3",
+            uri = "content://media/1",
+        )
+        coEvery { mockMediaDao.getAllMediaItems() } returns flowOf(listOf(mediaEntity1))
+        coEvery { mockPlaylistDao.upsertPlaylist(any()) } returns Unit
+        coEvery { mockPlaylistDao.insertEntries(any()) } returns Unit
+
+        val m3u = """
+            #EXTM3U
+            #PLAYLIST:Synthwave Hits
+            #EXTINF:240,M83 - Midnight City
+            /storage/emulated/0/Music/Midnight_City.mp3
+        """.trimIndent()
+
+        val createdId = repository.importM3uPlaylist("My Playlist", m3u)
+
+        assertThat(createdId).isNotEmpty()
+        coVerify { mockPlaylistDao.upsertPlaylist(match { it.title == "Synthwave Hits" }) }
+        coVerify { mockPlaylistDao.insertEntries(match { it.size == 1 && it[0].mediaItemId == "track-1" }) }
     }
 }
