@@ -34,6 +34,8 @@ interface PlaybackEngine {
         get() = kotlinx.coroutines.flow.MutableStateFlow(emptyList())
     val currentCuesText: StateFlow<String?>
         get() = kotlinx.coroutines.flow.MutableStateFlow(null)
+    val currentCueBitmap: StateFlow<Any?>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(null)
     val userMessages: SharedFlow<String>
         get() = kotlinx.coroutines.flow.MutableSharedFlow()
     val isAudioOnlyMode: StateFlow<Boolean>

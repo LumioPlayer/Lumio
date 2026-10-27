@@ -39,6 +39,12 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableIsAudioOnlyMode = MutableStateFlow(false)
     override val isAudioOnlyMode: StateFlow<Boolean> = mutableIsAudioOnlyMode.asStateFlow()
 
+    val mutableCurrentCuesText = MutableStateFlow<String?>(null)
+    override val currentCuesText: StateFlow<String?> = mutableCurrentCuesText.asStateFlow()
+
+    val mutableCurrentCueBitmap = MutableStateFlow<Any?>(null)
+    override val currentCueBitmap: StateFlow<Any?> = mutableCurrentCueBitmap.asStateFlow()
+
     override fun setAudioOnlyMode(enabled: Boolean) {
         mutableIsAudioOnlyMode.value = enabled
         if (enabled) {

@@ -163,12 +163,17 @@ class Media3PlaybackEngine @Inject constructor(
     private val _currentCuesText = MutableStateFlow<String?>(null)
     override val currentCuesText: StateFlow<String?> = _currentCuesText.asStateFlow()
 
+    private val _currentCueBitmap = MutableStateFlow<Any?>(null)
+    override val currentCueBitmap: StateFlow<Any?> = _currentCueBitmap.asStateFlow()
+
     private val _userMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     override val userMessages: SharedFlow<String> = _userMessages.asSharedFlow()
 
     private val attemptedDecoderPriorities = java.util.concurrent.ConcurrentHashMap.newKeySet<org.lumio.core.model.playback.DecoderPriority>()
     @Volatile
     private var lastLoadedMediaId: String? = null
+    private var pendingSelectedAudioTrackId: String? = null
+    private var pendingSelectedSubtitleTrackId: String? = null
 
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
@@ -660,7 +665,9 @@ class Media3PlaybackEngine @Inject constructor(
                 .joinToString("\n")
                 .trim()
                 .ifBlank { null }
+            val bitmap = cueGroup.cues.firstOrNull { it.bitmap != null }?.bitmap
             _currentCuesText.value = text
+            _currentCueBitmap.value = bitmap
         }
 
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -762,7 +769,7 @@ class Media3PlaybackEngine @Inject constructor(
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
 
             // Video Decoder Fallback: resilient multi-tier escalation (like MX Player)
-            if (isRecoverablePlaybackError && currentMediaId != null && !isAudioFailure) {
+            if (isRecoverablePlaybackError && currentMediaId != null && !isAudioFailure && !isManualDecoderOverride) {
                 val currentPriority = _decoderPriority.value
                 attemptedDecoderPriorities.add(currentPriority)
 
@@ -1023,7 +1030,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setContentType(audioContentType)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        player.setAudioAttributes(updatedAudioAttributes, false)
+        player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         _queue.value = emptyList()
@@ -1166,7 +1173,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setContentType(audioContentType)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        player.setAudioAttributes(updatedAudioAttributes, false)
+        player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
@@ -1208,7 +1215,7 @@ class Media3PlaybackEngine @Inject constructor(
                     .setUsage(C.USAGE_MEDIA)
                     .build()
             }
-            _player?.setAudioAttributes(attrs, false)
+            _player?.setAudioAttributes(attrs, true)
             if (isInCall) {
                 try {
                     val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -1465,6 +1472,8 @@ class Media3PlaybackEngine @Inject constructor(
         _state.value = PlaybackState.Idle
         _currentMedia.value = null
         _chapterFractions.value = emptyList()
+        _currentCuesText.value = null
+        _currentCueBitmap.value = null
         try {
             context.stopService(Intent(context, LumioPlaybackService::class.java))
         } catch (e: Exception) {}
@@ -1500,6 +1509,8 @@ class Media3PlaybackEngine @Inject constructor(
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
             _tracks.value = _tracks.value.copy(selectedSubtitleTrackId = null)
+            _currentCuesText.value = null
+            _currentCueBitmap.value = null
         } else {
             val tracks = player.currentTracks
             for (groupIndex in 0 until tracks.groups.size) {
@@ -1679,9 +1690,9 @@ class Media3PlaybackEngine @Inject constructor(
 
             // Step 5: Reload media item at the exact saved position and resume
             if (currentItem != null) {
+                pendingSelectedAudioTrackId = audioTrackId
+                pendingSelectedSubtitleTrackId = subTrackId
                 load(currentItem, currentQueue, currentPos)
-                if (audioTrackId != null) selectAudioTrack(audioTrackId)
-                if (subTrackId != null) selectSubtitleTrack(subTrackId)
                 if (wasPlaying) play()
             }
         }
@@ -1718,6 +1729,8 @@ class Media3PlaybackEngine @Inject constructor(
             _player = null
         }
         _audioSessionId.value = 0
+        _currentCuesText.value = null
+        _currentCueBitmap.value = null
         _state.value = PlaybackState.Idle
     }
 
@@ -1817,6 +1830,19 @@ class Media3PlaybackEngine @Inject constructor(
             selectedAudioTrackId = selectedAudioId,
             selectedSubtitleTrackId = selectedSubtitleId,
         )
+
+        pendingSelectedAudioTrackId?.let { targetId ->
+            if (audioList.any { it.id == targetId }) {
+                pendingSelectedAudioTrackId = null
+                selectAudioTrack(targetId)
+            }
+        }
+        pendingSelectedSubtitleTrackId?.let { targetId ->
+            if (targetId == "off" || subtitleList.any { it.id == targetId }) {
+                pendingSelectedSubtitleTrackId = null
+                selectSubtitleTrack(targetId)
+            }
+        }
     }
 
     private fun startPositionTicker() {
