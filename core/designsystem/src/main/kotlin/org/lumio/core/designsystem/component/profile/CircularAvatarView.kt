@@ -46,6 +46,7 @@ fun getAvatarPresetIcon(id: String): ImageVector = when (id) {
 fun CircularAvatarView(
     avatarId: String,
     customAvatarUri: String? = null,
+    frameId: String = "none",
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     showBorderRing: Boolean = false,
@@ -60,40 +61,46 @@ fun CircularAvatarView(
         Modifier.border(1.2.dp, ringColor, CircleShape)
     } else Modifier
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .then(borderModifier)
-            .clip(CircleShape),
-        contentAlignment = Alignment.Center,
+    AvatarFrameDecoration(
+        frameId = frameId,
+        size = size,
+        modifier = modifier,
     ) {
-        if (!customAvatarUri.isNullOrBlank()) {
-            AsyncImage(
-                model = customAvatarUri,
-                contentDescription = "Profile Avatar",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            val gradient = Brush.verticalGradient(
-                listOf(
-                    Color(0xFF2C2C32),
-                    Color(0xFF161619),
-                ),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(gradient)
-                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = getAvatarPresetIcon(preset.id),
-                    contentDescription = preset.name,
-                    tint = iconTint ?: Color(0xFFF4F4F5),
-                    modifier = Modifier.size(size * 0.48f),
+        Box(
+            modifier = Modifier
+                .size(size)
+                .then(borderModifier)
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!customAvatarUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = customAvatarUri,
+                    contentDescription = "Profile Avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            } else {
+                val gradient = Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF2C2C32),
+                        Color(0xFF161619),
+                    ),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(gradient)
+                        .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = getAvatarPresetIcon(preset.id),
+                        contentDescription = preset.name,
+                        tint = iconTint ?: Color(0xFFF4F4F5),
+                        modifier = Modifier.size(size * 0.48f),
+                    )
+                }
             }
         }
     }

@@ -35,9 +35,21 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import org.lumio.core.designsystem.component.profile.AvatarFrames
+import org.lumio.core.designsystem.component.profile.AvatarFrameDecoration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,6 +105,9 @@ data class LibraryStats(
     val favoriteCount: Int = 0,
     val playlistCount: Int = 0,
     val historyCount: Int = 0,
+    val totalWatchTimeMs: Long = 0L,
+    val totalStorageBytes: Long = 0L,
+    val has4kMedia: Boolean = false,
 )
 
 @HiltViewModel
@@ -114,6 +129,9 @@ class ProfileViewModel @Inject constructor(
         mediaRepository.getPlaylists(),
         mediaRepository.getWatchHistory(),
     ) { all, favs, playlists, history ->
+        val totalWatchTime = history.sumOf { it.durationMs }
+        val totalStorage = all.sumOf { it.sizeBytes }
+        val has4k = all.any { it.isVideo && ((it.width ?: 0) >= 3840 || (it.height ?: 0) >= 2160) }
         LibraryStats(
             totalMediaCount = all.size,
             videoCount = all.count { it.isVideo },
@@ -121,6 +139,9 @@ class ProfileViewModel @Inject constructor(
             favoriteCount = favs.size,
             playlistCount = playlists.size,
             historyCount = history.size,
+            totalWatchTimeMs = totalWatchTime,
+            totalStorageBytes = totalStorage,
+            has4kMedia = has4k,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -141,6 +162,18 @@ class ProfileViewModel @Inject constructor(
     fun updateProfile(username: String, avatarId: String, customAvatarUri: String? = null) {
         viewModelScope.launch {
             userDataRepository.updateProfile(username.trim(), avatarId, customAvatarUri)
+        }
+    }
+
+    fun setCoverImageUri(uri: String?) {
+        viewModelScope.launch {
+            userDataRepository.setCoverImageUri(uri)
+        }
+    }
+
+    fun setAvatarFrameId(frameId: String) {
+        viewModelScope.launch {
+            userDataRepository.setAvatarFrameId(frameId)
         }
     }
 
@@ -194,6 +227,7 @@ fun ProfileRoute(
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onCustomizeClick: () -> Unit = {},
+    onStreamClick: () -> Unit = {},
     onPlayStream: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -205,6 +239,8 @@ fun ProfileRoute(
         preferences = prefs,
         stats = stats,
         onUpdateProfile = viewModel::updateProfile,
+        onSetCoverImageUri = viewModel::setCoverImageUri,
+        onSetAvatarFrameId = viewModel::setAvatarFrameId,
         onSaveRecentStream = viewModel::addRecentStream,
         onRemoveRecentStream = viewModel::removeRecentStream,
         onSetCustomAccentColor = viewModel::setCustomAccentColor,
@@ -217,6 +253,7 @@ fun ProfileRoute(
         onHistoryClick = onHistoryClick,
         onSettingsClick = onSettingsClick,
         onCustomizeClick = onCustomizeClick,
+        onStreamClick = onStreamClick,
         onPlayStream = onPlayStream,
         modifier = modifier,
     )
@@ -228,6 +265,8 @@ fun ProfileScreen(
     preferences: UserPreferences,
     stats: LibraryStats = LibraryStats(),
     onUpdateProfile: (username: String, avatarId: String, customAvatarUri: String?) -> Unit,
+    onSetCoverImageUri: (String?) -> Unit = {},
+    onSetAvatarFrameId: (String) -> Unit = {},
     onSaveRecentStream: (String) -> Unit = {},
     onRemoveRecentStream: (String) -> Unit = {},
     onSetCustomAccentColor: (String?) -> Unit,
@@ -240,6 +279,7 @@ fun ProfileScreen(
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onCustomizeClick: () -> Unit = {},
+    onStreamClick: () -> Unit = {},
     onPlayStream: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -268,9 +308,11 @@ fun ProfileScreen(
             currentUsername = username,
             currentAvatarId = avatarId,
             currentCustomUri = customAvatarUri,
+            currentFrameId = preferences.profile.avatarFrameId,
             onDismiss = { showEditProfileSheet = false },
-            onSave = { newName, newAvatarId, newCustomUri ->
+            onSave = { newName, newAvatarId, newCustomUri, newFrameId ->
                 onUpdateProfile(newName, newAvatarId, newCustomUri)
+                onSetAvatarFrameId(newFrameId)
                 showEditProfileSheet = false
             },
         )
@@ -290,102 +332,191 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            // Instagram-style Profile Header (Direct on background, no card container, no edit container)
+            // Cover Image Banner & Overlapping Profile Header
             item {
-                Row(
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val coverPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.PickVisualMedia(),
+                ) { uri ->
+                    if (uri != null) {
+                        val saved = org.lumio.core.platform.storage.WallpaperStorageHelper.saveCustomCover(context, uri)
+                        onSetCoverImageUri(saved ?: uri.toString())
+                    }
+                }
+
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(bottom = 8.dp),
                 ) {
-                    CircularAvatarView(
-                        avatarId = avatarId,
-                        customAvatarUri = customAvatarUri,
-                        size = 64.dp,
-                        showBorderRing = true,
-                        ringColor = LumioTheme.colors.outlineVariant,
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // 1. Cover Banner (165dp height)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(165.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            LumioTheme.colors.primary.copy(alpha = 0.50f),
+                                            Color(0xFF221E36),
+                                            Color(0xFF13111C),
+                                        )
+                                    )
+                                ),
+                        ) {
+                            if (!preferences.profile.coverImageUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = preferences.profile.coverImageUri,
+                                    contentDescription = "Profile Cover",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
 
-                    Spacer(modifier = Modifier.width(16.dp))
+                            // Dark overlay gradient for legibility
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.68f),
+                                            )
+                                        )
+                                    ),
+                            )
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = username,
-                            style = LumioTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
-                            ),
-                            color = LumioTheme.colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Offline Persona • 100% Private",
-                            style = LumioTheme.typography.bodySmall.copy(
-                                fontSize = 12.5.sp,
-                            ),
-                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
-                        )
+                            // Quick Cover Edit Action (Bottom right of cover)
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.65f),
+                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        coverPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhotoCamera,
+                                        contentDescription = "Cover Image",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (preferences.profile.coverImageUri != null) "Edit Cover" else "Add Cover",
+                                        style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Spacing for avatar overlap
+                        Spacer(modifier = Modifier.height(36.dp))
+
+                        // User metadata row below cover
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = username,
+                                    style = LumioTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 22.sp,
+                                    ),
+                                    color = LumioTheme.colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val currentFrame = AvatarFrames.getPreset(preferences.profile.avatarFrameId)
+                                    if (currentFrame != AvatarFrames.NONE) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = LumioTheme.colors.primary.copy(alpha = 0.15f),
+                                            modifier = Modifier.padding(end = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = currentFrame.name,
+                                                style = LumioTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 10.5.sp,
+                                                ),
+                                                color = LumioTheme.colors.primary,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Offline Persona • 100% Private",
+                                        style = LumioTheme.typography.bodySmall.copy(
+                                            fontSize = 12.sp,
+                                        ),
+                                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
+                                    )
+                                }
+                            }
+
+                            // Edit Profile Action
+                            IconButton(
+                                onClick = { showEditProfileSheet = true },
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(LumioTheme.colors.surfaceContainerLow),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Profile",
+                                    tint = LumioTheme.colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
 
-                    // Direct uncontained edit action
-                    IconButton(
-                        onClick = { showEditProfileSheet = true },
+                    // 2. Avatar overlapping bottom of cover (offset)
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 14.dp)
+                            .offset(y = 120.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Profile",
-                            tint = LumioTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                        CircularAvatarView(
+                            avatarId = avatarId,
+                            customAvatarUri = customAvatarUri,
+                            frameId = preferences.profile.avatarFrameId,
+                            size = 72.dp,
+                            showBorderRing = true,
+                            ringColor = LumioTheme.colors.background,
                         )
                     }
                 }
             }
 
-            // Quick Insights / Library Stats Card
+            // Quick Insights / Bento Stats Showcase
             item {
-                Surface(
-                    shape = LumioTheme.customShapes.cardLarge,
-                    color = LumioTheme.colors.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 14.dp, horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ProfileStatItem(
-                            count = stats.videoCount,
-                            label = "Videos",
-                            icon = Icons.Default.VideoLibrary,
-                        )
-                        ProfileStatDivider()
-                        ProfileStatItem(
-                            count = stats.audioCount,
-                            label = "Audio",
-                            icon = Icons.Default.MusicNote,
-                        )
-                        ProfileStatDivider()
-                        ProfileStatItem(
-                            count = stats.favoriteCount,
-                            label = "Favorites",
-                            icon = Icons.Default.Favorite,
-                            onClick = onFavoritesClick,
-                        )
-                        ProfileStatDivider()
-                        ProfileStatItem(
-                            count = stats.playlistCount,
-                            label = "Playlists",
-                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                            onClick = onPlaylistsClick,
-                        )
-                    }
-                }
+                ProfileBentoStatsSection(
+                    stats = stats,
+                    onPlaylistsClick = onPlaylistsClick,
+                    onFavoritesClick = onFavoritesClick,
+                )
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
@@ -394,9 +525,9 @@ fun ProfileScreen(
                 ProfileSectionGroup(header = "Streaming") {
                     ProfileClickableItem(
                         icon = Icons.Default.Language,
-                        title = "+ New Stream",
-                        subtitle = "Stream live network URLs (HLS, RTSP, M3U, MP4)",
-                        onClick = { showStreamDialog = true },
+                        title = "Network Streams Hub",
+                        subtitle = "Live feeds, IPTV playlists & direct streaming",
+                        onClick = onStreamClick,
                     )
                 }
             }
@@ -409,37 +540,42 @@ fun ProfileScreen(
                             .fillMaxWidth()
                             .padding(top = 18.dp, bottom = 4.dp),
                     ) {
-                        Text(
-                            text = "RECENT STREAMS",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.8.sp,
-                                fontSize = 11.sp,
-                            ),
-                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(bottom = 8.dp, start = 4.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp, start = 4.dp, end = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "RECENT STREAMS",
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.8.sp,
+                                    fontSize = 11.sp,
+                                ),
+                                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.65f),
+                            )
+                            Text(
+                                text = "View all",
+                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.primary,
+                                modifier = Modifier.clickable(onClick = onStreamClick),
+                            )
+                        }
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
                             items(preferences.profile.recentStreams, key = { it }) { streamUrl ->
-                                val isM3u = streamUrl.contains(".m3u", ignoreCase = true)
-                                val icon = if (isM3u) Icons.Default.LiveTv else Icons.Default.Language
-                                val title = remember(streamUrl) {
-                                    try {
-                                        val uri = android.net.Uri.parse(streamUrl)
-                                        val segment = uri.lastPathSegment
-                                        if (!segment.isNullOrBlank()) {
-                                            segment.substringBeforeLast('.').ifBlank { segment }
-                                        } else {
-                                            uri.host ?: streamUrl
-                                        }
-                                    } catch (_: Throwable) {
-                                        streamUrl.substringAfterLast('/').substringBeforeLast('.').ifBlank { streamUrl }
-                                    }
+                                val parsedStream = remember(streamUrl) {
+                                    org.lumio.core.model.media.SavedStream.fromSerialized(streamUrl)
                                 }
+                                val isM3u = parsedStream.protocol.contains("IPTV", ignoreCase = true) ||
+                                    parsedStream.url.contains(".m3u", ignoreCase = true)
+                                val icon = if (isM3u) Icons.Default.LiveTv else Icons.Default.Language
+                                val title = parsedStream.displayTitle
 
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -450,10 +586,10 @@ fun ProfileScreen(
                                         .clickable {
                                             onPlayStream(
                                                 MediaItem(
-                                                    id = streamUrl,
+                                                    id = parsedStream.url,
                                                     title = title,
-                                                    uri = streamUrl,
-                                                    path = streamUrl,
+                                                    uri = parsedStream.url,
+                                                    path = parsedStream.url,
                                                     mimeType = "video/*",
                                                 ),
                                             )
@@ -641,19 +777,291 @@ private fun ProfileClickableItem(
     }
 }
 
+fun formatStorageSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return if (gb >= 1.0) {
+        String.format(java.util.Locale.US, "%.1f GB", gb)
+    } else {
+        String.format(java.util.Locale.US, "%.0f MB", mb)
+    }
+}
+
+fun formatPlayTime(ms: Long): String {
+    val totalSec = ms / 1000L
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+}
+
+@Composable
+private fun ProfileBentoStatsSection(
+    stats: LibraryStats,
+    onPlaylistsClick: () -> Unit,
+    onFavoritesClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        // Upper Bento Row: Total Watch Time & Storage Handled
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Watch Time Tile
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = LumioTheme.colors.surfaceContainerLow,
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(LumioTheme.colors.primary.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Play Time",
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = formatPlayTime(stats.totalWatchTimeMs),
+                        style = LumioTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                        ),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                }
+            }
+
+            // Storage Footprint Tile
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = LumioTheme.colors.surfaceContainerLow,
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF00E5FF).copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SdStorage,
+                                contentDescription = null,
+                                tint = Color(0xFF00E5FF),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Storage Handled",
+                            style = LumioTheme.typography.labelSmall,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = formatStorageSize(stats.totalStorageBytes),
+                        style = LumioTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                        ),
+                        color = LumioTheme.colors.onSurface,
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Lower Bento Card: Counts & Format Distribution Bar
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = LumioTheme.colors.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "LIBRARY OVERVIEW",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                            fontSize = 11.sp,
+                        ),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                    Text(
+                        text = "${stats.totalMediaCount} items total",
+                        style = LumioTheme.typography.labelSmall,
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Ratio bar
+                val totalCount = (stats.videoCount + stats.audioCount).coerceAtLeast(1)
+                val videoWeight = (stats.videoCount.toFloat() / totalCount).coerceIn(0.05f, 0.95f)
+                val audioWeight = 1f - videoWeight
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(LumioTheme.colors.surfaceContainerHighest),
+                ) {
+                    if (stats.videoCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(videoWeight)
+                                .fillMaxHeight()
+                                .background(LumioTheme.colors.primary),
+                        )
+                    }
+                    if (stats.audioCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(if (stats.videoCount > 0) audioWeight else 1f)
+                                .fillMaxHeight()
+                                .background(Color(0xFF00E5FF)),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Counts row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProfileStatItem(
+                        count = stats.videoCount,
+                        label = "Videos",
+                        icon = Icons.Default.VideoLibrary,
+                    )
+                    ProfileStatDivider()
+                    ProfileStatItem(
+                        count = stats.audioCount,
+                        label = "Audio",
+                        icon = Icons.Default.MusicNote,
+                    )
+                    ProfileStatDivider()
+                    ProfileStatItem(
+                        count = stats.favoriteCount,
+                        label = "Favorites",
+                        icon = Icons.Default.Favorite,
+                        onClick = onFavoritesClick,
+                    )
+                    ProfileStatDivider()
+                    ProfileStatItem(
+                        count = stats.playlistCount,
+                        label = "Playlists",
+                        icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                        onClick = onPlaylistsClick,
+                    )
+                }
+
+                // Media Persona Badges row
+                val showBadges = stats.has4kMedia || stats.audioCount > 0 || stats.videoCount >= 5
+                if (showBadges) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (stats.has4kMedia) {
+                            PersonaBadge(label = "4K HDR Enthusiast", icon = Icons.Default.WorkspacePremium, color = Color(0xFFFFD700))
+                        }
+                        if (stats.audioCount > 0) {
+                            PersonaBadge(label = "Audiophile", icon = Icons.Default.MusicNote, color = Color(0xFF00E5FF))
+                        }
+                        if (stats.videoCount >= 5) {
+                            PersonaBadge(label = "Cinephile", icon = Icons.Default.VideoLibrary, color = LumioTheme.colors.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonaBadge(
+    label: String,
+    icon: ImageVector,
+    color: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(0.8.dp, color.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                color = color,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditProfileBottomSheet(
     currentUsername: String,
     currentAvatarId: String,
     currentCustomUri: String?,
+    currentFrameId: String,
     onDismiss: () -> Unit,
-    onSave: (name: String, avatarId: String, customUri: String?) -> Unit,
+    onSave: (name: String, avatarId: String, customUri: String?, frameId: String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var inputName by remember { mutableStateOf(currentUsername) }
     var selectedAvatarId by remember { mutableStateOf(currentAvatarId) }
     var selectedCustomUri by remember { mutableStateOf(currentCustomUri) }
+    var selectedFrameId by remember { mutableStateOf(currentFrameId) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -693,7 +1101,7 @@ private fun EditProfileBottomSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Avatar Preview + Photo Picker
+            // Avatar Preview + Photo Picker (with Live Selected Frame Animation!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -703,6 +1111,7 @@ private fun EditProfileBottomSheet(
                     CircularAvatarView(
                         avatarId = selectedAvatarId,
                         customAvatarUri = selectedCustomUri,
+                        frameId = selectedFrameId,
                         size = 80.dp,
                         showBorderRing = true,
                         ringColor = LumioTheme.colors.outlineVariant,
@@ -769,6 +1178,76 @@ private fun EditProfileBottomSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
+                text = "ANIMATED AVATAR FRAME (DISCORD STYLE)",
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Avatar Frames Carousel with Live Mini-Previews
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(AvatarFrames.ALL, key = { it.id }) { frame ->
+                    val isSelected = selectedFrameId.equals(frame.id, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) LumioTheme.colors.primary.copy(alpha = 0.15f) else LumioTheme.colors.surfaceContainerLow,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 0.5.dp,
+                            color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.outlineVariant.copy(alpha = 0.25f),
+                        ),
+                        modifier = Modifier
+                            .widthIn(min = 96.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedFrameId = frame.id },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            AvatarFrameDecoration(
+                                frameId = frame.id,
+                                size = 36.dp,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(LumioTheme.colors.surfaceContainerHighest),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = frame.name,
+                                style = LumioTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                ),
+                                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
                 text = "PERSONA AVATAR",
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
@@ -823,7 +1302,7 @@ private fun EditProfileBottomSheet(
                 Button(
                     onClick = {
                         if (inputName.isNotBlank()) {
-                            onSave(inputName, selectedAvatarId, selectedCustomUri)
+                            onSave(inputName, selectedAvatarId, selectedCustomUri, selectedFrameId)
                         }
                     },
                     shape = RoundedCornerShape(12.dp),

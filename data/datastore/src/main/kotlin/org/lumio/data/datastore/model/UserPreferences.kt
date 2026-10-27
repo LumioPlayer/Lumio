@@ -102,6 +102,8 @@ data class ProfilePreferences(
     val username: String = "Lumio User",
     val avatarId: String = "avatar_1",
     val customAvatarUri: String? = null,
+    val coverImageUri: String? = null,
+    val avatarFrameId: String = "none",
     val recentStreams: List<String> = emptyList(),
 )
 

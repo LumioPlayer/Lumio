@@ -86,6 +86,8 @@ class LumioDataStore @Inject constructor(
         val CARD_GLASSMORPHISM = booleanPreferencesKey("card_glassmorphism")
         val PURE_BLACK_OLED = booleanPreferencesKey("pure_black_oled")
         val RECENT_STREAMS = stringSetPreferencesKey("profile_recent_streams")
+        val PROFILE_COVER_IMAGE_URI = stringPreferencesKey("profile_cover_image_uri")
+        val PROFILE_AVATAR_FRAME_ID = stringPreferencesKey("profile_avatar_frame_id")
     }
 
     private fun mapPreferences(prefs: Preferences): UserPreferences {
@@ -156,6 +158,8 @@ class LumioDataStore @Inject constructor(
                 username = prefs[Keys.PROFILE_USERNAME] ?: "Lumio User",
                 avatarId = prefs[Keys.PROFILE_AVATAR_ID] ?: "avatar_1",
                 customAvatarUri = prefs[Keys.PROFILE_CUSTOM_AVATAR_URI],
+                coverImageUri = prefs[Keys.PROFILE_COVER_IMAGE_URI],
+                avatarFrameId = prefs[Keys.PROFILE_AVATAR_FRAME_ID] ?: "none",
                 recentStreams = prefs[Keys.RECENT_STREAMS]?.toList() ?: emptyList(),
             ),
             isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
@@ -307,6 +311,19 @@ class LumioDataStore @Inject constructor(
             } else {
                 it.remove(Keys.PROFILE_CUSTOM_AVATAR_URI)
             }
+        }
+    }
+
+    suspend fun setCoverImageUri(uri: String?) {
+        context.dataStore.edit {
+            if (uri != null) it[Keys.PROFILE_COVER_IMAGE_URI] = uri
+            else it.remove(Keys.PROFILE_COVER_IMAGE_URI)
+        }
+    }
+
+    suspend fun setAvatarFrameId(frameId: String) {
+        context.dataStore.edit {
+            it[Keys.PROFILE_AVATAR_FRAME_ID] = frameId
         }
     }
 

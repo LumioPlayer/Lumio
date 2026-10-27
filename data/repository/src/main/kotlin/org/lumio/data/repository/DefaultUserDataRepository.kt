@@ -128,6 +128,14 @@ class DefaultUserDataRepository @Inject constructor(
         dataStore.updateProfile(username, avatarId, customAvatarUri)
     }
 
+    override suspend fun setCoverImageUri(uri: String?) {
+        dataStore.setCoverImageUri(uri)
+    }
+
+    override suspend fun setAvatarFrameId(frameId: String) {
+        dataStore.setAvatarFrameId(frameId)
+    }
+
     override suspend fun setCustomAccentColor(hex: String?) {
         dataStore.setCustomAccentColor(hex)
     }

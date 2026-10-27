@@ -43,4 +43,22 @@ object WallpaperStorageHelper {
             Uri.fromFile(destFile).toString()
         }.getOrNull()
     }
+
+    fun saveCustomCover(context: Context, sourceUri: Uri): String? {
+        return runCatching {
+            val coverDir = File(context.filesDir, "cover").apply { mkdirs() }
+            val destFile = File(coverDir, "custom_cover_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            coverDir.listFiles()?.forEach { file ->
+                if (file.name != destFile.name) {
+                    file.delete()
+                }
+            }
+            Uri.fromFile(destFile).toString()
+        }.getOrNull()
+    }
 }

@@ -16,6 +16,8 @@ class UserPreferencesTest {
         assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.DARK)
         assertThat(prefs.appearance.dynamicColor).isFalse()
         assertThat(prefs.appearance.pureBlackOled).isFalse()
+        assertThat(prefs.profile.avatarFrameId).isEqualTo("none")
+        assertThat(prefs.profile.coverImageUri).isNull()
         assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.AUTO)
         assertThat(prefs.gestures.doubleTapSeekSeconds).isEqualTo(10)
         assertThat(prefs.audio.volumeBoostLimit).isEqualTo(200)

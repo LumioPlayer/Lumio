@@ -36,6 +36,8 @@ interface UserDataRepository {
     suspend fun setFoldersDisplayMode(mode: String)
     suspend fun setSortOrder(order: String)
     suspend fun updateProfile(username: String, avatarId: String, customAvatarUri: String? = null)
+    suspend fun setCoverImageUri(uri: String?)
+    suspend fun setAvatarFrameId(frameId: String)
     suspend fun setCustomAccentColor(hex: String?)
     suspend fun setCustomFolderColor(hex: String?)
     suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float)
