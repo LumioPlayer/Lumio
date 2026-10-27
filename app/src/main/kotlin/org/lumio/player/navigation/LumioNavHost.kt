@@ -55,6 +55,7 @@ import org.lumio.core.designsystem.component.navigation.LumioBottomNavigation
 import org.lumio.core.designsystem.component.navigation.LumioNavDestination
 import org.lumio.core.designsystem.component.player.LumioMiniPlayer
 import org.lumio.core.designsystem.theme.LocalMiniPlayerPadding
+import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.navigation.Route
@@ -64,11 +65,11 @@ import org.lumio.feature.favorites.FavoritesRoute
 import org.lumio.feature.history.HistoryRoute
 import org.lumio.feature.library.FolderRoute
 import org.lumio.feature.library.FoldersRoute
-import org.lumio.feature.library.LibraryRoute
 import org.lumio.feature.library.AudioRoute
 import org.lumio.feature.library.OnboardingScreen
 import org.lumio.feature.library.ProfileRoute
 import org.lumio.feature.library.SearchRoute
+import org.lumio.feature.library.StreamsRoute
 import org.lumio.feature.library.VideosRoute
 import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.PlayerUiState
@@ -82,8 +83,6 @@ import org.lumio.feature.playlists.PlaylistsRoute
 import org.lumio.feature.settings.SettingsRoute
 import org.lumio.player.MainViewModel
 
-private const val SCREEN_ENTER_DURATION_MS = 300
-private const val SCREEN_EXIT_DURATION_MS = 280
 private const val PLAYER_ENTER_DURATION_MS = 340
 private const val PLAYER_EXIT_DURATION_MS = 300
 
@@ -101,35 +100,19 @@ private fun decodeMediaId(encodedId: String): String =
         encodedId
     }
 
-private fun childScreenEnter(): EnterTransition =
-    slideInHorizontally(
-        initialOffsetX = { it },
-        animationSpec = tween(SCREEN_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
-    )
+private fun childScreenEnter(): EnterTransition = LumioMotion.screenEnter()
 
-private fun childScreenExit(): ExitTransition =
-    slideOutHorizontally(
-        targetOffsetX = { -(it * 0.25f).toInt() },
-        animationSpec = tween(SCREEN_ENTER_DURATION_MS, easing = FastOutSlowInEasing),
-    )
+private fun childScreenExit(): ExitTransition = LumioMotion.screenExit()
 
-private fun childScreenPopEnter(): EnterTransition =
-    slideInHorizontally(
-        initialOffsetX = { -(it * 0.25f).toInt() },
-        animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutSlowInEasing),
-    )
+private fun childScreenPopEnter(): EnterTransition = LumioMotion.screenPopEnter()
 
-private fun childScreenPopExit(): ExitTransition =
-    slideOutHorizontally(
-        targetOffsetX = { it },
-        animationSpec = tween(SCREEN_EXIT_DURATION_MS, easing = FastOutSlowInEasing),
-    )
+private fun childScreenPopExit(): ExitTransition = LumioMotion.screenPopExit()
 
 private fun rootScreenExit(targetRoute: String?): ExitTransition {
     return if (targetRoute?.contains("Player") == true) {
         ExitTransition.None
     } else {
-        childScreenExit()
+        LumioMotion.screenExit()
     }
 }
 
@@ -137,7 +120,7 @@ private fun rootScreenPopEnter(initialRoute: String?): EnterTransition {
     return if (initialRoute?.contains("Player") == true) {
         EnterTransition.None
     } else {
-        childScreenPopEnter()
+        LumioMotion.screenPopEnter()
     }
 }
 
@@ -354,20 +337,6 @@ fun LumioApp(
                 )
             }
 
-            composable<Route.Home>(
-                exitTransition = { rootScreenExit(targetState.destination.route) },
-                popEnterTransition = { rootScreenPopEnter(initialState.destination.route) },
-            ) {
-                MainTabsScreen(
-                    navController = navController,
-                    onMediaClick = handleMediaClick,
-                    initialTab = 0,
-                    onMediaDetailsClick = { item -> selectedDetailsMediaItem = item },
-                    viewModel = viewModel,
-                    onBottomBarVisibilityChanged = { visible -> isMainTabBottomBarVisible = visible },
-                )
-            }
-
             composable<Route.Player>(
                 enterTransition = {
                     slideInVertically(
@@ -459,21 +428,6 @@ fun LumioApp(
                 }
             }
 
-            composable<Route.Library>(
-                enterTransition = { childScreenEnter() },
-                exitTransition = { childScreenExit() },
-                popEnterTransition = { childScreenPopEnter() },
-                popExitTransition = { childScreenPopExit() },
-            ) {
-                val route = it.toRoute<Route.Library>()
-                LibraryRoute(
-                    initialCategory = route.category ?: "All",
-                    onMediaClick = { item -> handleMediaClick(item, null) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
-                    onSettingsClick = { navController.navigate(Route.Settings) },
-                )
-            }
-
             composable<Route.Folder>(
                 enterTransition = { childScreenEnter() },
                 exitTransition = { childScreenExit() },
@@ -534,6 +488,18 @@ fun LumioApp(
             ) {
                 org.lumio.feature.library.CustomizeRoute(
                     onBackClick = { navController.popBackStack() },
+                )
+            }
+
+            composable<Route.Streams>(
+                enterTransition = { childScreenEnter() },
+                exitTransition = { childScreenExit() },
+                popEnterTransition = { childScreenPopEnter() },
+                popExitTransition = { childScreenPopExit() },
+            ) {
+                StreamsRoute(
+                    onBackClick = { navController.popBackStack() },
+                    onPlayStream = { item -> handleMediaClick(item, null) },
                 )
             }
 
@@ -660,6 +626,7 @@ private fun MainTabsScreen(
                     onMediaClick = { item -> onMediaClick(item, null) },
                     onBackClick = { },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = null)) },
+                    onStreamClick = { navController.navigate(Route.Streams) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
@@ -669,6 +636,7 @@ private fun MainTabsScreen(
                     onPlayAsAudio = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = null)) },
+                    onStreamClick = { navController.navigate(Route.Streams) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
@@ -677,6 +645,7 @@ private fun MainTabsScreen(
                     onMediaClick = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = "AUDIO")) },
+                    onStreamClick = { navController.navigate(Route.Streams) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
@@ -687,6 +656,7 @@ private fun MainTabsScreen(
                     onHistoryClick = { navController.navigate(Route.History) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onCustomizeClick = { navController.navigate(Route.Customize) },
+                    onStreamClick = { navController.navigate(Route.Streams) },
                     onPlayStream = { item -> onMediaClick(item, null) },
                 )
             }

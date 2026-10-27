@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewStream
@@ -222,6 +223,18 @@ class FoldersViewModel @Inject constructor(
     fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>) {
         viewModelScope.launch {
             mediaRepository.createPlaylistWithMedia(title, mediaItemIds)
+        }
+    }
+
+    fun importM3uFile(file: java.io.File, onComplete: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val content = withContext(Dispatchers.IO) { file.readText() }
+                val playlistId = mediaRepository.importM3uPlaylist(file.nameWithoutExtension, content)
+                onComplete(playlistId)
+            } catch (e: Exception) {
+                // Ignore or log error
+            }
         }
     }
 
@@ -520,6 +533,21 @@ class FoldersViewModel @Inject constructor(
                                                     )
                                                 }
                                             }
+                                        } else if (file.isFile && (file.name.endsWith(".m3u", ignoreCase = true) || file.name.endsWith(".m3u8", ignoreCase = true))) {
+                                            if (filesInCurrentDir.none { it.path == file.absolutePath }) {
+                                                filesInCurrentDir.add(
+                                                    MediaItem(
+                                                        id = "m3u_${file.absolutePath.hashCode()}",
+                                                        title = file.nameWithoutExtension,
+                                                        path = file.absolutePath,
+                                                        uri = "file://${file.absolutePath}",
+                                                        mimeType = "audio/x-mpegurl",
+                                                        sizeBytes = file.length(),
+                                                        modifiedAt = file.lastModified(),
+                                                        addedAt = file.lastModified(),
+                                                    ),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -674,6 +702,7 @@ fun FoldersRoute(
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     onSearchClick: (String?) -> Unit = {},
+    onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
@@ -728,6 +757,7 @@ fun FoldersRoute(
         onMediaClick = onMediaClick,
         onPlayQueue = viewModel::playQueue,
         onSearchClick = onSearchClick,
+        onStreamClick = onStreamClick,
         onSettingsClick = onSettingsClick,
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
@@ -759,6 +789,12 @@ fun FoldersRoute(
                 },
             )
         },
+        onImportM3uItem = { item ->
+            val file = java.io.File(item.path.ifBlank { item.uri.removePrefix("file://") })
+            viewModel.importM3uFile(file) {
+                Toast.makeText(context, "Imported playlist: ${item.title}", Toast.LENGTH_SHORT).show()
+            }
+        },
         onMediaDetailsClick = onMediaDetailsClick,
         modifier = modifier,
     )
@@ -783,6 +819,7 @@ fun FoldersScreen(
     onMediaClick: (MediaItem) -> Unit,
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     onSearchClick: (String?) -> Unit = {},
+    onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
@@ -791,6 +828,7 @@ fun FoldersScreen(
     onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onDeleteMediaItem: (MediaItem) -> Unit = {},
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
+    onImportM3uItem: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -804,6 +842,9 @@ fun FoldersScreen(
     // Dialog state for Rename
     var renameDialogItem by remember { mutableStateOf<MediaItem?>(null) }
     var renameInputText by remember { mutableStateOf("") }
+
+    // Dialog state for M3U playlist import
+    var m3uItemPendingImport by remember { mutableStateOf<MediaItem?>(null) }
 
     // Dialog state for Copy / Move destination picker
     var folderPickerMode by remember { mutableStateOf<String?>(null) } // "COPY" or "MOVE"
@@ -856,6 +897,11 @@ fun FoldersScreen(
     val handleItemClick: (MediaItem) -> Unit = { clickedItem ->
         if (selectedItemIds.isNotEmpty()) {
             selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+        } else if (clickedItem.path.endsWith(".m3u", ignoreCase = true) ||
+            clickedItem.path.endsWith(".m3u8", ignoreCase = true) ||
+            clickedItem.mimeType.contains("mpegurl")
+        ) {
+            m3uItemPendingImport = clickedItem
         } else {
             val sameType = if (clickedItem.isAudio) contents.mediaFiles.filter { it.isAudio } else contents.mediaFiles.filter { it.isVideo }
             val index = sameType.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
@@ -884,6 +930,44 @@ fun FoldersScreen(
             }
         }
         pendingRenameItem = null
+    }
+
+    // M3U Playlist Import Confirmation Dialog
+    m3uItemPendingImport?.let { itemToImport ->
+        AlertDialog(
+            onDismissRequest = { m3uItemPendingImport = null },
+            shape = LumioTheme.customShapes.cardLarge,
+            title = {
+                Text(
+                    text = "Import Playlist",
+                    style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LumioTheme.colors.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    text = "Would you like to import \"${itemToImport.title}\" as a Lumio playlist?",
+                    style = LumioTheme.typography.bodyMedium,
+                    color = LumioTheme.colors.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onImportM3uItem(itemToImport)
+                        m3uItemPendingImport = null
+                    },
+                ) {
+                    Text("Import", color = LumioTheme.colors.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { m3uItemPendingImport = null }) {
+                    Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            containerColor = LumioTheme.colors.surfaceContainerHigh,
+        )
     }
 
     // Rename Dialog
@@ -1329,6 +1413,14 @@ fun FoldersScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onStreamClick) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = "Network Streams",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+
                         IconButton(onClick = { isSearchActive = true }) {
                             Icon(
                                 imageVector = Icons.Default.Search,
@@ -1563,6 +1655,7 @@ fun FoldersScreen(
                                         FolderListItem(
                                             folder = folder,
                                             onClick = { onNavigateTo(it.path) },
+                                            modifier = Modifier.animateItem(),
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                     }
@@ -1582,6 +1675,7 @@ fun FoldersScreen(
                                         onLongClick = handleItemLongClick,
                                         isSelected = item.id in selectedItemIds,
                                         onMoreClick = { activeBottomSheetItem = item },
+                                        modifier = Modifier.animateItem(),
                                     )
                                     HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                 }
@@ -1654,6 +1748,7 @@ fun FoldersScreen(
                                         FolderDetailedListItem(
                                             folder = folder,
                                             onClick = { onNavigateTo(it.path) },
+                                            modifier = Modifier.animateItem(),
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                     }
@@ -1673,6 +1768,7 @@ fun FoldersScreen(
                                         onLongClick = handleItemLongClick,
                                         isSelected = item.id in selectedItemIds,
                                         onMoreClick = { activeBottomSheetItem = item },
+                                        modifier = Modifier.animateItem(),
                                     )
                                     HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                 }
@@ -1751,7 +1847,7 @@ fun FoldersScreen(
                                         FolderCard(
                                             folder = folder,
                                             onClick = { onNavigateTo(it.path) },
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth().animateItem(),
                                         )
                                     }
                                 }
@@ -1770,6 +1866,7 @@ fun FoldersScreen(
                                         onLongClick = handleItemLongClick,
                                         isSelected = item.id in selectedItemIds,
                                         format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
+                                        modifier = Modifier.animateItem(),
                                     )
                                 }
                             }

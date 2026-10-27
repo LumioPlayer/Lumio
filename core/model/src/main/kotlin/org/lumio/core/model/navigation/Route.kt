@@ -8,12 +8,6 @@ sealed interface Route {
     data object Onboarding : Route
 
     @Serializable
-    data object Home : Route
-
-    @Serializable
-    data class Library(val category: String? = null) : Route
-
-    @Serializable
     data object Videos : Route
 
     @Serializable
@@ -55,6 +49,9 @@ sealed interface Route {
 
     @Serializable
     data object Customize : Route
+
+    @Serializable
+    data object Streams : Route
 
     @Serializable
     data class Search(val initialQuery: String = "", val filter: String? = null) : Route

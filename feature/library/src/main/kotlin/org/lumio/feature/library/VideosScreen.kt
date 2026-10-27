@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -93,6 +94,8 @@ import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
+import androidx.compose.animation.AnimatedContent
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -339,6 +342,7 @@ fun VideosRoute(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
+    onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onPlayAsAudio: (MediaItem) -> Unit = {},
@@ -380,6 +384,7 @@ fun VideosRoute(
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         onSearchClick = onSearchClick,
+        onStreamClick = onStreamClick,
         onSettingsClick = onSettingsClick,
         onMediaDetailsClick = onMediaDetailsClick,
         onPlayAsAudio = onPlayAsAudio,
@@ -426,6 +431,7 @@ fun VideosScreen(
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
+    onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit,
     onPlayAsAudio: (MediaItem) -> Unit = {},
@@ -678,6 +684,14 @@ fun VideosScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onStreamClick) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = "Network Streams",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+
                     IconButton(onClick = { isSearchActive = true }) {
                         Icon(
                             imageVector = Icons.Default.Search,
@@ -787,165 +801,193 @@ fun VideosScreen(
             }
         }
 
-        val isFoldersTab = selectedCategory == "Folders"
+        AnimatedContent(
+            targetState = selectedCategory,
+            transitionSpec = {
+                val fromIndex = categories.indexOf(initialState).let { if (it >= 0) it else 0 }
+                val toIndex = categories.indexOf(targetState).let { if (it >= 0) it else 0 }
+                LumioMotion.subTabTransitionSpec(toIndex >= fromIndex)
+            },
+            label = "videoCategoryContent",
+        ) { category ->
+            val isFoldersTab = category == "Folders"
 
-        if (isLoading && displayedVideos.isEmpty() && displayedFolders.isEmpty()) {
-            if (isFoldersTab) {
-                FoldersSkeleton(viewMode = viewMode)
-            } else {
-                MediaListItemSkeleton()
-            }
-        } else if (isFoldersTab) {
-            if (displayedFolders.isEmpty()) {
-                val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No folders matching '$searchQuery'" else "No folders containing video files found on this device."
-                EmptyState(
-                    title = "No Video Folders",
-                    description = emptySubtitle,
-                )
-            } else {
-                when (viewMode) {
-                    "LIST" -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 168.dp),
-                        ) {
-                            items(displayedFolders, key = { it.id }, contentType = { "folder_list_item" }) { folder ->
-                                FolderListItem(
-                                    folder = folder,
-                                    onClick = onFolderClick,
-                                )
-                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+            if (isLoading && displayedVideos.isEmpty() && displayedFolders.isEmpty()) {
+                if (isFoldersTab) {
+                    FoldersSkeleton(viewMode = viewMode)
+                } else {
+                    MediaListItemSkeleton()
+                }
+            } else if (isFoldersTab) {
+                if (displayedFolders.isEmpty()) {
+                    val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No folders matching '$searchQuery'" else "No folders containing video files found on this device."
+                    EmptyState(
+                        title = "No Video Folders",
+                        description = emptySubtitle,
+                    )
+                } else {
+                    AnimatedContent(
+                        targetState = viewMode,
+                        transitionSpec = { LumioMotion.viewModeTransitionSpec },
+                        label = "videoFoldersViewMode",
+                    ) { mode ->
+                        when (mode) {
+                            "LIST" -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 168.dp),
+                                ) {
+                                    items(displayedFolders, key = { it.id }, contentType = { "folder_list_item" }) { folder ->
+                                        FolderListItem(
+                                            folder = folder,
+                                            onClick = onFolderClick,
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                    }
+                                }
                             }
-                        }
-                    }
-                    "DETAILED" -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 168.dp),
-                        ) {
-                            items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_list_item" }) { folder ->
-                                FolderDetailedListItem(
-                                    folder = folder,
-                                    onClick = onFolderClick,
-                                )
-                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            "DETAILED" -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 168.dp),
+                                ) {
+                                    items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_list_item" }) { folder ->
+                                        FolderDetailedListItem(
+                                            folder = folder,
+                                            onClick = onFolderClick,
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                    }
+                                }
                             }
-                        }
-                    }
-                    else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(150.dp),
-                            contentPadding = PaddingValues(
-                                start = LumioTheme.spacing.marginMobile,
-                                end = LumioTheme.spacing.marginMobile,
-                                top = 8.dp,
-                                bottom = 168.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
-                                FolderCard(
-                                    folder = folder,
-                                    onClick = onFolderClick,
-                                )
+                            else -> {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(150.dp),
+                                    contentPadding = PaddingValues(
+                                        start = LumioTheme.spacing.marginMobile,
+                                        end = LumioTheme.spacing.marginMobile,
+                                        top = 8.dp,
+                                        bottom = 168.dp,
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
+                                        FolderCard(
+                                            folder = folder,
+                                            onClick = onFolderClick,
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        } else {
-            if (displayedVideos.isEmpty()) {
-                val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos matching '$selectedCategory' found on this device."
-                EmptyState(
-                    title = "No $selectedCategory Videos",
-                    description = emptySubtitle,
-                )
             } else {
-                when (viewMode) {
-                    "LIST" -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 168.dp),
-                        ) {
-                            items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
-                                MediaListItem(
-                                    mediaItem = item,
-                                    onClick = { clickedItem ->
-                                        if (selectedItemIds.isNotEmpty()) {
-                                            selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                        } else {
-                                            onMediaClick(clickedItem)
-                                        }
-                                    },
-                                    onLongClick = { longClickedItem ->
-                                        selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                    },
-                                    isSelected = item.id in selectedItemIds,
-                                    onMoreClick = { activeBottomSheetItem = item },
-                                    position = positions[item.id],
-                                )
-                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                if (displayedVideos.isEmpty()) {
+                    val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos matching '$category' found on this device."
+                    EmptyState(
+                        title = "No $category Videos",
+                        description = emptySubtitle,
+                    )
+                } else {
+                    AnimatedContent(
+                        targetState = viewMode,
+                        transitionSpec = { LumioMotion.viewModeTransitionSpec },
+                        label = "videoItemsViewMode",
+                    ) { mode ->
+                        when (mode) {
+                            "LIST" -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 168.dp),
+                                ) {
+                                    items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
+                                        MediaListItem(
+                                            mediaItem = item,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            onMoreClick = { activeBottomSheetItem = item },
+                                            position = positions[item.id],
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                    }
+                                }
                             }
-                        }
-                    }
-                    "DETAILED" -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 168.dp),
-                        ) {
-                            items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
-                                MediaDetailedListItem(
-                                    mediaItem = item,
-                                    onClick = { clickedItem ->
-                                        if (selectedItemIds.isNotEmpty()) {
-                                            selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                        } else {
-                                            onMediaClick(clickedItem)
-                                        }
-                                    },
-                                    onLongClick = { longClickedItem ->
-                                        selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                    },
-                                    isSelected = item.id in selectedItemIds,
-                                    onMoreClick = { activeBottomSheetItem = item },
-                                    position = positions[item.id],
-                                )
-                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            "DETAILED" -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 168.dp),
+                                ) {
+                                    items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
+                                        MediaDetailedListItem(
+                                            mediaItem = item,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            onMoreClick = { activeBottomSheetItem = item },
+                                            position = positions[item.id],
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                    }
+                                }
                             }
-                        }
-                    }
-                    else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(160.dp),
-                            contentPadding = PaddingValues(
-                                start = LumioTheme.spacing.marginMobile,
-                                end = LumioTheme.spacing.marginMobile,
-                                top = 8.dp,
-                                bottom = 168.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
-                                MediaCard(
-                                    mediaItem = item,
-                                    onClick = { clickedItem ->
-                                        if (selectedItemIds.isNotEmpty()) {
-                                            selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                        } else {
-                                            onMediaClick(clickedItem)
-                                        }
-                                    },
-                                    onLongClick = { longClickedItem ->
-                                        selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                    },
-                                    isSelected = item.id in selectedItemIds,
-                                    format = CardFormat.LANDSCAPE,
-                                    position = positions[item.id],
-                                )
+                            else -> {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(160.dp),
+                                    contentPadding = PaddingValues(
+                                        start = LumioTheme.spacing.marginMobile,
+                                        end = LumioTheme.spacing.marginMobile,
+                                        top = 8.dp,
+                                        bottom = 168.dp,
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
+                                        MediaCard(
+                                            mediaItem = item,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    onMediaClick(clickedItem)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            format = CardFormat.LANDSCAPE,
+                                            position = positions[item.id],
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

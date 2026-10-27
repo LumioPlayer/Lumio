@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -353,6 +354,7 @@ fun AudioRoute(
     onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
+    onStreamClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -365,7 +367,6 @@ fun AudioRoute(
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val hiResCount by viewModel.hiResCount.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -390,13 +391,13 @@ fun AudioRoute(
         selectedCategory = selectedCategory,
         viewMode = viewMode,
         isLoading = isLoading,
-        hiResCount = hiResCount,
         onCategorySelect = viewModel::selectCategory,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
         onFolderClick = onFolderClick,
         onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
+        onStreamClick = onStreamClick,
         onMediaDetailsClick = onMediaDetailsClick,
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
@@ -460,13 +461,13 @@ fun AudioScreen(
     selectedCategory: String,
     viewMode: String,
     isLoading: Boolean,
-    hiResCount: Int,
     onCategorySelect: (String) -> Unit,
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
+    onStreamClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
     onDeleteMediaItem: (MediaItem) -> Unit,
@@ -985,6 +986,14 @@ fun AudioScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onStreamClick) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = "Network Streams",
+                            tint = LumioTheme.colors.onSurface,
+                        )
+                    }
+
                     IconButton(onClick = { isSearchActive = true }) {
                         Icon(
                             imageVector = Icons.Default.Search,
@@ -1016,80 +1025,6 @@ fun AudioScreen(
                     }
                 },
             )
-        }
-
-        // Hero Controls Bar: "Play All" and "Shuffle"
-        if (songs.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = {
-                        onPlayQueue(songs, 0, false)
-                        songs.firstOrNull()?.let(onMediaClick)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primary,
-                        contentColor = LumioTheme.colors.onPrimary,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All", style = LumioTheme.typography.labelLarge)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val shuffled = songs.shuffled()
-                        onPlayQueue(shuffled, 0, false)
-                        shuffled.firstOrNull()?.let(onMediaClick)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Shuffle", style = LumioTheme.typography.labelLarge)
-                }
-            }
-
-            // Music Stats info (e.g. tracks count, Hi-Res badge)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "${songs.size} ${if (songs.size == 1) "track" else "tracks"}",
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                )
-                if (hiResCount > 0) {
-                    Surface(
-                        shape = LumioTheme.customShapes.indicator,
-                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
-                    ) {
-                        Text(
-                            text = "HI-RES AUDIO ($hiResCount)",
-                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
         }
 
         // Category Filter Chips
@@ -1302,7 +1237,85 @@ fun AudioScreen(
                             description = emptySub,
                         )
                     } else {
-                        when (viewMode) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Compact Tracks Action Header
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = LumioTheme.spacing.marginMobile,
+                                        end = LumioTheme.spacing.marginMobile,
+                                        top = 2.dp,
+                                        bottom = 6.dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${displayedSongs.size} tracks",
+                                    style = LumioTheme.typography.labelMedium,
+                                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = LumioTheme.colors.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable {
+                                                val shuffled = displayedSongs.shuffled()
+                                                onPlayQueue(shuffled, 0, false)
+                                                shuffled.firstOrNull()?.let(onMediaClick)
+                                            },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Shuffle,
+                                                contentDescription = "Shuffle",
+                                                tint = LumioTheme.colors.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = "Shuffle",
+                                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = LumioTheme.colors.onSurface,
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = LumioTheme.colors.primary,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                onPlayQueue(displayedSongs, 0, false)
+                                                displayedSongs.firstOrNull()?.let(onMediaClick)
+                                            },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Play All",
+                                                tint = LumioTheme.colors.onPrimary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f)) {
+                                when (viewMode) {
                             "GRID" -> {
                                 LazyVerticalGrid(
                                     state = songsGridState,
@@ -1400,6 +1413,8 @@ fun AudioScreen(
                 }
             }
         }
+    }
+}
     }
 
         AnimatedVisibility(

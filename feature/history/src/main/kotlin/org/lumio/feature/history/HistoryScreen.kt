@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
@@ -195,11 +196,7 @@ fun HistoryScreen(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent),
-    ) {
+    LumioScreen(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isSelectionMode) {
                 MultiSelectTopBar(

@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
@@ -230,11 +231,7 @@ fun FavoritesScreen(
         selectedItemIds = emptySet()
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent),
-    ) {
+    LumioScreen(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize(),
