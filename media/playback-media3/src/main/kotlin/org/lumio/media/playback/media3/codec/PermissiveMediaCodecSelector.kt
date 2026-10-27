@@ -25,7 +25,9 @@ object PermissiveMediaCodecSelector {
     internal fun restoreOriginalProfiles(decoders: List<MediaCodecInfo>) {
         decoders.forEach { info ->
             originalProfileLevels[info.name]?.let { original ->
-                info.capabilities?.profileLevels = original
+                if (original.isNotEmpty()) {
+                    info.capabilities?.profileLevels = original
+                }
             }
         }
     }
@@ -47,10 +49,10 @@ object PermissiveMediaCodecSelector {
                 }
 
                 DecoderPriority.FORCE_HARDWARE -> {
-                    // Strict hardware only: no profile augmentation
-                    val (hw, _) = decoders.partition { it.hardwareAccelerated }
+                    // Strict hardware first with software fallback: no profile augmentation
+                    val (hw, sw) = decoders.partition { it.hardwareAccelerated }
                     restoreOriginalProfiles(hw)
-                    if (hw.isNotEmpty()) hw else decoders
+                    if (hw.isNotEmpty()) hw + sw else decoders
                 }
 
                 DecoderPriority.FORCE_HARDWARE_PLUS -> {

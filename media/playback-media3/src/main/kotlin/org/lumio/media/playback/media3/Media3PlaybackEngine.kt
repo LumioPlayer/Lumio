@@ -291,6 +291,9 @@ class Media3PlaybackEngine @Inject constructor(
                             allowedVideoJoiningTimeMs,
                             out,
                         )
+                        if (ffmpegVideoRenderer != null) {
+                            out.add(ffmpegVideoRenderer)
+                        }
                     }
                     org.lumio.core.model.playback.DecoderPriority.AUTO -> {
                         super.buildVideoRenderers(
@@ -769,55 +772,64 @@ class Media3PlaybackEngine @Inject constructor(
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
 
             // Video Decoder Fallback: resilient multi-tier escalation (like MX Player)
-            if (isRecoverablePlaybackError && currentMediaId != null && !isAudioFailure && !isManualDecoderOverride) {
-                val currentPriority = _decoderPriority.value
-                attemptedDecoderPriorities.add(currentPriority)
+            if (isRecoverablePlaybackError && currentMediaId != null && !isAudioFailure) {
+                if (isManualDecoderOverride) {
+                    if (_decoderPriority.value != org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) {
+                        LumioLog.w(TAG, "Hardware decoder failed under manual override for ${_currentMedia.value?.title}. Falling back to Software.")
+                        _userMessages.tryEmit("Hardware decoder unsupported for this video. Switched to Software.")
+                        setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE, isManual = false)
+                        return
+                    }
+                } else {
+                    val currentPriority = _decoderPriority.value
+                    attemptedDecoderPriorities.add(currentPriority)
 
-                val nextPriority = when (currentPriority) {
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> {
-                        when {
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                            else -> null
+                    val nextPriority = when (currentPriority) {
+                        org.lumio.core.model.playback.DecoderPriority.AUTO -> {
+                            when {
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                                else -> null
+                            }
                         }
-                    }
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> {
-                        when {
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                            else -> null
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> {
+                            when {
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                                else -> null
+                            }
                         }
-                    }
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> {
-                        when {
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
-                            else -> null
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> {
+                            when {
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
+                                else -> null
+                            }
                         }
-                    }
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
-                        when {
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-                            !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
-                            else -> null
+                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> {
+                            when {
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
+                                !attemptedDecoderPriorities.contains(org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE) -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
+                                else -> null
+                            }
                         }
-                    }
-                }
-
-                if (nextPriority != null) {
-                    LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
-                    val userMsg = when (nextPriority) {
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware decoding failed. Trying Hardware+..."
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Software decoder failed. Switched to Hardware."
-                        else -> null
                     }
 
-                    if (userMsg != null) {
-                        _userMessages.tryEmit(userMsg)
+                    if (nextPriority != null) {
+                        LumioLog.w(TAG, "Decoder error (${error.errorCodeName}) for ${_currentMedia.value?.title} in $currentPriority. Escalating fallback to $nextPriority...")
+                        val userMsg = when (nextPriority) {
+                            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "Hardware decoding failed. Trying Hardware+..."
+                            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
+                            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Software decoder failed. Switched to Hardware."
+                            else -> null
+                        }
+
+                        if (userMsg != null) {
+                            _userMessages.tryEmit(userMsg)
+                        }
+                        setDecoderPriority(nextPriority, isManual = false)
+                        return
                     }
-                    setDecoderPriority(nextPriority, isManual = false)
-                    return
                 }
             }
 
@@ -1197,44 +1209,9 @@ class Media3PlaybackEngine @Inject constructor(
         player.prepare()
     }
 
-    private var lastAudioModeWasInCall: Boolean? = null
-
-    private fun checkAndUpdateAudioAttributesForCall() {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val isInCall = audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
-        if (lastAudioModeWasInCall != isInCall) {
-            lastAudioModeWasInCall = isInCall
-            val attrs = if (isInCall) {
-                androidx.media3.common.AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
-                    .setUsage(C.USAGE_VOICE_COMMUNICATION)
-                    .build()
-            } else {
-                androidx.media3.common.AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build()
-            }
-            _player?.setAudioAttributes(attrs, true)
-            if (isInCall) {
-                try {
-                    val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC)
-                    } else 0
-                    if (currentVol <= minVol) {
-                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.6f).toInt().coerceAtLeast(1), 0)
-                    }
-                } catch (_: Throwable) {}
-            }
-        }
-    }
-
     override fun play() {
         registerNoisyReceiver()
         ensurePlaybackServiceStarted()
-        checkAndUpdateAudioAttributesForCall()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)

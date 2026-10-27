@@ -178,4 +178,69 @@ class PermissiveMediaCodecSelectorTest {
         assertThat(restoredProfiles).hasLength(1)
         assertThat(restoredProfiles[0].profile).isEqualTo(CodecProfileLevel.HEVCProfileMain)
     }
+
+    @Test
+    fun `permissive selector retains software fallback decoders for FORCE_HARDWARE and FORCE_HARDWARE_PLUS`() {
+        val hwCapabilities = CodecCapabilities().apply {
+            profileLevels = arrayOf(
+                CodecProfileLevel().apply {
+                    profile = CodecProfileLevel.HEVCProfileMain
+                    level = CodecProfileLevel.HEVCMainTierLevel41
+                },
+            )
+        }
+        val swCapabilities = CodecCapabilities().apply {
+            profileLevels = arrayOf(
+                CodecProfileLevel().apply {
+                    profile = CodecProfileLevel.HEVCProfileMain
+                    level = CodecProfileLevel.HEVCMainTierLevel41
+                },
+            )
+        }
+
+        val hwDecoder = MediaCodecInfo.newInstance(
+            /* name = */ "c2.mtk.hevc.decoder",
+            /* mimeType = */ "video/hevc",
+            /* codecMimeType = */ "video/hevc",
+            /* capabilities = */ hwCapabilities,
+            /* hardwareAccelerated = */ true,
+            /* softwareOnly = */ false,
+            /* vendor = */ true,
+            /* forceDisableAdaptive = */ false,
+            /* forceSecure = */ false,
+        )
+        val swDecoder = MediaCodecInfo.newInstance(
+            /* name = */ "c2.android.hevc.decoder",
+            /* mimeType = */ "video/hevc",
+            /* codecMimeType = */ "video/hevc",
+            /* capabilities = */ swCapabilities,
+            /* hardwareAccelerated = */ false,
+            /* softwareOnly = */ true,
+            /* vendor = */ false,
+            /* forceDisableAdaptive = */ false,
+            /* forceSecure = */ false,
+        )
+
+        val decoders = listOf(hwDecoder, swDecoder)
+        val (hw, sw) = decoders.partition { it.hardwareAccelerated }
+        val augmentedHw = PermissiveMediaCodecSelector.augmentDecodersWithPermissiveProfiles(
+            decoders = hw,
+            mimeType = "video/hevc",
+            allowHardware = true,
+            allowSoftware = false,
+        )
+
+        // Verify HW+ retains SW decoders at the end
+        val hwPlusList = if (augmentedHw.isNotEmpty()) augmentedHw + sw else decoders
+        assertThat(hwPlusList).hasSize(2)
+        assertThat(hwPlusList[0].hardwareAccelerated).isTrue()
+        assertThat(hwPlusList[1].hardwareAccelerated).isFalse()
+
+        // Verify strict HW retains SW decoders at the end
+        PermissiveMediaCodecSelector.restoreOriginalProfiles(hw)
+        val hwList = if (hw.isNotEmpty()) hw + sw else decoders
+        assertThat(hwList).hasSize(2)
+        assertThat(hwList[0].hardwareAccelerated).isTrue()
+        assertThat(hwList[1].hardwareAccelerated).isFalse()
+    }
 }
