@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -170,6 +172,9 @@ fun PlaybackControls(
     onSeekPreview: (Duration?) -> Unit = {},
     onAdjustAudioDelay: (Long) -> Unit = {},
     onResetAudioDelay: () -> Unit = {},
+    onSetActiveSyncMode: (org.lumio.feature.player.SyncAdjustmentMode?) -> Unit = {},
+    onAdjustActiveSync: (Long) -> Unit = {},
+    onResetActiveSync: () -> Unit = {},
     onMenuOpenChange: (Boolean) -> Unit = {},
     onCycleDecoderPriority: () -> Unit = {},
     onToggleSubtitles: () -> Unit = {},
@@ -177,6 +182,7 @@ fun PlaybackControls(
     positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var showMoreMenu by remember { mutableStateOf(false) }
     var settingsSubmenu by remember { mutableStateOf<SettingsSubmenu?>(null) }
     var isAudioTrackMenuOpen by remember { mutableStateOf(false) }
@@ -190,7 +196,7 @@ fun PlaybackControls(
     }
 
     AnimatedVisibility(
-        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode,
+        visible = (uiState.isControlsVisible || isAnyMenuOpen || uiState.activeSyncMode != null) && !uiState.isLocked && !uiState.isInPipMode,
         enter = fadeIn(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         exit = fadeOut(tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         modifier = modifier.fillMaxSize(),
@@ -284,6 +290,20 @@ fun PlaybackControls(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (uiState.queue.size > 1) {
+                        IconButton(
+                            onClick = { onShowSheet(ActiveSheet.CHANNELS) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LiveTv,
+                                contentDescription = "Channels",
+                                tint = if (uiState.activeSheet == ActiveSheet.CHANNELS) VideoOverlayAccent else Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+
                     // Lock Screen Action
                     IconButton(
                         onClick = onToggleLock,
@@ -312,7 +332,16 @@ fun PlaybackControls(
 
                     // Screencast (Google Cast / Miracast / Wired Presentation)
                     ScreencastButton(
-                        onClick = { onShowSheet(ActiveSheet.SCREENCAST) },
+                        onClick = {
+                            if (uiState.isExternalDisplayConnected) {
+                                onShowSheet(ActiveSheet.SCREENCAST)
+                            } else {
+                                val launched = showGoogleCastDialog(context)
+                                if (!launched) {
+                                    onShowSheet(ActiveSheet.SCREENCAST)
+                                }
+                            }
+                        },
                         isExternalConnected = uiState.isExternalDisplayConnected,
                         tint = Color.White,
                         iconSize = 22.dp,
@@ -728,6 +757,18 @@ fun PlaybackControls(
                                                 },
                                             )
                                         }
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.8.dp)
+                                        DropdownMenuItem(
+                                            text = { Text("Floating Delay Sync...", color = VideoOverlayAccent) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Tune, contentDescription = null, tint = VideoOverlayAccent)
+                                            },
+                                            onClick = {
+                                                onSetActiveSyncMode(org.lumio.feature.player.SyncAdjustmentMode.AUDIO)
+                                                showMoreMenu = false
+                                                settingsSubmenu = null
+                                            },
+                                        )
                                     }
                                 }
                                 SettingsSubmenu.SUBTITLE_TRACK -> {
@@ -775,6 +816,17 @@ fun PlaybackControls(
                                         )
                                     }
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.8.dp)
+                                    DropdownMenuItem(
+                                        text = { Text("Floating Delay Sync...", color = VideoOverlayAccent) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Tune, contentDescription = null, tint = VideoOverlayAccent)
+                                        },
+                                        onClick = {
+                                            onSetActiveSyncMode(org.lumio.feature.player.SyncAdjustmentMode.SUBTITLE)
+                                            showMoreMenu = false
+                                            settingsSubmenu = null
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("More Subtitle Settings...", color = VideoOverlayAccent) },
                                         leadingIcon = {
@@ -979,7 +1031,7 @@ fun PlaybackControls(
                         visible = buttonFeedback != null,
                         enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100)),
                         exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150)),
-                        modifier = Modifier.offset(y = (-74).dp),
+                        modifier = Modifier.graphicsLayer { translationY = with(density) { (-74).dp.toPx() } },
                     ) {
                         androidx.compose.material3.Surface(
                             shape = LumioTheme.customShapes.pill,
@@ -1024,6 +1076,20 @@ fun PlaybackControls(
                         )
                         .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
                 ) {
+                    uiState.activeSyncMode?.let { syncMode ->
+                        FloatingSyncHud(
+                            syncMode = syncMode,
+                            audioDelayMs = uiState.audioDelayMs,
+                            subtitleDelayMs = uiState.subtitleDelayMs,
+                            onAdjustSync = onAdjustActiveSync,
+                            onResetSync = onResetActiveSync,
+                            onDismiss = { onSetActiveSyncMode(null) },
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(bottom = LumioTheme.spacing.space8),
+                        )
+                    }
+
                     PlayerTimelineSection(
                         positionProvider = positionProvider,
                         duration = uiState.duration,
@@ -1655,10 +1721,14 @@ private fun ColumnScope.PlayerTimelineSection(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        val elapsedTargetMs = if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds
+        val elapsedSec = elapsedTargetMs / 1000L
+        val formattedElapsed = remember(elapsedSec) {
+            TimeFormatter.formatDuration(elapsedTargetMs)
+        }
+
         Text(
-            text = TimeFormatter.formatDuration(
-                if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds,
-            ),
+            text = formattedElapsed,
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
@@ -1707,6 +1777,15 @@ private fun ColumnScope.PlayerTimelineSection(
         )
 
         val remainingMs = (duration - currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
+        val remainingSec = remainingMs / 1000L
+        val totalSec = duration.inWholeSeconds
+        val formattedRemaining = remember(remainingSec, showRemainingTime, totalSec) {
+            if (showRemainingTime) {
+                "-${TimeFormatter.formatDuration(remainingMs)}"
+            } else {
+                TimeFormatter.formatDuration(duration.inWholeMilliseconds)
+            }
+        }
         Surface(
             shape = LumioTheme.customShapes.pill,
             color = Color.Black.copy(alpha = 0.50f),
@@ -1714,11 +1793,7 @@ private fun ColumnScope.PlayerTimelineSection(
             modifier = Modifier.clickable { onToggleRemainingTime() },
         ) {
             Text(
-                text = if (showRemainingTime) {
-                    "-${TimeFormatter.formatDuration(remainingMs)}"
-                } else {
-                    TimeFormatter.formatDuration(duration.inWholeMilliseconds)
-                },
+                text = formattedRemaining,
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,

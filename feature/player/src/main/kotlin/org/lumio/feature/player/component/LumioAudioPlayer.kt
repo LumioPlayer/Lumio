@@ -167,6 +167,7 @@ fun LumioAudioPlayer(
     onDragDown: ((Float) -> Unit)? = null,
     onDragDownEnd: ((Float) -> Unit)? = null,
     onDragDownCancel: (() -> Unit)? = null,
+    positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -655,6 +656,7 @@ fun LumioAudioPlayer(
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
+                            .padding(end = 16.dp)
                             .height(240.dp),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
@@ -727,7 +729,8 @@ fun LumioAudioPlayer(
                 var isUserSeeking by remember { mutableStateOf(false) }
                 var seekSliderValue by remember { mutableFloatStateOf(0f) }
                 val durMs = uiState.duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
-                val posMs = uiState.currentPosition.inWholeMilliseconds.toFloat()
+                val currentPosition = positionProvider()
+                val posMs = currentPosition.inWholeMilliseconds.toFloat()
 
                 LaunchedEffect(posMs, isUserSeeking) {
                     if (!isUserSeeking) {
@@ -761,14 +764,22 @@ fun LumioAudioPlayer(
                             .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        val currentDisplay = if (isUserSeeking) seekSliderValue.toLong() else uiState.currentPosition.inWholeMilliseconds
+                        val currentDisplayMs = if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds
+                        val currentDisplaySec = currentDisplayMs / 1000L
+                        val formattedElapsed = remember(currentDisplaySec) {
+                            TimeFormatter.formatDuration(currentDisplayMs)
+                        }
+                        val durSec = uiState.duration.inWholeSeconds
+                        val formattedDuration = remember(durSec) {
+                            TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
+                        }
                         Text(
-                            text = TimeFormatter.formatDuration(currentDisplay),
+                            text = formattedElapsed,
                             style = LumioTheme.typography.labelSmall,
                             color = LumioTheme.colors.onSurfaceVariant,
                         )
                         Text(
-                            text = TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds),
+                            text = formattedDuration,
                             style = LumioTheme.typography.labelSmall,
                             color = LumioTheme.colors.onSurfaceVariant,
                         )

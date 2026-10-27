@@ -51,4 +51,9 @@ sealed interface PlayerAction {
     data object CycleDecoderPriority : PlayerAction
     data object ToggleSubtitles : PlayerAction
     data object ResetControlsHide : PlayerAction
+    data class SetActiveSyncMode(val mode: org.lumio.feature.player.SyncAdjustmentMode?) : PlayerAction
+    data class AdjustActiveSync(val deltaMs: Long) : PlayerAction
+    data object ResetActiveSync : PlayerAction
+    data object StartCasting : PlayerAction
+    data object StopCasting : PlayerAction
 }

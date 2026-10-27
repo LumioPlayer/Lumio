@@ -2,6 +2,8 @@
 
 package org.lumio.feature.player
 
+import org.lumio.feature.player.component.showGoogleCastDialog
+
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -62,6 +65,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -126,6 +130,7 @@ import org.lumio.media.playback.api.PlaybackState
 import org.lumio.feature.player.component.AspectRatioSheet
 import org.lumio.feature.player.component.AudioQualityBadge
 import org.lumio.feature.player.component.AudioTrackSheet
+import org.lumio.feature.player.component.ChannelListSheet
 import org.lumio.feature.player.component.GestureOverlay
 import org.lumio.feature.player.component.LumioAudioPlayer
 import org.lumio.feature.player.component.LyricsSheet
@@ -223,6 +228,7 @@ fun PlayerRoute(
     }
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
+    var activePlayerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
@@ -233,7 +239,7 @@ fun PlayerRoute(
                 viewModel.onExternalDisplayConnected(display.name, presentationPlayerView)
             },
             onDisplayDisconnected = {
-                viewModel.onExternalDisplayDisconnected(null)
+                viewModel.onExternalDisplayDisconnected(activePlayerView)
             },
         )
     }
@@ -369,6 +375,7 @@ fun PlayerRoute(
         } else if (isAudio) {
             LumioAudioPlayer(
                 uiState = uiState,
+                positionProvider = { viewModel.positionStream.value },
                 onBackClick = handleBack,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onPlayNext = viewModel::playNext,
@@ -394,7 +401,7 @@ fun PlayerRoute(
                 ) {
                     ErrorRecoveryCard(
                         error = err,
-                        onRetry = { viewModel.seekTo(uiState.currentPosition) },
+                        onRetry = { viewModel.seekTo(viewModel.positionStream.value) },
                         onTrySoftwareDecoder = { viewModel.showSheet(ActiveSheet.DECODER) },
                         onViewDiagnostics = { viewModel.showSheet(ActiveSheet.MEDIA_INFO) },
                         onRemoveFromLibrary = executeDelete,
@@ -404,6 +411,7 @@ fun PlayerRoute(
         } else {
             PlayerScreen(
                 uiState = uiState,
+                positionProvider = { viewModel.positionStream.value },
                 onAction = { action ->
                     when (action) {
                         PlayerAction.Back -> handleBack()
@@ -416,8 +424,14 @@ fun PlayerRoute(
                         PlayerAction.ToggleLock -> viewModel.toggleLock()
                         is PlayerAction.ShowSheet -> viewModel.showSheet(action.sheet)
                         is PlayerAction.SetSpeed -> viewModel.setSpeed(action.speed)
-                        is PlayerAction.AttachVideoOutput -> viewModel.attachVideoOutput(action.surface)
-                        PlayerAction.DetachVideoOutput -> viewModel.detachVideoOutput()
+                        is PlayerAction.AttachVideoOutput -> {
+                            activePlayerView = action.surface as? androidx.media3.ui.PlayerView
+                            viewModel.attachVideoOutput(action.surface)
+                        }
+                        PlayerAction.DetachVideoOutput -> {
+                            activePlayerView = null
+                            viewModel.detachVideoOutput()
+                        }
                         PlayerAction.SingleTap -> viewModel.toggleControlsVisibility()
                         is PlayerAction.BrightnessDrag -> {
                             val current = uiState.brightnessPercent ?: uiState.currentBrightness
@@ -443,7 +457,7 @@ fun PlayerRoute(
                             viewModel.onVolumeChanged(next)
                         }
                         is PlayerAction.SeekDrag -> {
-                            val startPos = dragStartPosMs ?: uiState.currentPosition.inWholeMilliseconds.also { dragStartPosMs = it }
+                            val startPos = dragStartPosMs ?: viewModel.positionStream.value.inWholeMilliseconds.also { dragStartPosMs = it }
                             val newPos = (startPos + action.positionMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
                             viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = true)
                         }
@@ -489,6 +503,11 @@ fun PlayerRoute(
                         PlayerAction.CycleDecoderPriority -> viewModel.cycleDecoderPriority()
                         PlayerAction.ToggleSubtitles -> viewModel.toggleSubtitles()
                         PlayerAction.ResetControlsHide -> viewModel.resetControlsHideTimer()
+                        is PlayerAction.SetActiveSyncMode -> viewModel.setActiveSyncMode(action.mode)
+                        is PlayerAction.AdjustActiveSync -> viewModel.adjustActiveSync(action.deltaMs)
+                        PlayerAction.ResetActiveSync -> viewModel.resetActiveSync()
+                        PlayerAction.StartCasting -> viewModel.startCastingCurrentMedia()
+                        PlayerAction.StopCasting -> viewModel.stopCasting()
                     }
                 },
             )
@@ -504,6 +523,10 @@ fun PlayerRoute(
                     audioDelayMs = uiState.audioDelayMs,
                     onAdjustAudioDelay = viewModel::adjustAudioDelay,
                     onResetAudioDelay = viewModel::resetAudioDelay,
+                    onOpenFloatingSync = {
+                        viewModel.dismissSheet()
+                        viewModel.setActiveSyncMode(SyncAdjustmentMode.AUDIO)
+                    },
                     onTrackSelect = viewModel::selectAudioTrack,
                     onDismiss = viewModel::dismissSheet,
                 )
@@ -549,6 +572,10 @@ fun PlayerRoute(
                     onSetSubtitleDelay = viewModel::setSubtitleDelay,
                     onResetDelay = viewModel::resetSubtitleDelay,
                     onSetSubtitleSpeed = viewModel::setSubtitleSpeed,
+                    onOpenFloatingSync = { mode ->
+                        viewModel.dismissSheet()
+                        viewModel.setActiveSyncMode(mode)
+                    },
                     onSearchOnlineSubtitles = viewModel::searchOnlineSubtitles,
                     onDownloadOnlineSubtitle = { sub -> viewModel.downloadAndApplySubtitle(context, sub) },
                     onDismiss = viewModel::dismissSheet,
@@ -579,6 +606,10 @@ fun PlayerRoute(
                     onSetSubtitleDelay = viewModel::setSubtitleDelay,
                     onResetDelay = viewModel::resetSubtitleDelay,
                     onSetSubtitleSpeed = viewModel::setSubtitleSpeed,
+                    onOpenFloatingSync = { mode ->
+                        viewModel.dismissSheet()
+                        viewModel.setActiveSyncMode(mode)
+                    },
                     onSearchOnlineSubtitles = viewModel::searchOnlineSubtitles,
                     onDownloadOnlineSubtitle = { sub -> viewModel.downloadAndApplySubtitle(context, sub) },
                     onDismiss = viewModel::dismissSheet,
@@ -620,7 +651,7 @@ fun PlayerRoute(
                     onDismiss = viewModel::dismissSheet,
                     currentMediaItem = uiState.mediaItem,
                     isPlaying = uiState.isPlaying,
-                    currentPosition = uiState.currentPosition,
+                    currentPosition = viewModel.positionStream.value,
                     duration = uiState.duration,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onPlayNext = viewModel::playNext,
@@ -672,7 +703,16 @@ fun PlayerRoute(
                     onToggleQuickAction = viewModel::toggleQuickAction,
                     onToggleAudioMode = viewModel::toggleAudioMode,
                     onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
-                    onSelectScreencast = { viewModel.showSheet(ActiveSheet.SCREENCAST) },
+                    onSelectScreencast = {
+                        if (uiState.isExternalDisplayConnected) {
+                            viewModel.showSheet(ActiveSheet.SCREENCAST)
+                        } else {
+                            val launched = showGoogleCastDialog(context)
+                            if (!launched) {
+                                viewModel.showSheet(ActiveSheet.SCREENCAST)
+                            }
+                        }
+                    },
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -691,6 +731,20 @@ fun PlayerRoute(
                     onDisconnectExternalDisplay = {
                         externalDisplayManager.dismissPresentation()
                     },
+                    onStartCasting = viewModel::startCastingCurrentMedia,
+                    onStopCasting = viewModel::stopCasting,
+                )
+            }
+            ActiveSheet.CHANNELS -> {
+                ChannelListSheet(
+                    channels = uiState.queue,
+                    currentIndex = uiState.currentIndex,
+                    onChannelSelect = { index ->
+                        viewModel.playQueueIndex(index)
+                    },
+                    onDismiss = viewModel::dismissSheet,
+                    isPlaying = uiState.isPlaying,
+                    playlistTitle = uiState.mediaItem?.album ?: "Channels",
                 )
             }
             ActiveSheet.NONE -> {}
@@ -703,6 +757,7 @@ fun PlayerRoute(
 fun PlayerScreen(
     uiState: PlayerUiState,
     onAction: (PlayerAction) -> Unit,
+    positionProvider: () -> Duration = { uiState.currentPosition },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1001,7 +1056,7 @@ fun PlayerScreen(
                     translationY = animatedPanOffset.y
                 }
 
-                if (uiState.isExternalDisplayConnected) {
+                if (uiState.isExternalDisplayConnected || uiState.isCastingMedia) {
                     Box(
                         modifier = scaledVideoModifier
                             .fillMaxSize()
@@ -1014,13 +1069,17 @@ fun PlayerScreen(
                             modifier = Modifier.padding(24.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Tv,
+                                imageVector = if (uiState.isCastingMedia) Icons.Default.CastConnected else Icons.Default.Tv,
                                 contentDescription = null,
                                 tint = LumioTheme.colors.primary,
                                 modifier = Modifier.size(64.dp),
                             )
                             Text(
-                                text = "Playing on ${uiState.externalDisplayName ?: "External Display"}",
+                                text = if (uiState.isCastingMedia) {
+                                    "Casting to ${uiState.castDeviceName ?: "TV"}"
+                                } else {
+                                    "Playing on ${uiState.externalDisplayName ?: "External Display"}"
+                                },
                                 style = LumioTheme.typography.titleMedium,
                                 color = Color.White,
                             )
@@ -1329,7 +1388,7 @@ fun PlayerScreen(
         if (!isInPip) {
             PlaybackControls(
                 uiState = uiState,
-                positionProvider = { uiState.currentPosition },
+                positionProvider = positionProvider,
                 onBackClick = { onAction(PlayerAction.Back) },
                 onTogglePlayPause = { onAction(PlayerAction.TogglePlayPause) },
                 onSeekTo = { onAction(PlayerAction.SeekTo(it)) },
@@ -1356,6 +1415,9 @@ fun PlayerScreen(
                 onSeekPreview = { onAction(PlayerAction.SeekPreview(it)) },
                 onAdjustAudioDelay = { onAction(PlayerAction.AdjustAudioDelay(it)) },
                 onResetAudioDelay = { onAction(PlayerAction.ResetAudioDelay) },
+                onSetActiveSyncMode = { onAction(PlayerAction.SetActiveSyncMode(it)) },
+                onAdjustActiveSync = { onAction(PlayerAction.AdjustActiveSync(it)) },
+                onResetActiveSync = { onAction(PlayerAction.ResetActiveSync) },
                 onToggleOrientation = {
                     try {
                         val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -1755,7 +1817,7 @@ fun PlayerScreen(
                         color = Color.White,
                         style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
-                    val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - uiState.currentPosition.inWholeMilliseconds)
+                    val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - positionProvider().inWholeMilliseconds)
                     val diffSec = diffMs / 1000
                     if (diffSec != 0L) {
                         Text(
@@ -1778,6 +1840,7 @@ fun PlayerScreen(
             DebugOverlayHud(
                 uiState = uiState,
                 onClose = { onAction(PlayerAction.ToggleDebugOverlay) },
+                positionProvider = positionProvider,
             )
         }
 
@@ -1832,7 +1895,7 @@ fun PlayerScreen(
             uiState.error?.let { err ->
                 ErrorRecoveryCard(
                     error = err,
-                    onRetry = { onAction(PlayerAction.SeekTo(uiState.currentPosition)) },
+                    onRetry = { onAction(PlayerAction.SeekTo(positionProvider())) },
                     onTrySoftwareDecoder = { onAction(PlayerAction.ShowSheet(ActiveSheet.DECODER)) },
                     onViewDiagnostics = { onAction(PlayerAction.ShowSheet(ActiveSheet.MEDIA_INFO)) },
                     onRemoveFromLibrary = { onAction(PlayerAction.DeleteClick) },
@@ -1942,6 +2005,11 @@ fun PlayerScreen(
                 is PlayerAction.SetMenuOpen -> Unit
                 PlayerAction.ToggleSubtitles -> Unit
                 PlayerAction.ResetControlsHide -> Unit
+                is PlayerAction.SetActiveSyncMode -> Unit
+                is PlayerAction.AdjustActiveSync -> Unit
+                PlayerAction.ResetActiveSync -> Unit
+                PlayerAction.StartCasting -> Unit
+                PlayerAction.StopCasting -> Unit
             }
         },
         modifier = modifier,
@@ -2062,6 +2130,7 @@ private fun DebugOverlayHud(
     uiState: PlayerUiState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    positionProvider: () -> Duration = { uiState.currentPosition },
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -2110,7 +2179,7 @@ private fun DebugOverlayHud(
             val channels = audioTrack?.channels?.let { "${it}ch" } ?: "Stereo"
             val sampleRate = audioTrack?.sampleRate?.let { "${it / 1000}kHz" } ?: "48kHz"
             val speed = "${uiState.playbackSpeed}x"
-            val bufferAheadMs = (uiState.bufferedPosition - uiState.currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
+            val bufferAheadMs = (uiState.bufferedPosition - positionProvider()).inWholeMilliseconds.coerceAtLeast(0L)
             val bufferAheadSec = "%.1fs".format(bufferAheadMs / 1000.0)
             val stateName = when (uiState.playbackState) {
                 is PlaybackState.Ready -> if (uiState.isPlaying) "Playing" else "Paused"

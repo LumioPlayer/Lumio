@@ -2,6 +2,10 @@ package org.lumio.feature.player
 
 import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.lumio.feature.player.cast.CastPlaybackManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -79,6 +83,9 @@ private class FakeMediaRepository : MediaRepository {
     override suspend fun deleteMediaItem(id: String) {
         items.value = items.value.filter { it.id != id }
     }
+    override suspend fun deleteMediaItemFromDatabaseOnly(id: String) {
+        items.value = items.value.filter { it.id != id }
+    }
     override fun getTrashItems(): Flow<List<MediaItem>> = flowOf(emptyList())
     override suspend fun moveToTrash(mediaItemId: String) {}
     override suspend fun restoreFromTrash(mediaItemId: String) {}
@@ -139,6 +146,7 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setBackgroundDimLevel(dimLevel: Float) {}
     override suspend fun setBackgroundBlurRadius(radius: Float) {}
     override suspend fun setCardGlassmorphism(enabled: Boolean) {}
+    override suspend fun setPureBlackOled(enabled: Boolean) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -790,5 +798,214 @@ class PlayerViewModelTest {
         viewModel.loadMedia("v2")
         runCurrent()
         assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test
+    fun hardwareVolumeKey_updatesVolumeAndSchedulesDismiss() = runTest(testDispatcher) {
+        viewModel.onVolumeChanged(0.5f)
+        runCurrent()
+        assertThat(viewModel.uiState.value.currentVolume).isEqualTo(0.5f)
+
+        // Step up by 0.05f
+        viewModel.onHardwareVolumeKey(0.05f)
+        runCurrent()
+        assertThat(viewModel.uiState.value.volumePercent).isEqualTo(0.55f)
+        assertThat(viewModel.uiState.value.currentVolume).isEqualTo(0.55f)
+
+        // Advance debounce timer less than 1500ms
+        testScheduler.advanceTimeBy(1000)
+        runCurrent()
+        assertThat(viewModel.uiState.value.volumePercent).isEqualTo(0.55f)
+
+        // Advance remainder of debounce timer
+        testScheduler.advanceTimeBy(600)
+        runCurrent()
+        // volumePercent auto-dismissed back to null
+        assertThat(viewModel.uiState.value.volumePercent).isNull()
+        // currentVolume persists at 0.55f
+        assertThat(viewModel.uiState.value.currentVolume).isEqualTo(0.55f)
+    }
+
+    @Test
+    fun hardwareVolumeKey_clampsAtZeroAndBoostLimit() = runTest(testDispatcher) {
+        viewModel.onVolumeChanged(0.02f)
+        runCurrent()
+
+        // Step down past zero
+        viewModel.onHardwareVolumeKey(-0.05f)
+        runCurrent()
+        assertThat(viewModel.uiState.value.volumePercent).isEqualTo(0f)
+        assertThat(viewModel.uiState.value.currentVolume).isEqualTo(0f)
+
+        // Step up to boost ceiling (default volumeBoostLimit = 200 -> 2.0f)
+        viewModel.onVolumeChanged(1.98f)
+        runCurrent()
+
+        viewModel.onHardwareVolumeKey(0.05f)
+        runCurrent()
+        assertThat(viewModel.uiState.value.volumePercent).isEqualTo(2.0f)
+        assertThat(viewModel.uiState.value.currentVolume).isEqualTo(2.0f)
+    }
+
+    @Test
+    fun activeSyncMode_adjustsAndResetsProperly() = runTest(testDispatcher) {
+        assertThat(viewModel.uiState.value.activeSyncMode).isNull()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(0L)
+        assertThat(viewModel.uiState.value.subtitleDelayMs).isEqualTo(0L)
+
+        // Switch to Audio sync
+        viewModel.setActiveSyncMode(SyncAdjustmentMode.AUDIO)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSyncMode).isEqualTo(SyncAdjustmentMode.AUDIO)
+
+        // Adjust audio sync
+        viewModel.adjustActiveSync(50L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(50L)
+
+        viewModel.adjustActiveSync(-10L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(40L)
+
+        // Reset audio sync
+        viewModel.resetActiveSync()
+        runCurrent()
+        assertThat(viewModel.uiState.value.audioDelayMs).isEqualTo(0L)
+
+        // Switch to Subtitle sync
+        viewModel.setActiveSyncMode(SyncAdjustmentMode.SUBTITLE)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSyncMode).isEqualTo(SyncAdjustmentMode.SUBTITLE)
+
+        // Adjust subtitle sync
+        viewModel.adjustActiveSync(100L)
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleDelayMs).isEqualTo(100L)
+
+        // Reset subtitle sync
+        viewModel.resetActiveSync()
+        runCurrent()
+        assertThat(viewModel.uiState.value.subtitleDelayMs).isEqualTo(0L)
+
+        // Close sync HUD
+        viewModel.setActiveSyncMode(null)
+        runCurrent()
+        assertThat(viewModel.uiState.value.activeSyncMode).isNull()
+    }
+
+    @Test
+    fun castPlayback_delegatesTransportAndHandlesSession() = runTest(testDispatcher) {
+        val mockCastManager = mockk<CastPlaybackManager>(relaxed = true)
+        val isCastConnectedFlow = MutableStateFlow(true)
+        val isRemotePlayingFlow = MutableStateFlow(true)
+        val remotePositionFlow = MutableStateFlow(0L)
+        val remoteDurationFlow = MutableStateFlow(120_000L)
+        val castDeviceFlow = MutableStateFlow<String?>("Living Room TV")
+
+        every { mockCastManager.isCastConnected } returns isCastConnectedFlow
+        every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
+        every { mockCastManager.remotePositionMs } returns remotePositionFlow
+        every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
+        every { mockCastManager.castDeviceName } returns castDeviceFlow
+        every { mockCastManager.startCasting(any(), any(), any()) } returns true
+
+        val vm = PlayerViewModel(
+            playbackEngine = mockEngine,
+            mediaRepository = fakeMediaRepo,
+            userDataRepository = fakeUserDataRepo,
+            castPlaybackManager = mockCastManager,
+            savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
+        )
+        runCurrent()
+
+        assertThat(vm.uiState.value.isCastConnected).isTrue()
+        assertThat(vm.uiState.value.castDeviceName).isEqualTo("Living Room TV")
+
+        // Load media
+        val item = MediaItem(id = "cast_test", title = "Cast Movie", uri = "file:///movie.mp4", durationMs = 120_000L)
+        fakeMediaRepo.items.value = listOf(item)
+        vm.loadMedia("cast_test")
+        runCurrent()
+
+        // Start casting
+        vm.startCastingCurrentMedia()
+        runCurrent()
+
+        assertThat(vm.uiState.value.isCastingMedia).isTrue()
+        verify { mockCastManager.startCasting(item, any(), any()) }
+
+        // Transport controls delegate to cast manager
+        // Casting started with wasPlaying=true, so toggling pauses remote playback
+        vm.togglePlayPause()
+        runCurrent()
+        verify { mockCastManager.pause() }
+
+        // Updating remote status to paused enables toggle to play
+        isRemotePlayingFlow.value = false
+        runCurrent()
+        vm.togglePlayPause()
+        runCurrent()
+        verify { mockCastManager.play() }
+
+        vm.seekTo(45.seconds)
+        runCurrent()
+        verify { mockCastManager.seekTo(45_000L) }
+
+        // Remote playback status updates UI
+        isRemotePlayingFlow.value = true
+        remotePositionFlow.value = 50_000L
+        runCurrent()
+        assertThat(vm.uiState.value.isPlaying).isTrue()
+        assertThat(vm.uiState.value.currentPosition.inWholeMilliseconds).isEqualTo(50_000L)
+
+        // Stop casting
+        vm.stopCasting()
+        runCurrent()
+        assertThat(vm.uiState.value.isCastingMedia).isFalse()
+        verify { mockCastManager.stopCasting() }
+    }
+
+    @Test
+    fun castPlayback_autoStartsCastingWhenDeviceConnectsDuringPlayback() = runTest(testDispatcher) {
+        val mockCastManager = mockk<CastPlaybackManager>(relaxed = true)
+        val isCastConnectedFlow = MutableStateFlow(false)
+        val isRemotePlayingFlow = MutableStateFlow(false)
+        val remotePositionFlow = MutableStateFlow(0L)
+        val remoteDurationFlow = MutableStateFlow(120_000L)
+        val castDeviceFlow = MutableStateFlow<String?>(null)
+
+        every { mockCastManager.isCastConnected } returns isCastConnectedFlow
+        every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
+        every { mockCastManager.remotePositionMs } returns remotePositionFlow
+        every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
+        every { mockCastManager.castDeviceName } returns castDeviceFlow
+        every { mockCastManager.startCasting(any(), any(), any()) } returns true
+
+        val vm = PlayerViewModel(
+            playbackEngine = mockEngine,
+            mediaRepository = fakeMediaRepo,
+            userDataRepository = fakeUserDataRepo,
+            castPlaybackManager = mockCastManager,
+            savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
+        )
+        runCurrent()
+        assertThat(vm.uiState.value.isCastConnected).isFalse()
+
+        // Load media
+        val item = MediaItem(id = "cast_auto", title = "Cast Movie Auto", uri = "file:///auto.mp4", durationMs = 120_000L)
+        fakeMediaRepo.items.value = listOf(item)
+        vm.loadMedia("cast_auto")
+        runCurrent()
+
+        // Device connects while media is loaded
+        castDeviceFlow.value = "Samsung QLED TV"
+        isCastConnectedFlow.value = true
+        runCurrent()
+
+        assertThat(vm.uiState.value.isCastConnected).isTrue()
+        assertThat(vm.uiState.value.isCastingMedia).isTrue()
+        verify { mockCastManager.startCasting(item, any(), any()) }
     }
 }

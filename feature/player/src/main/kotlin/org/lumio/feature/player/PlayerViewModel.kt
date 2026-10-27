@@ -56,6 +56,7 @@ class PlayerViewModel @Inject constructor(
     private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val subtitleParser: org.lumio.media.subtitles.SubtitleParser = org.lumio.media.subtitles.SubtitleParser(),
     private val openSubtitlesService: org.lumio.media.subtitles.OpenSubtitlesService = org.lumio.media.subtitles.OpenSubtitlesService(),
+    private val castPlaybackManager: org.lumio.feature.player.cast.CastPlaybackManager? = null,
     private val savedStateHandle: SavedStateHandle,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     @ApplicationContext private val context: Context? = null,
@@ -78,6 +79,7 @@ class PlayerViewModel @Inject constructor(
         ),
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+    val positionStream: StateFlow<Duration> = playbackEngine.position
 
     private var _externalSubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
     private var _secondarySubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
@@ -102,6 +104,7 @@ class PlayerViewModel @Inject constructor(
                         playbackState = state,
                         playWhenReady = if (state is PlaybackState.Ready) isStatePlaying else if (state is PlaybackState.Buffering) current.playWhenReady else false,
                         error = if (state is PlaybackState.Ready || state is PlaybackState.Buffering || state is PlaybackState.Idle) null else current.error,
+                        currentPosition = if (state is PlaybackState.Idle || (state is PlaybackState.Ready && !state.isPlaying)) playbackEngine.position.value else current.currentPosition,
                     )
                 }
                 if (state is PlaybackState.Ready && state.isPlaying) {
@@ -161,11 +164,12 @@ class PlayerViewModel @Inject constructor(
                 } else {
                     -1
                 }
-                _uiState.update {
-                    it.copy(
-                        currentPosition = pos,
-                        currentLyricIndex = activeIdx,
-                    )
+                if (activeIdx != _uiState.value.currentLyricIndex) {
+                    _uiState.update {
+                        it.copy(
+                            currentLyricIndex = activeIdx,
+                        )
+                    }
                 }
                 updateActiveSubtitleCue(pos)
             }
@@ -203,9 +207,26 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.currentCuesText.collect { embeddedText ->
-                if (!_uiState.value.isExternalSubtitleActive && _uiState.value.tracksState.selectedSubtitleTrackId != null) {
+                if (_uiState.value.tracksState.selectedSubtitleTrackId == null) {
+                    _uiState.update { it.copy(activeSubtitleCueText = null, activeSubtitleCueBitmap = null) }
+                } else if (!_uiState.value.isExternalSubtitleActive) {
                     if (_uiState.value.activeSubtitleCueText != embeddedText) {
                         _uiState.update { it.copy(activeSubtitleCueText = embeddedText) }
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.currentCueBitmap.collect { cueBitmap ->
+                val bitmap = cueBitmap as? android.graphics.Bitmap
+                if (_uiState.value.tracksState.selectedSubtitleTrackId == null) {
+                    if (_uiState.value.activeSubtitleCueBitmap != null) {
+                        _uiState.update { it.copy(activeSubtitleCueBitmap = null) }
+                    }
+                } else if (!_uiState.value.isExternalSubtitleActive) {
+                    if (_uiState.value.activeSubtitleCueBitmap != bitmap) {
+                        _uiState.update { it.copy(activeSubtitleCueBitmap = bitmap) }
                     }
                 }
             }
@@ -346,7 +367,12 @@ class PlayerViewModel @Inject constructor(
                         if (current.currentVolume <= 1.0f) {
                             current.copy(systemVolume = vol, currentVolume = vol)
                         } else {
-                            current.copy(systemVolume = vol)
+                            if (vol < 1.0f) {
+                                equalizerController?.setLoudnessGain(0, persist = false)
+                                current.copy(systemVolume = vol, currentVolume = vol)
+                            } else {
+                                current.copy(systemVolume = vol)
+                            }
                         }
                     }
                 }
@@ -368,6 +394,41 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackEngine.userMessages.collect { msg ->
                 _uiState.update { it.copy(subtitleNotificationMessage = msg) }
+            }
+        }
+
+        castPlaybackManager?.let { cpm ->
+            viewModelScope.launch {
+                cpm.isCastConnected.collect { connected ->
+                    _uiState.update { it.copy(isCastConnected = connected) }
+                    if (connected && !_uiState.value.isCastingMedia && _uiState.value.mediaItem != null) {
+                        startCastingCurrentMedia()
+                    } else if (!connected && _uiState.value.isCastingMedia) {
+                        stopCasting()
+                    }
+                }
+            }
+
+            viewModelScope.launch {
+                cpm.castDeviceName.collect { name ->
+                    _uiState.update { it.copy(castDeviceName = name) }
+                }
+            }
+
+            viewModelScope.launch {
+                combine(cpm.isRemotePlaying, cpm.remotePositionMs, cpm.remoteDurationMs) { isPlaying, posMs, durMs ->
+                    Triple(isPlaying, posMs, durMs)
+                }.collect { (isPlaying, posMs, durMs) ->
+                    if (_uiState.value.isCastingMedia) {
+                        _uiState.update {
+                            it.copy(
+                                isRemotePlaying = isPlaying,
+                                currentPosition = posMs.milliseconds,
+                                duration = if (durMs > 0) durMs.milliseconds else it.duration,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -399,7 +460,7 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
                 if (startOver) {
-                    _uiState.update { it.copy(resumePromptPositionMs = null) }
+                    _uiState.update { it.copy(resumePromptPositionMs = null, currentPosition = Duration.ZERO) }
                     playbackEngine.seekTo(Duration.ZERO)
                     playbackEngine.play()
                 } else {
@@ -456,6 +517,7 @@ class PlayerViewModel @Inject constructor(
                         Duration.ZERO
                     }
                     if (startPos > Duration.ZERO) {
+                        _uiState.update { it.copy(currentPosition = startPos) }
                         playbackEngine.seekTo(startPos)
                     }
                     val minPercent = prefs.playback.resumeMinPercent / 100f
@@ -487,11 +549,13 @@ class PlayerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     mediaItem = null,
+                    currentPosition = Duration.ZERO,
                     error = null,
                     isExternalSubtitleActive = false,
                     activeExternalSubtitleUri = null,
                     activeExternalSubtitleName = null,
                     activeSubtitleCueText = null,
+                    activeSubtitleCueBitmap = null,
                     subtitleDelayMs = 0L,
                     subtitleSpeed = 1.0f,
                 )
@@ -632,6 +696,7 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         mediaItem = item,
+                        currentPosition = startPos,
                         forceAudioMode = if (item.isAudio) it.forceAudioMode else false,
                     )
                 }
@@ -723,6 +788,7 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         mediaItem = directItem,
+                        currentPosition = startPos,
                         forceAudioMode = if (directItem.isAudio) it.forceAudioMode else false,
                     )
                 }
@@ -805,6 +871,8 @@ class PlayerViewModel @Inject constructor(
         }
         if (localPlayerView != null) {
             attachVideoOutput(localPlayerView)
+        } else {
+            detachVideoOutput()
         }
     }
 
@@ -838,6 +906,16 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun togglePlayPause() {
+        if (_uiState.value.isCastingMedia) {
+            val cpm = castPlaybackManager ?: return
+            if (_uiState.value.isPlaying) {
+                cpm.pause()
+            } else {
+                cpm.play()
+            }
+            return
+        }
+
         if (_uiState.value.isPlaying) {
             _uiState.update { it.copy(playWhenReady = false) }
             playbackEngine.pause()
@@ -850,6 +928,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekTo(position: Duration, fastSync: Boolean = false) {
+        if (_uiState.value.isCastingMedia) {
+            _uiState.update { it.copy(currentPosition = position) }
+            castPlaybackManager?.seekTo(position.inWholeMilliseconds)
+            return
+        }
         _uiState.update { it.copy(currentPosition = position, error = null) }
         playbackEngine.seekTo(position, fastSync)
         updateActiveSubtitleCue(position)
@@ -863,7 +946,8 @@ class PlayerViewModel @Inject constructor(
             val itemDur = currentMediaItem?.durationMs ?: 0L
             if (itemDur > 0L) itemDur.milliseconds else Duration.INFINITE
         }
-        val newPos = (_uiState.value.currentPosition + delta).coerceIn(Duration.ZERO, dur)
+        val currentPos = playbackEngine.position.value
+        val newPos = (currentPos + delta).coerceIn(Duration.ZERO, dur)
         seekTo(newPos, fastSync)
     }
 
@@ -884,6 +968,7 @@ class PlayerViewModel @Inject constructor(
                 it.copy(
                     isExternalSubtitleActive = false,
                     activeSubtitleCueText = null,
+                    activeSubtitleCueBitmap = null,
                     tracksState = it.tracksState.copy(selectedSubtitleTrackId = null),
                 )
             }
@@ -897,16 +982,18 @@ class PlayerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isExternalSubtitleActive = true,
+                    activeSubtitleCueBitmap = null,
                     tracksState = it.tracksState.copy(selectedSubtitleTrackId = trackId),
                 )
             }
-            updateActiveSubtitleCue(_uiState.value.currentPosition)
+            updateActiveSubtitleCue(playbackEngine.position.value)
         } else {
             playbackEngine.selectSubtitleTrack(trackId)
             _uiState.update {
                 it.copy(
                     isExternalSubtitleActive = false,
                     activeSubtitleCueText = playbackEngine.currentCuesText.value,
+                    activeSubtitleCueBitmap = playbackEngine.currentCueBitmap.value as? android.graphics.Bitmap,
                     tracksState = it.tracksState.copy(selectedSubtitleTrackId = trackId),
                 )
             }
@@ -948,7 +1035,7 @@ class PlayerViewModel @Inject constructor(
         _uiState.update {
             it.copy(selectedSecondarySubtitleTrackId = trackId)
         }
-        updateActiveSubtitleCue(_uiState.value.currentPosition)
+        updateActiveSubtitleCue(playbackEngine.position.value)
     }
 
     fun loadExternalSubtitle(context: android.content.Context, uri: android.net.Uri) {
@@ -1020,7 +1107,7 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
                 playbackEngine.selectSubtitleTrack(null)
-                updateActiveSubtitleCue(_uiState.value.currentPosition)
+                updateActiveSubtitleCue(playbackEngine.position.value)
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(subtitleNotificationMessage = "Failed to load subtitle: ${e.message}")
@@ -1173,7 +1260,7 @@ class PlayerViewModel @Inject constructor(
                             if (shouldAutoSelect) {
                                 _externalSubtitleCues = cues
                                 playbackEngine.selectSubtitleTrack(null)
-                                updateActiveSubtitleCue(_uiState.value.currentPosition)
+                                updateActiveSubtitleCue(playbackEngine.position.value)
                             }
                         }
                     } catch (e: Throwable) {
@@ -1194,7 +1281,7 @@ class PlayerViewModel @Inject constructor(
         val clamped = delayMs.coerceIn(-10_000L, 10_000L)
         _uiState.update { it.copy(subtitleDelayMs = clamped) }
         playbackEngine.setSubtitleDelay(clamped)
-        updateActiveSubtitleCue(_uiState.value.currentPosition)
+        updateActiveSubtitleCue(playbackEngine.position.value)
     }
 
     fun adjustSubtitleDelay(deltaMs: Long) {
@@ -1221,7 +1308,7 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleABRepeat() {
         resetControlsHideTimer()
-        val current = _uiState.value.currentPosition
+        val current = playbackEngine.position.value
         val start = _uiState.value.abRepeatStart
         val end = _uiState.value.abRepeatEnd
         when {
@@ -1248,7 +1335,7 @@ class PlayerViewModel @Inject constructor(
     fun stepFrame(direction: Int) {
         val fps = _uiState.value.mediaItem?.frameRate ?: 24.0f
         val frameDeltaMs = (1000f / fps.coerceIn(12f, 120f)).toLong().coerceIn(8L, 85L)
-        val newPos = (_uiState.value.currentPosition.inWholeMilliseconds + (direction * frameDeltaMs))
+        val newPos = (playbackEngine.position.value.inWholeMilliseconds + (direction * frameDeltaMs))
             .coerceIn(0L, _uiState.value.duration.inWholeMilliseconds)
         seekTo(newPos.milliseconds)
     }
@@ -1265,7 +1352,7 @@ class PlayerViewModel @Inject constructor(
 
     fun captureScreenshot(context: Context) {
         val mediaItem = _uiState.value.mediaItem
-        val currentPositionMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val currentPositionMs = playbackEngine.position.value.inWholeMilliseconds
         viewModelScope.launch {
             org.lumio.feature.player.util.PlayerMediaExporter.captureScreenshot(
                 context = context,
@@ -1278,7 +1365,7 @@ class PlayerViewModel @Inject constructor(
 
     fun recordGif(context: Context) {
         val mediaItem = _uiState.value.mediaItem
-        val currentPositionMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val currentPositionMs = playbackEngine.position.value.inWholeMilliseconds
         viewModelScope.launch {
             org.lumio.feature.player.util.PlayerMediaExporter.recordGif(
                 context = context,
@@ -1309,7 +1396,7 @@ class PlayerViewModel @Inject constructor(
     fun setSubtitleSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         _uiState.update { it.copy(subtitleSpeed = clamped) }
-        updateActiveSubtitleCue(_uiState.value.currentPosition)
+        updateActiveSubtitleCue(playbackEngine.position.value)
     }
 
     fun updateSubtitleStyle(transform: (org.lumio.feature.player.model.SubtitleStyleConfig) -> org.lumio.feature.player.model.SubtitleStyleConfig) {
@@ -1567,6 +1654,71 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private var volumeKeyDismissJob: kotlinx.coroutines.Job? = null
+
+    fun onHardwareVolumeKey(delta: Float) {
+        val current = _uiState.value.volumePercent ?: _uiState.value.currentVolume
+        val maxVol = (_uiState.value.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
+        val next = (current + delta).coerceIn(0f, maxVol)
+        onVolumeChanged(next)
+
+        volumeKeyDismissJob?.cancel()
+        volumeKeyDismissJob = viewModelScope.launch {
+            delay(1500L)
+            onVolumeChanged(null)
+        }
+    }
+
+    fun setActiveSyncMode(mode: SyncAdjustmentMode?) {
+        _uiState.update { it.copy(activeSyncMode = mode) }
+    }
+
+    fun adjustActiveSync(deltaMs: Long) {
+        when (_uiState.value.activeSyncMode) {
+            SyncAdjustmentMode.AUDIO -> adjustAudioDelay(deltaMs)
+            SyncAdjustmentMode.SUBTITLE -> adjustSubtitleDelay(deltaMs)
+            null -> {}
+        }
+    }
+
+    fun resetActiveSync() {
+        when (_uiState.value.activeSyncMode) {
+            SyncAdjustmentMode.AUDIO -> resetAudioDelay()
+            SyncAdjustmentMode.SUBTITLE -> resetSubtitleDelay()
+            null -> {}
+        }
+    }
+
+    fun startCastingCurrentMedia() {
+        val item = _uiState.value.mediaItem ?: return
+        val cpm = castPlaybackManager ?: return
+        if (!cpm.isCastConnected.value) return
+
+        val currentPosMs = playbackEngine.position.value.inWholeMilliseconds
+        val wasPlaying = _uiState.value.isPlaying
+
+        // Pause local playback
+        playbackEngine.pause()
+
+        val started = cpm.startCasting(item, currentPosMs, wasPlaying)
+        if (started) {
+            _uiState.update { it.copy(isCastingMedia = true, isRemotePlaying = wasPlaying) }
+        }
+    }
+
+    fun stopCasting() {
+        val cpm = castPlaybackManager ?: return
+        val remotePosMs = cpm.remotePositionMs.value
+        cpm.stopCasting()
+
+        _uiState.update { it.copy(isCastingMedia = false, isRemotePlaying = false) }
+
+        if (remotePosMs > 0L) {
+            playbackEngine.seekTo(remotePosMs.milliseconds)
+        }
+        playbackEngine.play()
+    }
+
     fun seekToPreviousSubtitleCue() {
         val cues = _externalSubtitleCues
         if (cues.isEmpty()) {
@@ -1578,7 +1730,7 @@ class PlayerViewModel @Inject constructor(
             }
             return
         }
-        val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val currentMs = playbackEngine.position.value.inWholeMilliseconds
         val targetCue = cues.lastOrNull { it.startTimeMs < currentMs - 1200L } ?: cues.firstOrNull()
         if (targetCue != null) {
             seekTo(targetCue.startTimeMs.milliseconds)
@@ -1602,7 +1754,7 @@ class PlayerViewModel @Inject constructor(
             }
             return
         }
-        val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val currentMs = playbackEngine.position.value.inWholeMilliseconds
         val targetCue = cues.firstOrNull { it.startTimeMs > currentMs + 400L }
         if (targetCue != null) {
             seekTo(targetCue.startTimeMs.milliseconds)
@@ -1745,7 +1897,7 @@ class PlayerViewModel @Inject constructor(
         } else {
             item.durationMs.milliseconds
         }
-        val pos = _uiState.value.currentPosition
+        val pos = playbackEngine.position.value
         val width = _uiState.value.videoWidth ?: item.width
         val height = _uiState.value.videoHeight ?: item.height
         savePlaybackPositionInternal(
@@ -1821,7 +1973,7 @@ class PlayerViewModel @Inject constructor(
         val pos = _uiState.value.resumePromptPositionMs ?: return
         resumePromptJob?.cancel()
         _uiState.update { it.copy(resumePromptPositionMs = null, error = null) }
-        val currentMs = _uiState.value.currentPosition.inWholeMilliseconds
+        val currentMs = playbackEngine.position.value.inWholeMilliseconds
         if (kotlin.math.abs(currentMs - pos) > 2000L) {
             seekTo(pos.milliseconds)
         }
@@ -1962,7 +2114,7 @@ class PlayerViewModel @Inject constructor(
             if (!forceOnline) {
                 val localLyrics = findLyrics(item)
                 if (localLyrics != null && !localLyrics.isEmpty) {
-                    val posMs = _uiState.value.currentPosition.inWholeMilliseconds
+                    val posMs = playbackEngine.position.value.inWholeMilliseconds
                     val activeIdx = if (localLyrics.lines.isNotEmpty()) {
                         localLyrics.lines.indexOfLast { it.timestampMs <= posMs }.coerceAtLeast(0)
                     } else -1
@@ -1989,7 +2141,7 @@ class PlayerViewModel @Inject constructor(
                                 plainText = result.lyrics.plainLyrics,
                             )
                             offlineLyricsStore?.saveLyrics(item, mappedLyrics)
-                            val posMs = _uiState.value.currentPosition.inWholeMilliseconds
+                            val posMs = playbackEngine.position.value.inWholeMilliseconds
                             val activeIdx = if (mappedLyrics.lines.isNotEmpty()) {
                                 mappedLyrics.lines.indexOfLast { it.timestampMs <= posMs }.coerceAtLeast(0)
                             } else -1
@@ -2016,12 +2168,12 @@ class PlayerViewModel @Inject constructor(
     fun dismissMedia() {
         val itemToSave = currentMediaItem
         val durToSave = _uiState.value.duration
-        val posToSave = _uiState.value.currentPosition
+        val posToSave = playbackEngine.position.value
         try {
             playbackEngine.pause()
             playbackEngine.stop()
         } catch (_: Throwable) {}
-        _uiState.update { it.copy(mediaItem = null, error = null) }
+        _uiState.update { it.copy(mediaItem = null, error = null, activeSubtitleCueText = null, activeSubtitleCueBitmap = null) }
         if (itemToSave != null) {
             val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
             saveScope.launch {
@@ -2048,7 +2200,7 @@ class PlayerViewModel @Inject constructor(
         } else {
             itemToSave?.durationMs?.milliseconds ?: Duration.ZERO
         }
-        val posToSave = _uiState.value.currentPosition
+        val posToSave = playbackEngine.position.value
         val widthToSave = _uiState.value.videoWidth ?: itemToSave?.width
         val heightToSave = _uiState.value.videoHeight ?: itemToSave?.height
         val speedToSave = _uiState.value.playbackSpeed
@@ -2060,7 +2212,7 @@ class PlayerViewModel @Inject constructor(
             playbackEngine.stop()
         } catch (_: Throwable) {}
 
-        _uiState.update { it.copy(mediaItem = null, error = null) }
+        _uiState.update { it.copy(mediaItem = null, error = null, activeSubtitleCueText = null, activeSubtitleCueBitmap = null) }
 
         if (itemToSave != null) {
             val saveScope = kotlinx.coroutines.CoroutineScope(ioDispatcher + SupervisorJob())
@@ -2114,7 +2266,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackEngine.stop()
             _uiState.update { it.copy(mediaItem = null) }
-            mediaRepository.deleteMediaItem(itemId)
+            mediaRepository.deleteMediaItemFromDatabaseOnly(itemId)
         }
     }
 

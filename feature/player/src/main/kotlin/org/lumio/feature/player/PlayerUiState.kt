@@ -33,6 +33,12 @@ enum class ActiveSheet {
     MORE_OPTIONS,
     AUDIO_OUTPUT,
     SCREENCAST,
+    CHANNELS,
+}
+
+enum class SyncAdjustmentMode {
+    AUDIO,
+    SUBTITLE,
 }
 
 @Immutable
@@ -86,10 +92,12 @@ data class PlayerUiState(
     val subtitleStyle: org.lumio.feature.player.model.SubtitleStyleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(),
     val subtitleDelayMs: Long = 0L,
     val audioDelayMs: Long = 0L,
+    val activeSyncMode: SyncAdjustmentMode? = null,
     val subtitleSpeed: Float = 1.0f,
     val activeExternalSubtitleUri: String? = null,
     val activeExternalSubtitleName: String? = null,
     val activeSubtitleCueText: String? = null,
+    val activeSubtitleCueBitmap: android.graphics.Bitmap? = null,
     val activeSecondarySubtitleCueText: String? = null,
     val selectedSecondarySubtitleTrackId: String? = null,
     val isExternalSubtitleActive: Boolean = false,
@@ -115,10 +123,18 @@ data class PlayerUiState(
     val onlineSubtitlesError: String? = null,
     val isExternalDisplayConnected: Boolean = false,
     val externalDisplayName: String? = null,
+    val isCastConnected: Boolean = false,
+    val castDeviceName: String? = null,
+    val isCastingMedia: Boolean = false,
+    val isRemotePlaying: Boolean = false,
 ) {
     val isPlaying: Boolean
-        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
-            (playbackState is PlaybackState.Buffering && playWhenReady)
+        get() = if (isCastingMedia) {
+            isRemotePlaying
+        } else {
+            (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
+                (playbackState is PlaybackState.Buffering && playWhenReady)
+        }
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering
