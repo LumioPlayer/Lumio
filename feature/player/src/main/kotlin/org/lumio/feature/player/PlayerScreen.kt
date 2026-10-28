@@ -1103,9 +1103,11 @@ fun PlayerScreen(
                         }
                     }
                 } else {
-                    var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
+                    val isSwDecoder = uiState.decoderPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
+                    key(isSwDecoder) {
+                        var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
 
-                    AndroidView(
+                        AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
@@ -1172,6 +1174,7 @@ fun PlayerScreen(
                         },
                         modifier = scaledVideoModifier,
                     )
+                    }
                 }
             }
         }

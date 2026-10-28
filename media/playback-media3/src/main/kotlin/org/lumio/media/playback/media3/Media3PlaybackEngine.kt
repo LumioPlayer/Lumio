@@ -1638,8 +1638,12 @@ class Media3PlaybackEngine @Inject constructor(
             // Step 1: Detach old player completely from UI and surface to avoid surface stealing/teardown races
             if (output is PlayerView) {
                 output.player = null
+                (output.videoSurfaceView as? SurfaceView)?.let { sv ->
+                    sv.visibility = android.view.View.GONE
+                }
             } else if (output is SurfaceView) {
                 try { oldPlayer.clearVideoSurfaceView(output) } catch (_: Throwable) {}
+                output.visibility = android.view.View.GONE
             } else if (output is TextureView) {
                 try { oldPlayer.clearVideoTextureView(output) } catch (_: Throwable) {}
             } else {
@@ -1657,6 +1661,14 @@ class Media3PlaybackEngine @Inject constructor(
 
             // Yield to let the Android main looper flush any pending window / surface callbacks
             kotlinx.coroutines.yield()
+
+            if (output is PlayerView) {
+                (output.videoSurfaceView as? SurfaceView)?.let { sv ->
+                    sv.visibility = android.view.View.VISIBLE
+                }
+            } else if (output is SurfaceView) {
+                output.visibility = android.view.View.VISIBLE
+            }
 
             // Step 3: Create the new player with the updated decoder priority
             val newPlayer = createPlayer().also { _player = it }
