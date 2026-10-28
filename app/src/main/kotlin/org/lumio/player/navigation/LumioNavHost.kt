@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -594,9 +595,11 @@ private fun MainTabsScreen(
     val pagerState = rememberPagerState(initialPage = initialTab.coerceIn(0, tabs.lastIndex)) { tabs.size }
     val coroutineScope = rememberCoroutineScope()
     var isSelectionModeActive by remember { mutableStateOf(false) }
+    var previousPage by remember { mutableIntStateOf(pagerState.currentPage) }
 
     // Intercept Back button when not on Files tab (page 0): return to Files tab!
     BackHandler(enabled = pagerState.currentPage != 0 && !isSelectionModeActive) {
+        previousPage = pagerState.currentPage
         coroutineScope.launch {
             pagerState.scrollToPage(0)
         }
@@ -623,6 +626,7 @@ private fun MainTabsScreen(
         ) { page ->
             when (page) {
                 0 -> FoldersRoute(
+                    fromThreeIcons = previousPage in 1..2,
                     onMediaClick = { item -> onMediaClick(item, null) },
                     onBackClick = { },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = null)) },
@@ -630,8 +634,10 @@ private fun MainTabsScreen(
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    isActive = pagerState.currentPage == 0,
                 )
                 1 -> VideosRoute(
+                    fromFolders = previousPage == 0,
                     onMediaClick = { item -> onMediaClick(item, false) },
                     onPlayAsAudio = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
@@ -642,6 +648,7 @@ private fun MainTabsScreen(
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
                 )
                 2 -> AudioRoute(
+                    fromFolders = previousPage == 0,
                     onMediaClick = { item -> onMediaClick(item, true) },
                     onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = "AUDIO")) },
@@ -674,6 +681,7 @@ private fun MainTabsScreen(
                 onNavigateToDestination = { destination ->
                     val targetIndex = tabs.indexOf(destination)
                     if (targetIndex >= 0) {
+                        previousPage = pagerState.currentPage
                         coroutineScope.launch {
                             pagerState.scrollToPage(targetIndex)
                         }

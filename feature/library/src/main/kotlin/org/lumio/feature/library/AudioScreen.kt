@@ -16,6 +16,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,6 +71,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +83,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -96,6 +102,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.chip.LumioSegmentedControl
 import org.lumio.core.designsystem.component.card.FolderCard
 import org.lumio.core.designsystem.component.card.FolderDetailedListItem
 import org.lumio.core.designsystem.component.card.FolderListItem
@@ -108,6 +115,7 @@ import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
@@ -350,6 +358,7 @@ class AudioViewModel @Inject constructor(
 
 @Composable
 fun AudioRoute(
+    fromFolders: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
@@ -382,6 +391,7 @@ fun AudioRoute(
     }
 
     AudioScreen(
+        fromFolders = fromFolders,
         songs = songs,
         albums = albums,
         artists = artists,
@@ -452,6 +462,7 @@ fun MusicRoute(
 
 @Composable
 fun AudioScreen(
+    fromFolders: Boolean = false,
     songs: List<MediaItem>,
     albums: List<AlbumItem>,
     artists: List<ArtistItem>,
@@ -478,6 +489,17 @@ fun AudioScreen(
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val streamsIconOffsetX = remember(fromFolders) {
+        Animatable(if (fromFolders) -48f else 0f)
+    }
+    LaunchedEffect(fromFolders) {
+        if (fromFolders) {
+            streamsIconOffsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 260f, dampingRatio = Spring.DampingRatioNoBouncy),
+            )
+        }
+    }
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
@@ -986,7 +1008,10 @@ fun AudioScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onStreamClick) {
+                    IconButton(
+                        onClick = onStreamClick,
+                        modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Language,
                             contentDescription = "Network Streams",
@@ -994,7 +1019,10 @@ fun AudioScreen(
                         )
                     }
 
-                    IconButton(onClick = { isSearchActive = true }) {
+                    IconButton(
+                        onClick = { isSearchActive = true },
+                        modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search Audio",
@@ -1027,37 +1055,14 @@ fun AudioScreen(
             )
         }
 
-        // Category Filter Chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
-            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
-        ) {
-            categories.forEach { category ->
-                val isSelected = category == selectedCategory
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onCategorySelect(category) },
-                    label = {
-                        Text(
-                            text = category,
-                            style = LumioTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = LumioTheme.colors.primaryContainer,
-                        selectedLabelColor = LumioTheme.colors.primary,
-                        containerColor = LumioTheme.colors.surfaceContainerLow,
-                        labelColor = LumioTheme.colors.onSurfaceVariant,
-                    ),
-                    border = null,
-                    shape = LumioTheme.customShapes.control,
-                )
-            }
-        }
+        // Category Segmented Control: [ All Tracks | Albums | Artists ]
+        LumioSegmentedControl(
+            items = categories,
+            selectedItem = selectedCategory,
+            onItemSelected = onCategorySelect,
+            itemLabel = { it },
+            modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+        )
 
         // Search in All Media Library Bridge Banner (VLC style)
         if (isSearchActive && searchQuery.isNotBlank()) {

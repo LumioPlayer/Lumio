@@ -12,6 +12,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -81,6 +87,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.chip.LumioPillFilterChip
 import org.lumio.core.designsystem.component.card.FolderCard
 import org.lumio.core.designsystem.component.card.FolderDetailedListItem
 import org.lumio.core.designsystem.component.card.FolderListItem
@@ -339,6 +346,7 @@ class VideosViewModel @Inject constructor(
 
 @Composable
 fun VideosRoute(
+    fromFolders: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
     onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
@@ -371,6 +379,7 @@ fun VideosRoute(
     }
 
     VideosScreen(
+        fromFolders = fromFolders,
         videos = videos,
         folders = videoFolders,
         positions = positions,
@@ -418,6 +427,7 @@ fun VideosRoute(
 
 @Composable
 fun VideosScreen(
+    fromFolders: Boolean = false,
     videos: List<MediaItem>,
     folders: List<Folder>,
     positions: Map<String, PlaybackPosition>,
@@ -443,6 +453,17 @@ fun VideosScreen(
     onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val streamsIconOffsetX = remember(fromFolders) {
+        Animatable(if (fromFolders) -48f else 0f)
+    }
+    LaunchedEffect(fromFolders) {
+        if (fromFolders) {
+            streamsIconOffsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 260f, dampingRatio = Spring.DampingRatioNoBouncy),
+            )
+        }
+    }
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
@@ -684,7 +705,10 @@ fun VideosScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onStreamClick) {
+                    IconButton(
+                        onClick = onStreamClick,
+                        modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Language,
                             contentDescription = "Network Streams",
@@ -692,7 +716,10 @@ fun VideosScreen(
                         )
                     }
 
-                    IconButton(onClick = { isSearchActive = true }) {
+                    IconButton(
+                        onClick = { isSearchActive = true },
+                        modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search Videos",
@@ -725,7 +752,7 @@ fun VideosScreen(
             )
         }
 
-        // Category Filter Chips
+        // Category Filter Chips (YouTube style pills)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -734,25 +761,10 @@ fun VideosScreen(
             horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
         ) {
             categories.forEach { category ->
-                val isSelected = category == selectedCategory
-                FilterChip(
-                    selected = isSelected,
+                LumioPillFilterChip(
+                    selected = category == selectedCategory,
                     onClick = { onCategorySelect(category) },
-                    label = {
-                        Text(
-                            text = category,
-                            style = LumioTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = LumioTheme.colors.primaryContainer,
-                        selectedLabelColor = LumioTheme.colors.primary,
-                        containerColor = LumioTheme.colors.surfaceContainerLow,
-                        labelColor = LumioTheme.colors.onSurfaceVariant,
-                    ),
-                    border = null,
-                    shape = RoundedCornerShape(8.dp),
+                    label = category,
                 )
             }
         }
