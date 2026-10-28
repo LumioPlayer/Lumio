@@ -1,9 +1,16 @@
 package org.lumio.core.designsystem.component.topbar
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -173,35 +180,69 @@ fun LumioTopBar(
                             )
                         }
                         Column {
-                            Text(
-                                text = title,
-                                style = LumioTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = LumioTheme.colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (!subtitle.isNullOrBlank()) {
+                            AnimatedContent(
+                                targetState = title,
+                                transitionSpec = {
+                                    (slideInHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)) { it / 8 } +
+                                        fadeIn(animationSpec = tween(180)))
+                                        .togetherWith(
+                                            slideOutHorizontally(animationSpec = tween(150, easing = FastOutSlowInEasing)) { -it / 8 } +
+                                                fadeOut(animationSpec = tween(150)),
+                                        )
+                                        .using(SizeTransform(clip = false))
+                                },
+                                label = "TopBarTitleAnimation",
+                            ) { targetTitle ->
                                 Text(
-                                    text = subtitle,
-                                    style = LumioTheme.typography.bodyMedium,
-                                    color = LumioTheme.colors.onSurfaceVariant,
+                                    text = targetTitle,
+                                    style = LumioTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = LumioTheme.colors.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            if (!subtitle.isNullOrBlank()) {
+                                AnimatedContent(
+                                    targetState = subtitle,
+                                    transitionSpec = {
+                                        (slideInHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)) { it / 8 } +
+                                            fadeIn(animationSpec = tween(180)))
+                                            .togetherWith(
+                                                slideOutHorizontally(animationSpec = tween(150, easing = FastOutSlowInEasing)) { -it / 8 } +
+                                                    fadeOut(animationSpec = tween(150)),
+                                            )
+                                            .using(SizeTransform(clip = false))
+                                    },
+                                    label = "TopBarSubtitleAnimation",
+                                ) { targetSubtitle ->
+                                    Text(
+                                        text = targetSubtitle,
+                                        style = LumioTheme.typography.bodyMedium,
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 },
                 navigationIcon = {
-                    if (onBackClick != null) {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = LumioTheme.colors.onSurface,
-                            )
+                    AnimatedVisibility(
+                        visible = onBackClick != null,
+                        enter = fadeIn(tween(160)) + expandHorizontally(tween(160)),
+                        exit = fadeOut(tween(120)) + shrinkHorizontally(tween(120)),
+                    ) {
+                        if (onBackClick != null) {
+                            IconButton(onClick = onBackClick) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = LumioTheme.colors.onSurface,
+                                )
+                            }
                         }
                     }
                 },
