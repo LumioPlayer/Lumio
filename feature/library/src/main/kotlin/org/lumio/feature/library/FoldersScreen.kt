@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,7 +58,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,9 +70,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -90,6 +95,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.chip.LumioSegmentedControl
 import org.lumio.core.designsystem.component.card.FolderCard
 import org.lumio.core.designsystem.component.card.FolderDetailedListItem
 import org.lumio.core.designsystem.component.card.FolderListItem
@@ -105,12 +111,20 @@ import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
 import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
+import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
@@ -149,7 +163,7 @@ enum class FolderSortOrder(val label: String) {
 
 enum class FolderDisplayMode(val label: String) {
     MEDIA_FOLDERS("Media Folders"),
-    FILE_TREE("Directory Tree"),
+    FILE_TREE("Storage Tree"),
 }
 
 enum class FolderMediaFilter(val label: String) {
@@ -196,6 +210,13 @@ class FoldersViewModel @Inject constructor(
         )
 
     val allMediaFolders: StateFlow<List<Folder>> = mediaRepository.getFolders()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val allMedia: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -321,6 +342,19 @@ class FoldersViewModel @Inject constructor(
         private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, FolderContents>()
     }
 
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rootPath = defaultRootPath
+            val isAtRoot = true
+            val mediaBreadcrumbs = buildBreadcrumbs(rootPath, rootPath, FolderDisplayMode.MEDIA_FOLDERS)
+            val treeBreadcrumbs = buildBreadcrumbs(rootPath, rootPath, FolderDisplayMode.FILE_TREE)
+            val mediaPreloaded = getPreloadedFolderContents(rootPath, mediaBreadcrumbs, isAtRoot, FolderDisplayMode.MEDIA_FOLDERS)
+            memoryCache["$rootPath:${FolderDisplayMode.MEDIA_FOLDERS.name}:ALL"] = mediaPreloaded
+            val treePreloaded = getPreloadedFolderContents(rootPath, treeBreadcrumbs, isAtRoot, FolderDisplayMode.FILE_TREE)
+            memoryCache["$rootPath:${FolderDisplayMode.FILE_TREE.name}:ALL"] = treePreloaded
+        }
+    }
+
     private fun getPreloadedFolderContents(
         normalizedCurrent: String,
         breadcrumbs: List<Breadcrumb>,
@@ -328,47 +362,163 @@ class FoldersViewModel @Inject constructor(
         mode: FolderDisplayMode,
     ): FolderContents {
         val cachedMedia = mediaRepository.getCachedMedia()
-        if (cachedMedia.isNotEmpty() && isAtRoot && mode == FolderDisplayMode.MEDIA_FOLDERS) {
-            val subfolderMap = mutableMapOf<String, Folder>()
-            for (item in cachedMedia) {
-                val itemPath = item.path.ifBlank { item.uri }
-                val parentFile = if (itemPath.startsWith("/")) File(itemPath).parentFile else null
-                val subfolderPath = parentFile?.absolutePath ?: item.folderId.ifBlank { "Media" }
-                val subfolderName = parentFile?.name ?: item.folderName.ifBlank { "Media" }
-                val existing = subfolderMap[subfolderPath]
-                val itemArt = item.uri.ifBlank { item.path }
-                if (existing == null) {
-                    subfolderMap[subfolderPath] = Folder(
-                        id = subfolderPath,
-                        name = subfolderName,
-                        path = subfolderPath,
-                        uri = if (subfolderPath.startsWith("/")) "file://$subfolderPath" else subfolderPath,
-                        itemCount = 1,
-                        totalSizeBytes = item.sizeBytes,
-                        previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
-                        isAudioOnly = item.isAudio,
-                    )
-                } else {
-                    val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
-                        existing.previewUris + itemArt
-                    } else {
-                        existing.previewUris
+        if (cachedMedia.isNotEmpty()) {
+            if (isAtRoot) {
+                if (mode == FolderDisplayMode.MEDIA_FOLDERS) {
+                    val subfolderMap = mutableMapOf<String, Folder>()
+                    for (item in cachedMedia) {
+                        val itemPath = item.path.ifBlank { item.uri }
+                        val parentFile = if (itemPath.startsWith("/")) File(itemPath).parentFile else null
+                        val subfolderPath = parentFile?.absolutePath ?: item.folderId.ifBlank { "Media" }
+                        val subfolderName = parentFile?.name ?: item.folderName.ifBlank { "Media" }
+                        val existing = subfolderMap[subfolderPath]
+                        val itemArt = item.uri.ifBlank { item.path }
+                        if (existing == null) {
+                            subfolderMap[subfolderPath] = Folder(
+                                id = subfolderPath,
+                                name = subfolderName,
+                                path = subfolderPath,
+                                uri = if (subfolderPath.startsWith("/")) "file://$subfolderPath" else subfolderPath,
+                                itemCount = 1,
+                                totalSizeBytes = item.sizeBytes,
+                                previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
+                                isAudioOnly = item.isAudio,
+                            )
+                        } else {
+                            val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
+                                existing.previewUris + itemArt
+                            } else {
+                                existing.previewUris
+                            }
+                            subfolderMap[subfolderPath] = existing.copy(
+                                itemCount = existing.itemCount + 1,
+                                totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
+                                previewUris = updatedPreviews,
+                                isAudioOnly = existing.isAudioOnly && item.isAudio,
+                            )
+                        }
                     }
-                    subfolderMap[subfolderPath] = existing.copy(
-                        itemCount = existing.itemCount + 1,
-                        totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
-                        previewUris = updatedPreviews,
-                        isAudioOnly = existing.isAudioOnly && item.isAudio,
+                    val contents = FolderContents(
+                        currentPath = normalizedCurrent,
+                        breadcrumbs = breadcrumbs,
+                        subfolders = subfolderMap.values.sortedBy { it.name.lowercase() },
+                        mediaFiles = emptyList(),
+                        isLoading = false,
                     )
+                    memoryCache["$normalizedCurrent:${mode.name}:ALL"] = contents
+                    return contents
+                } else if (mode == FolderDisplayMode.FILE_TREE) {
+                    val subfolderMap = mutableMapOf<String, Folder>()
+                    for (item in cachedMedia) {
+                        val itemPath = item.path.ifBlank { item.uri }
+                        if (itemPath.startsWith(normalizedCurrent)) {
+                            val rel = itemPath.removePrefix(normalizedCurrent).removePrefix("/")
+                            val slashIdx = rel.indexOf('/')
+                            if (slashIdx != -1) {
+                                val subfolderName = rel.substring(0, slashIdx)
+                                val subfolderPath = "$normalizedCurrent/$subfolderName"
+                                val existing = subfolderMap[subfolderPath]
+                                val itemArt = item.uri.ifBlank { item.path }
+                                if (existing == null) {
+                                    subfolderMap[subfolderPath] = Folder(
+                                        id = subfolderPath,
+                                        name = subfolderName,
+                                        path = subfolderPath,
+                                        uri = subfolderPath,
+                                        itemCount = 1,
+                                        totalSizeBytes = item.sizeBytes,
+                                        previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
+                                        isAudioOnly = item.isAudio,
+                                    )
+                                } else {
+                                    val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
+                                        existing.previewUris + itemArt
+                                    } else {
+                                        existing.previewUris
+                                    }
+                                    subfolderMap[subfolderPath] = existing.copy(
+                                        itemCount = existing.itemCount + 1,
+                                        totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
+                                        previewUris = updatedPreviews,
+                                        isAudioOnly = existing.isAudioOnly && item.isAudio,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val contents = FolderContents(
+                        currentPath = normalizedCurrent,
+                        breadcrumbs = breadcrumbs,
+                        subfolders = subfolderMap.values.filter { it.itemCount > 0 }.sortedBy { it.name.lowercase() },
+                        mediaFiles = emptyList(),
+                        isLoading = false,
+                    )
+                    memoryCache["$normalizedCurrent:${mode.name}:ALL"] = contents
+                    return contents
                 }
+            } else {
+                // Preload contents when !isAtRoot
+                val subfolderMap = mutableMapOf<String, Folder>()
+                val filesInCurrentDir = mutableListOf<MediaItem>()
+                if (mode == FolderDisplayMode.MEDIA_FOLDERS) {
+                    for (item in cachedMedia) {
+                        val itemPath = item.path.ifBlank { item.uri }
+                        val parentPath = if (itemPath.startsWith("/")) File(itemPath).parentFile?.absolutePath else null
+                        if (parentPath == normalizedCurrent || item.folderId == normalizedCurrent || (parentPath == null && itemPath.startsWith(normalizedCurrent))) {
+                            filesInCurrentDir.add(item)
+                        }
+                    }
+                } else {
+                    for (item in cachedMedia) {
+                        val itemPath = item.path.ifBlank { item.uri }
+                        if (itemPath.startsWith(normalizedCurrent)) {
+                            val rel = itemPath.removePrefix(normalizedCurrent).removePrefix("/")
+                            val slashIdx = rel.indexOf('/')
+                            if (slashIdx != -1) {
+                                val subfolderName = rel.substring(0, slashIdx)
+                                val subfolderPath = "$normalizedCurrent/$subfolderName"
+                                val existing = subfolderMap[subfolderPath]
+                                val itemArt = item.uri.ifBlank { item.path }
+                                if (existing == null) {
+                                    subfolderMap[subfolderPath] = Folder(
+                                        id = subfolderPath,
+                                        name = subfolderName,
+                                        path = subfolderPath,
+                                        uri = subfolderPath,
+                                        itemCount = 1,
+                                        totalSizeBytes = item.sizeBytes,
+                                        previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
+                                        isAudioOnly = item.isAudio,
+                                    )
+                                } else {
+                                    val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
+                                        existing.previewUris + itemArt
+                                    } else {
+                                        existing.previewUris
+                                    }
+                                    subfolderMap[subfolderPath] = existing.copy(
+                                        itemCount = existing.itemCount + 1,
+                                        totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
+                                        previewUris = updatedPreviews,
+                                        isAudioOnly = existing.isAudioOnly && item.isAudio,
+                                    )
+                                }
+                            } else if (rel.isNotEmpty()) {
+                                filesInCurrentDir.add(item)
+                            }
+                        }
+                    }
+                }
+                val contents = FolderContents(
+                    currentPath = normalizedCurrent,
+                    breadcrumbs = breadcrumbs,
+                    subfolders = subfolderMap.values.filter { it.itemCount > 0 }.sortedBy { it.name.lowercase() },
+                    mediaFiles = filesInCurrentDir.sortedBy { it.title.lowercase() },
+                    isLoading = false,
+                )
+                memoryCache["$normalizedCurrent:${mode.name}:ALL"] = contents
+                return contents
             }
-            return FolderContents(
-                currentPath = normalizedCurrent,
-                breadcrumbs = breadcrumbs,
-                subfolders = subfolderMap.values.sortedBy { it.name.lowercase() },
-                mediaFiles = emptyList(),
-                isLoading = false,
-            )
         }
         return FolderContents(
             currentPath = normalizedCurrent,
@@ -389,7 +539,7 @@ class FoldersViewModel @Inject constructor(
             val isAtRoot = normalizedCurrent == defaultRootPath || normalizedCurrent == "/" || normalizedCurrent == "/storage/emulated/0"
             val breadcrumbs = buildBreadcrumbs(normalizedCurrent, defaultRootPath, mode)
             val cacheKey = "$normalizedCurrent:${mode.name}:${filter.name}"
-            val cached = memoryCache[cacheKey]
+            val cached = memoryCache[cacheKey] ?: memoryCache["$normalizedCurrent:${mode.name}:ALL"]
             flow {
                 if (cached != null) {
                     emit(cached.copy(breadcrumbs = breadcrumbs, isLoading = false))
@@ -409,7 +559,6 @@ class FoldersViewModel @Inject constructor(
                             FolderMediaFilter.AUDIO -> rawMedia.filter { it.isAudio }
                         }
 
-                        val currentDir = File(normalizedCurrent)
                         val subfolderMap = mutableMapOf<String, Folder>()
                         val filesInCurrentDir = mutableListOf<MediaItem>()
 
@@ -499,61 +648,6 @@ class FoldersViewModel @Inject constructor(
                             }
                         }
 
-                        // Filesystem augmentation only for FILE_TREE mode if currentDir is accessible
-                        if (mode == FolderDisplayMode.FILE_TREE && currentDir.exists() && currentDir.canRead()) {
-                            try {
-                                val fsFiles = currentDir.listFiles()
-                                if (fsFiles != null) {
-                                    val mediaPrefixMap = mutableMapOf<String, MutableList<MediaItem>>()
-                                    for (m in allMedia) {
-                                        var p = (m.path.ifBlank { m.uri }).substringBeforeLast('/', "")
-                                        while (p.length >= normalizedCurrent.length) {
-                                            mediaPrefixMap.getOrPut(p) { mutableListOf() }.add(m)
-                                            val nextSlash = p.lastIndexOf('/')
-                                            if (nextSlash <= 0) break
-                                            p = p.substring(0, nextSlash)
-                                        }
-                                    }
-
-                                    for (file in fsFiles) {
-                                        if (file.isDirectory && !file.name.startsWith(".") && !file.name.startsWith("Android")) {
-                                            val subPath = file.absolutePath
-                                            if (!subfolderMap.containsKey(subPath)) {
-                                                val mediaForSub = mediaPrefixMap[subPath] ?: emptyList()
-                                                if (mediaForSub.isNotEmpty()) {
-                                                    subfolderMap[subPath] = Folder(
-                                                        id = subPath,
-                                                        name = file.name,
-                                                        path = subPath,
-                                                        uri = subPath,
-                                                        itemCount = mediaForSub.size,
-                                                        totalSizeBytes = mediaForSub.sumOf { it.sizeBytes },
-                                                        previewUris = mediaForSub.take(3).map { it.uri.ifBlank { it.path } },
-                                                        isAudioOnly = mediaForSub.all { it.isAudio },
-                                                    )
-                                                }
-                                            }
-                                        } else if (file.isFile && (file.name.endsWith(".m3u", ignoreCase = true) || file.name.endsWith(".m3u8", ignoreCase = true))) {
-                                            if (filesInCurrentDir.none { it.path == file.absolutePath }) {
-                                                filesInCurrentDir.add(
-                                                    MediaItem(
-                                                        id = "m3u_${file.absolutePath.hashCode()}",
-                                                        title = file.nameWithoutExtension,
-                                                        path = file.absolutePath,
-                                                        uri = "file://${file.absolutePath}",
-                                                        mimeType = "audio/x-mpegurl",
-                                                        sizeBytes = file.length(),
-                                                        modifiedAt = file.lastModified(),
-                                                        addedAt = file.lastModified(),
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {}
-                        }
-
                         val activeFolders = subfolderMap.values.filter { it.itemCount > 0 }
 
                         val sortedFolders = when (sort) {
@@ -587,13 +681,19 @@ class FoldersViewModel @Inject constructor(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = memoryCache["$defaultRootPath:${FolderDisplayMode.MEDIA_FOLDERS.name}:${FolderMediaFilter.ALL.name}"]?.copy(isLoading = false)
-                ?: getPreloadedFolderContents(
-                    normalizedCurrent = defaultRootPath,
-                    breadcrumbs = listOf(Breadcrumb("Media Folders", defaultRootPath)),
-                    isAtRoot = true,
-                    mode = FolderDisplayMode.MEDIA_FOLDERS,
-                ),
+            initialValue = run {
+                val initialMode = runCatching {
+                    FolderDisplayMode.valueOf(userDataRepository.getCachedPreferences().library.foldersDisplayMode)
+                }.getOrDefault(FolderDisplayMode.MEDIA_FOLDERS)
+                memoryCache["$defaultRootPath:${initialMode.name}:${FolderMediaFilter.ALL.name}"]?.copy(isLoading = false)
+                    ?: memoryCache["$defaultRootPath:${initialMode.name}:ALL"]?.copy(isLoading = false)
+                    ?: getPreloadedFolderContents(
+                        normalizedCurrent = defaultRootPath,
+                        breadcrumbs = buildBreadcrumbs(defaultRootPath, defaultRootPath, initialMode),
+                        isAtRoot = true,
+                        mode = initialMode,
+                    )
+            },
         )
 
     private val navigationStack = mutableListOf<String>()
@@ -699,6 +799,7 @@ class FoldersViewModel @Inject constructor(
 
 @Composable
 fun FoldersRoute(
+    fromThreeIcons: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     onSearchClick: (String?) -> Unit = {},
@@ -706,6 +807,7 @@ fun FoldersRoute(
     onSettingsClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    isActive: Boolean = true,
     modifier: Modifier = Modifier,
     viewModel: FoldersViewModel = hiltViewModel(),
 ) {
@@ -716,6 +818,7 @@ fun FoldersRoute(
     val mediaFilter by viewModel.mediaFilter.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val allMediaFolders by viewModel.allMediaFolders.collectAsStateWithLifecycle()
+    val allMedia by viewModel.allMedia.collectAsStateWithLifecycle()
     val canNavigateUp by viewModel.canNavigateUp.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -736,6 +839,7 @@ fun FoldersRoute(
     }
 
     FoldersScreen(
+        fromThreeIcons = fromThreeIcons,
         contents = contents,
         viewMode = viewMode,
         sortOrder = sortOrder,
@@ -743,6 +847,7 @@ fun FoldersRoute(
         mediaFilter = mediaFilter,
         playlists = playlists,
         allMediaFolders = allMediaFolders,
+        allMedia = allMedia,
         onNavigateTo = viewModel::navigateTo,
         onNavigateUp = {
             if (!viewModel.navigateUp()) {
@@ -796,12 +901,15 @@ fun FoldersRoute(
             }
         },
         onMediaDetailsClick = onMediaDetailsClick,
+        isActive = isActive,
         modifier = modifier,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FoldersScreen(
+    fromThreeIcons: Boolean = false,
     contents: FolderContents,
     viewMode: String,
     sortOrder: FolderSortOrder,
@@ -809,6 +917,8 @@ fun FoldersScreen(
     mediaFilter: FolderMediaFilter,
     playlists: List<Playlist> = emptyList(),
     allMediaFolders: List<Folder> = emptyList(),
+    allMedia: List<MediaItem> = emptyList(),
+    isActive: Boolean = true,
     onNavigateTo: (String) -> Unit,
     onNavigateUp: () -> Unit,
     onViewModeChange: (String) -> Unit,
@@ -831,6 +941,17 @@ fun FoldersScreen(
     onImportM3uItem: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val foldersIconsOffsetX = remember(fromThreeIcons) {
+        Animatable(if (fromThreeIcons) 48f else 0f)
+    }
+    LaunchedEffect(fromThreeIcons) {
+        if (fromThreeIcons) {
+            foldersIconsOffsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 260f, dampingRatio = Spring.DampingRatioNoBouncy),
+            )
+        }
+    }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -854,18 +975,33 @@ fun FoldersScreen(
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    val handleNavigateTo: (String) -> Unit = { path ->
+        isSearchActive = false
+        searchQuery = ""
+        onNavigateTo(path)
+    }
+
+    val handleNavigateUp: () -> Unit = {
+        isSearchActive = false
+        searchQuery = ""
+        onNavigateUp()
+    }
+
+    val isAtRoot = contents.breadcrumbs.size <= 1 || contents.currentPath == Environment.getExternalStorageDirectory().absolutePath
+
     val displayedSubfolders = remember(contents.subfolders, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
-            // When user is searching for files, do not show folders
-            emptyList()
+            val q = searchQuery.trim()
+            contents.subfolders.filter { it.name.contains(q, ignoreCase = true) }
         } else {
             contents.subfolders
         }
     }
-    val displayedMediaFiles = remember(contents.mediaFiles, isSearchActive, searchQuery) {
+    val displayedMediaFiles = remember(contents.mediaFiles, allMedia, isSearchActive, searchQuery, isAtRoot) {
         if (isSearchActive && searchQuery.isNotBlank()) {
             val q = searchQuery.trim()
-            contents.mediaFiles.filter {
+            val source = if (isAtRoot) allMedia else contents.mediaFiles
+            source.filter {
                 it.title.contains(q, ignoreCase = true) ||
                     it.path.substringAfterLast("/").contains(q, ignoreCase = true)
             }
@@ -875,7 +1011,8 @@ fun FoldersScreen(
     }
     val displayedAllMediaFolders = remember(allMediaFolders, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
-            emptyList()
+            val q = searchQuery.trim()
+            allMediaFolders.filter { it.name.contains(q, ignoreCase = true) }
         } else {
             allMediaFolders
         }
@@ -1219,146 +1356,188 @@ fun FoldersScreen(
         )
     }
 
-    var showSortDialog by remember { mutableStateOf(false) }
+    var showSortSheet by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    if (showSortDialog) {
-        AlertDialog(
-            onDismissRequest = { showSortDialog = false },
-            title = { Text(text = "Sort & Display", style = LumioTheme.typography.titleMedium) },
-            text = {
+    if (showSortSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSortSheet = false },
+            sheetState = sheetState,
+            containerColor = LumioTheme.colors.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.4f)),
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Folder View Section
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Sort Files By",
-                        style = LumioTheme.typography.labelMedium,
-                        color = LumioTheme.colors.primary,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                        text = "Folder View",
+                        style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurfaceVariant,
                     )
-                    for (order in FolderSortOrder.values()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LumioTheme.colors.surfaceContainerHigh)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            FolderDisplayMode.MEDIA_FOLDERS to Icons.Default.FolderShared,
+                            FolderDisplayMode.FILE_TREE to Icons.Default.Folder,
+                        ).forEach { (mode, icon) ->
+                            val isSelected = displayMode == mode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onDisplayModeChange(mode) },
+                                color = if (isSelected) LumioTheme.colors.primaryContainer else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = mode.label,
+                                        style = LumioTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Layout Section
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Layout",
+                        style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LumioTheme.colors.surfaceContainerHigh)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            Triple("GRID", "Grid", Icons.Default.GridView),
+                            Triple("LIST", "List", Icons.AutoMirrored.Filled.ViewList),
+                            Triple("DETAILED", "Cards", Icons.Default.ViewStream),
+                        ).forEach { (modeKey, label, icon) ->
+                            val isSelected = viewMode == modeKey
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onViewModeChange(modeKey) },
+                                color = if (isSelected) LumioTheme.colors.primaryContainer else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = label,
+                                        style = LumioTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f), thickness = 0.5.dp)
+
+                // Sort Files By Section
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Sort Files By",
+                        style = LumioTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                    FolderSortOrder.values().forEach { order ->
+                        val isSelected = sortOrder == order
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     onSortOrderChange(order)
-                                    showSortDialog = false
+                                    showSortSheet = false
                                 }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                                .padding(vertical = 10.dp, horizontal = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = order.label,
-                                style = LumioTheme.typography.bodyMedium,
-                                color = if (sortOrder == order) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                style = LumioTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (isSelected) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                             )
-                            if (sortOrder == order) {
+                            if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
                                     tint = LumioTheme.colors.primary,
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(
-                        color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-
-                    Text(
-                        text = "Folder View Style",
-                        style = LumioTheme.typography.labelMedium,
-                        color = LumioTheme.colors.primary,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                    for (mode in FolderDisplayMode.values()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onDisplayModeChange(mode)
-                                    showSortDialog = false
-                                }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text(
-                                    text = mode.label,
-                                    style = LumioTheme.typography.bodyMedium,
-                                    color = if (displayMode == mode) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                                )
-                                Text(
-                                    text = if (mode == FolderDisplayMode.MEDIA_FOLDERS) {
-                                        "MX Player style: All direct media folders"
-                                    } else {
-                                        "Storage directory explorer"
-                                    },
-                                    style = LumioTheme.typography.labelSmall,
-                                    color = LumioTheme.colors.onSurfaceVariant,
-                                )
-                            }
-                            if (displayMode == mode) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(
-                        color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-
-                    Text(
-                        text = "Layout Density",
-                        style = LumioTheme.typography.labelMedium,
-                        color = LumioTheme.colors.primary,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                    listOf("GRID" to "Grid View", "LIST" to "Compact List", "DETAILED" to "Detailed Cards").forEach { (mode, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onViewModeChange(mode)
-                                    showSortDialog = false
-                                }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = label,
-                                style = LumioTheme.typography.bodyMedium,
-                                color = if (viewMode == mode) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
-                            )
-                            if (viewMode == mode) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = LumioTheme.colors.primary,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSortDialog = false }) {
-                    Text("Close", color = LumioTheme.colors.primary)
-                }
-            },
-            containerColor = LumioTheme.colors.surfaceContainer,
-        )
+            }
+        }
     }
 
-    val isAtRoot = contents.breadcrumbs.size <= 1
     val topBarTitle = if (isAtRoot) {
-        if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Folders" else "All Folders"
+        if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Media Folders" else "Storage Tree"
     } else {
         contents.breadcrumbs.lastOrNull()?.name ?: "Files"
     }
@@ -1394,14 +1573,21 @@ fun FoldersScreen(
             } else {
                 val folderStatsSubtitle = if (isAtRoot) {
                     val count = contents.subfolders.size
-                    "$count folders"
+                    if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "$count folders" else "$count root folders"
                 } else {
                     "${contents.mediaFiles.size} items"
                 }
                 LumioTopBar(
                     title = topBarTitle,
                     subtitle = folderStatsSubtitle,
-                    onBackClick = if (!isAtRoot) onNavigateUp else null,
+                    onBackClick = if (isSearchActive) {
+                        {
+                            isSearchActive = false
+                            searchQuery = ""
+                        }
+                    } else if (!isAtRoot) {
+                        handleNavigateUp
+                    } else null,
                     isSearchActive = isSearchActive,
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },
@@ -1413,7 +1599,10 @@ fun FoldersScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = onStreamClick) {
+                        IconButton(
+                            onClick = onStreamClick,
+                            modifier = Modifier.offset { IntOffset(foldersIconsOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Language,
                                 contentDescription = "Network Streams",
@@ -1421,7 +1610,10 @@ fun FoldersScreen(
                             )
                         }
 
-                        IconButton(onClick = { isSearchActive = true }) {
+                        IconButton(
+                            onClick = { isSearchActive = true },
+                            modifier = Modifier.offset { IntOffset(foldersIconsOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Search,
                                 contentDescription = "Search Files",
@@ -1429,103 +1621,44 @@ fun FoldersScreen(
                             )
                         }
 
-                        // Folder Mode Toggle Button (Media Folders vs Directory Tree)
-                        IconButton(onClick = onToggleDisplayMode) {
+                        // Folder Mode Toggle Button (Media Folders vs Storage Tree)
+                        IconButton(
+                            onClick = onToggleDisplayMode,
+                            modifier = Modifier.offset { IntOffset(foldersIconsOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
                             Icon(
                                 imageVector = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) Icons.Default.FolderShared else Icons.Default.Folder,
-                                contentDescription = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Switch to All Folders" else "Switch to Media Folders",
+                                contentDescription = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) "Switch to Storage Tree" else "Switch to Media Folders",
                                 tint = if (displayMode == FolderDisplayMode.MEDIA_FOLDERS) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                             )
                         }
 
                         // Consolidated View & Sort Menu
-                        IconButton(onClick = { showSortDialog = true }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = "View & Sort Options",
-                                tint = LumioTheme.colors.onSurface,
-                            )
+                        AnimatedVisibility(
+                            visible = isActive,
+                            enter = slideInHorizontally(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+                            exit = slideOutHorizontally(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeOut(),
+                        ) {
+                            IconButton(onClick = { showSortSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "View & Sort Options",
+                                    tint = LumioTheme.colors.onSurface,
+                                )
+                            }
                         }
                     },
                 )
             }
 
-            // Search in All Media Library Bridge Banner (VLC style)
-            if (isSearchActive && searchQuery.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = LumioTheme.colors.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
-                        .clickable { onSearchClick(searchQuery) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = LumioTheme.colors.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "Search for \"$searchQuery\" in all media files",
-                                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = LumioTheme.colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-
-            // Media Filter Segmented Toggle Chips: [ All | Videos | Audio ]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FolderMediaFilter.values().forEach { filter ->
-                    val isSelected = filter == mediaFilter
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onMediaFilterChange(filter) },
-                        label = {
-                            Text(
-                                text = filter.label,
-                                style = LumioTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = LumioTheme.colors.primaryContainer,
-                            selectedLabelColor = LumioTheme.colors.primary,
-                            containerColor = LumioTheme.colors.surfaceContainerLow,
-                            labelColor = LumioTheme.colors.onSurfaceVariant,
-                        ),
-                        border = null,
-                        shape = RoundedCornerShape(8.dp),
-                    )
-                }
-            }
+            // Media Filter Segmented Control: [ All | Videos | Audio ]
+            LumioSegmentedControl(
+                items = FolderMediaFilter.values().toList(),
+                selectedItem = mediaFilter,
+                onItemSelected = onMediaFilterChange,
+                itemLabel = { it.label },
+                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
+            )
 
             // Breadcrumb Navigation Bar (shown only when in Directory Tree mode)
             if (!isAtRoot && displayMode == FolderDisplayMode.FILE_TREE) {
@@ -1555,7 +1688,7 @@ fun FoldersScreen(
                             color = if (isLast) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .clickable(enabled = !isLast) { onNavigateTo(crumb.path) }
+                                .clickable(enabled = !isLast) { handleNavigateTo(crumb.path) }
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         )
                         if (!isLast) {
@@ -1582,11 +1715,19 @@ fun FoldersScreen(
             if (contents.isLoading) {
                 FoldersSkeleton(viewMode = viewMode)
             } else if (totalItems == 0) {
-                val emptyDesc = if (isSearchActive && searchQuery.isNotBlank()) "No media files matching '$searchQuery'" else "No playable media files found in this location."
-                EmptyState(
-                    title = "No files found",
-                    description = emptyDesc,
-                )
+                val emptyDesc = if (isSearchActive && searchQuery.isNotBlank()) "No files or folders matching '$searchQuery'" else "No playable media files found in this location."
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    EmptyState(
+                        title = if (isSearchActive && searchQuery.isNotBlank()) "No results found" else "No files found",
+                        description = emptyDesc,
+                    )
+                    if (isSearchActive && searchQuery.isNotBlank()) {
+                        OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
+                    }
+                }
             } else {
                 when (viewMode) {
                     "LIST" -> {
@@ -1594,78 +1735,34 @@ fun FoldersScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = if (isSelectionActive) 100.dp else 168.dp),
                         ) {
+                            if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
+                                }
+                            }
                             if (displayedSubfolders.isNotEmpty()) {
-                                if (!isAtRoot) {
-                                    item(contentType = "subfolder_chips") {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-                                        ) {
-                                            Text(
-                                                text = "Subfolders (${displayedSubfolders.size})",
-                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = LumioTheme.colors.onSurfaceVariant,
-                                                modifier = Modifier.padding(bottom = 6.dp),
-                                            )
-                                            LazyRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                items(displayedSubfolders, key = { it.path }, contentType = { "subfolder_chip" }) { subfolder ->
-                                                    Surface(
-                                                        onClick = { onNavigateTo(subfolder.path) },
-                                                        shape = RoundedCornerShape(12.dp),
-                                                        color = LumioTheme.colors.surfaceContainerHigh,
-                                                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = getFolderCategoryIcon(subfolder.name),
-                                                                contentDescription = null,
-                                                                tint = LumioTheme.colors.primary,
-                                                                modifier = Modifier.size(16.dp),
-                                                            )
-                                                            Text(
-                                                                text = subfolder.name,
-                                                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                                color = LumioTheme.colors.onSurface,
-                                                            )
-                                                            if (subfolder.itemCount > 0) {
-                                                                Text(
-                                                                    text = "(${subfolder.itemCount})",
-                                                                    style = LumioTheme.typography.labelSmall,
-                                                                    color = LumioTheme.colors.onSurfaceVariant,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                        }
-                                    }
-                                } else {
-                                    items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_item" }) { folder ->
-                                        FolderListItem(
-                                            folder = folder,
-                                            onClick = { onNavigateTo(it.path) },
-                                            modifier = Modifier.animateItem(),
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
+                                items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_item" }) { folder ->
+                                    FolderListItem(
+                                        folder = folder,
+                                        onClick = { handleNavigateTo(it.path) },
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                    )
+                                    HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                 }
                             }
 
                             if (displayedMediaFiles.isNotEmpty()) {
-                                if (isAtRoot) {
+                                if (isSearchActive && searchQuery.isNotBlank()) {
+                                    item(contentType = "section_header") {
+                                        SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
+                                    }
+                                } else if (isAtRoot) {
                                     item(contentType = "section_header") {
                                         SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
+                                    }
+                                } else if (displayedSubfolders.isNotEmpty()) {
+                                    item(contentType = "section_header") {
+                                        SectionHeader(title = "Files (${displayedMediaFiles.size})")
                                     }
                                 }
                                 items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_item" }) { item ->
@@ -1675,9 +1772,15 @@ fun FoldersScreen(
                                         onLongClick = handleItemLongClick,
                                         isSelected = item.id in selectedItemIds,
                                         onMoreClick = { activeBottomSheetItem = item },
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                     )
                                     HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                }
+                            }
+
+                            if (isSearchActive && searchQuery.isNotBlank()) {
+                                item(contentType = "search_footer") {
+                                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
                                 }
                             }
                         }
@@ -1687,78 +1790,34 @@ fun FoldersScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = if (isSelectionActive) 100.dp else 168.dp),
                         ) {
+                            if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
+                                }
+                            }
                             if (displayedSubfolders.isNotEmpty()) {
-                                if (!isAtRoot) {
-                                    item(contentType = "subfolder_chips") {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-                                        ) {
-                                            Text(
-                                                text = "Subfolders (${displayedSubfolders.size})",
-                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = LumioTheme.colors.onSurfaceVariant,
-                                                modifier = Modifier.padding(bottom = 6.dp),
-                                            )
-                                            LazyRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                items(displayedSubfolders, key = { it.path }, contentType = { "subfolder_chip" }) { subfolder ->
-                                                    Surface(
-                                                        onClick = { onNavigateTo(subfolder.path) },
-                                                        shape = RoundedCornerShape(12.dp),
-                                                        color = LumioTheme.colors.surfaceContainerHigh,
-                                                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = getFolderCategoryIcon(subfolder.name),
-                                                                contentDescription = null,
-                                                                tint = LumioTheme.colors.primary,
-                                                                modifier = Modifier.size(16.dp),
-                                                            )
-                                                            Text(
-                                                                text = subfolder.name,
-                                                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                                color = LumioTheme.colors.onSurface,
-                                                            )
-                                                            if (subfolder.itemCount > 0) {
-                                                                Text(
-                                                                    text = "(${subfolder.itemCount})",
-                                                                    style = LumioTheme.typography.labelSmall,
-                                                                    color = LumioTheme.colors.onSurfaceVariant,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                        }
-                                    }
-                                } else {
-                                    items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_detailed_item" }) { folder ->
-                                        FolderDetailedListItem(
-                                            folder = folder,
-                                            onClick = { onNavigateTo(it.path) },
-                                            modifier = Modifier.animateItem(),
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
+                                items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_detailed_item" }) { folder ->
+                                    FolderDetailedListItem(
+                                        folder = folder,
+                                        onClick = { handleNavigateTo(it.path) },
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                    )
+                                    HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                 }
                             }
 
                             if (displayedMediaFiles.isNotEmpty()) {
-                                if (isAtRoot) {
+                                if (isSearchActive && searchQuery.isNotBlank()) {
+                                    item(contentType = "section_header") {
+                                        SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
+                                    }
+                                } else if (isAtRoot) {
                                     item(contentType = "section_header") {
                                         SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
+                                    }
+                                } else if (displayedSubfolders.isNotEmpty()) {
+                                    item(contentType = "section_header") {
+                                        SectionHeader(title = "Files (${displayedMediaFiles.size})")
                                     }
                                 }
                                 items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_detailed_item" }) { item ->
@@ -1768,9 +1827,15 @@ fun FoldersScreen(
                                         onLongClick = handleItemLongClick,
                                         isSelected = item.id in selectedItemIds,
                                         onMoreClick = { activeBottomSheetItem = item },
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                     )
                                     HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                }
+                            }
+
+                            if (isSearchActive && searchQuery.isNotBlank()) {
+                                item(contentType = "search_footer") {
+                                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
                                 }
                             }
                         }
@@ -1788,75 +1853,33 @@ fun FoldersScreen(
                             verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
                             modifier = Modifier.fillMaxSize(),
                         ) {
+                            if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                    SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
+                                }
+                            }
                             if (displayedSubfolders.isNotEmpty()) {
-                                if (!isAtRoot) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "subfolder_chips") {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(bottom = 6.dp),
-                                        ) {
-                                            Text(
-                                                text = "Subfolders (${displayedSubfolders.size})",
-                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = LumioTheme.colors.onSurfaceVariant,
-                                                modifier = Modifier.padding(bottom = 6.dp),
-                                            )
-                                            LazyRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                items(displayedSubfolders, key = { it.path }, contentType = { "subfolder_chip" }) { subfolder ->
-                                                    Surface(
-                                                        onClick = { onNavigateTo(subfolder.path) },
-                                                        shape = RoundedCornerShape(12.dp),
-                                                        color = LumioTheme.colors.surfaceContainerHigh,
-                                                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = getFolderCategoryIcon(subfolder.name),
-                                                                contentDescription = null,
-                                                                tint = LumioTheme.colors.primary,
-                                                                modifier = Modifier.size(16.dp),
-                                                            )
-                                                            Text(
-                                                                text = subfolder.name,
-                                                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                                color = LumioTheme.colors.onSurface,
-                                                            )
-                                                            if (subfolder.itemCount > 0) {
-                                                                Text(
-                                                                    text = "(${subfolder.itemCount})",
-                                                                    style = LumioTheme.typography.labelSmall,
-                                                                    color = LumioTheme.colors.onSurfaceVariant,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_card" }) { folder ->
-                                        FolderCard(
-                                            folder = folder,
-                                            onClick = { onNavigateTo(it.path) },
-                                            modifier = Modifier.fillMaxWidth().animateItem(),
-                                        )
-                                    }
+                                items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_card" }) { folder ->
+                                    FolderCard(
+                                        folder = folder,
+                                        onClick = { handleNavigateTo(it.path) },
+                                        modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                    )
                                 }
                             }
 
                             if (displayedMediaFiles.isNotEmpty()) {
-                                if (isAtRoot) {
+                                if (isSearchActive && searchQuery.isNotBlank()) {
+                                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                        SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
+                                    }
+                                } else if (isAtRoot) {
                                     item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                                         SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
+                                    }
+                                } else if (displayedSubfolders.isNotEmpty()) {
+                                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                        SectionHeader(title = "Files (${displayedMediaFiles.size})")
                                     }
                                 }
                                 items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_card" }) { item ->
@@ -1866,8 +1889,14 @@ fun FoldersScreen(
                                         onLongClick = handleItemLongClick,
                                         isSelected = item.id in selectedItemIds,
                                         format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                     )
+                                }
+                            }
+
+                            if (isSearchActive && searchQuery.isNotBlank()) {
+                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "search_footer") {
+                                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
                                 }
                             }
                         }
@@ -1927,4 +1956,48 @@ private fun SectionHeader(title: String) {
         color = LumioTheme.colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
+}
+
+@Composable
+private fun OpenInFullSearchFooter(searchQuery: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = LumioTheme.colors.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 8.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = LumioTheme.colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "Search for \"$searchQuery\" in all media files",
+                    style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = LumioTheme.colors.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
 }
