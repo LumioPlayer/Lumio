@@ -13,6 +13,26 @@ data class SavedStream(
     val displayTitle: String
         get() = title.ifBlank { deriveTitle(url) }
 
+    val sanitizedHost: String
+        get() = try {
+            val clean = url.substringBefore('?')
+            val host = java.net.URI(clean).host
+            if (!host.isNullOrBlank()) {
+                host.removePrefix("www.")
+            } else {
+                val h = clean.substringAfter("://").substringBefore('/')
+                h.ifBlank { "Stream" }
+            }
+        } catch (_: Exception) {
+            "Stream"
+        }
+
+    val isLiveFeed: Boolean
+        get() = protocol in listOf("HLS", "DASH", "RTSP", "RTMP")
+
+    val isIptvPlaylist: Boolean
+        get() = protocol.contains("IPTV", ignoreCase = true) || url.contains(".m3u", ignoreCase = true)
+
     fun toSerializedString(): String {
         return "$url|||$title|||$protocol|||$isFavorite|||$lastStreamedAt"
     }
