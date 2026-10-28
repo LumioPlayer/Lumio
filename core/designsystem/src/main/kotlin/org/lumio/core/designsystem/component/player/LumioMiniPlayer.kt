@@ -73,6 +73,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.runtime.collectAsState
 import coil.compose.AsyncImage
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
@@ -90,6 +99,7 @@ fun LumioMiniPlayer(
     onPlayPauseClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    positionStream: StateFlow<Duration>? = null,
     onPreviousClick: (() -> Unit)? = null,
     onNextClick: (() -> Unit)? = null,
     onDismissClick: (() -> Unit)? = null,
@@ -97,12 +107,15 @@ fun LumioMiniPlayer(
     onSeek: ((Duration) -> Unit)? = null,
     enableContainer: Boolean = true,
     hasBottomBar: Boolean = true,
+    expansionFraction: Float = 0f,
 ) {
     if (mediaItem == null) return
 
+    val livePosition by positionStream?.collectAsState() ?: remember { mutableStateOf(positionProvider()) }
+
     val progressProvider = {
         val dur = durationProvider()
-        val pos = positionProvider()
+        val pos = if (positionStream != null) livePosition else positionProvider()
         if (dur > Duration.ZERO) {
             (pos.inWholeMilliseconds.toFloat() / dur.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
         } else 0f
@@ -132,6 +145,7 @@ fun LumioMiniPlayer(
         onSeekProgress = onSeekProgress,
         enableContainer = enableContainer,
         hasBottomBar = hasBottomBar,
+        expansionFraction = expansionFraction,
     )
 }
 
@@ -151,6 +165,7 @@ fun LumioMiniPlayer(
     onSeek: ((Duration) -> Unit)? = null,
     enableContainer: Boolean = true,
     hasBottomBar: Boolean = true,
+    expansionFraction: Float = 0f,
 ) {
     if (mediaItem == null) return
 
@@ -181,6 +196,7 @@ fun LumioMiniPlayer(
         onSeekProgress = onSeekProgress,
         enableContainer = enableContainer,
         hasBottomBar = hasBottomBar,
+        expansionFraction = expansionFraction,
     )
 }
 
@@ -199,6 +215,7 @@ fun LumioMiniPlayer(
     onSeekProgress: ((Float) -> Unit)? = null,
     enableContainer: Boolean = true,
     hasBottomBar: Boolean = true,
+    expansionFraction: Float = 0f,
 ) {
     if (mediaItem == null) return
 
@@ -216,6 +233,7 @@ fun LumioMiniPlayer(
         onSeekProgress = onSeekProgress,
         enableContainer = enableContainer,
         hasBottomBar = hasBottomBar,
+        expansionFraction = expansionFraction,
     )
 }
 
@@ -234,6 +252,7 @@ private fun LumioMiniPlayerLayout(
     onSeekProgress: ((Float) -> Unit)? = null,
     enableContainer: Boolean = true,
     hasBottomBar: Boolean = true,
+    expansionFraction: Float = 0f,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
@@ -333,6 +352,7 @@ private fun LumioMiniPlayerLayout(
                     onQueueClick = onQueueClick,
                     onSeekProgress = onSeekProgress,
                     hasBottomBar = hasBottomBar,
+                    expansionFraction = expansionFraction,
                 )
             }
         }
@@ -342,7 +362,7 @@ private fun LumioMiniPlayerLayout(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(if (hasBottomBar) 64.dp else 52.dp)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -359,6 +379,57 @@ private fun LumioMiniPlayerLayout(
                 onQueueClick = onQueueClick,
                 onSeekProgress = onSeekProgress,
                 hasBottomBar = hasBottomBar,
+                expansionFraction = expansionFraction,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CapsulePerimeterProgress(
+    progress: Float,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Canvas(modifier = modifier) {
+        val rPx = with(density) { cornerRadius.toPx() }
+        val strokePx = with(density) { 1.75.dp.toPx() }
+        val halfStroke = strokePx / 2f
+        val w = size.width - strokePx
+        val h = size.height - strokePx
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        val composePath = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = halfStroke,
+                    top = halfStroke,
+                    right = halfStroke + w,
+                    bottom = halfStroke + h,
+                    radiusX = rPx,
+                    radiusY = rPx,
+                )
+            )
+        }
+
+        drawPath(
+            path = composePath,
+            color = Color.White.copy(alpha = 0.16f),
+            style = Stroke(width = strokePx),
+        )
+
+        val currentProgress = progress.coerceIn(0f, 1f)
+        if (currentProgress > 0f) {
+            val androidPath = composePath.asAndroidPath()
+            val measure = android.graphics.PathMeasure(androidPath, false)
+            val length = measure.length
+            val dst = android.graphics.Path()
+            measure.getSegment(0f, length * currentProgress, dst, true)
+            drawPath(
+                path = dst.asComposePath(),
+                color = Color.White,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
         }
     }
@@ -376,15 +447,155 @@ private fun LumioMiniPlayerContent(
     onSeekProgress: ((Float) -> Unit)?,
     modifier: Modifier = Modifier,
     hasBottomBar: Boolean = true,
+    expansionFraction: Float = 0f,
 ) {
     val haptic = LocalHapticFeedback.current
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     val currentProgress = if (isScrubbing) scrubFraction else progressProvider().coerceIn(0f, 1f)
 
-    Box(
-        modifier = modifier.fillMaxWidth(),
-    ) {
+    if (!hasBottomBar) {
+        val capsuleShape = RoundedCornerShape(26.dp)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
+
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(capsuleShape),
+        ) {
+            if (uri != null) {
+                AsyncImage(
+                    model = uri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .blur(18.dp),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(LumioTheme.colors.surfaceContainerHigh),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Black.copy(0.72f),
+                                Color.Black.copy(0.55f),
+                                Color.Black.copy(0.70f),
+                            )
+                        )
+                    ),
+            )
+
+            CapsulePerimeterProgress(
+                progress = currentProgress,
+                cornerRadius = 26.dp,
+                modifier = Modifier.matchParentSize(),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .graphicsLayer {
+                            translationX = expansionFraction * with(density) { 56.dp.toPx() }
+                            scaleX = 1f + expansionFraction * 0.35f
+                            scaleY = 1f + expansionFraction * 0.35f
+                        }
+                        .clip(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MediaArtworkPlaceholder(
+                        mediaItem = item,
+                        modifier = Modifier.fillMaxSize(),
+                        isCompact = true,
+                    )
+                    if (uri != null) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            translationY = expansionFraction * with(density) { 18.dp.toPx() }
+                            alpha = (1f - expansionFraction * 1.8f).coerceIn(0f, 1f)
+                        },
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = item.title,
+                        style = LumioTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val subtitle: String = when {
+                        !item.artist.isNullOrBlank() -> item.artist!!
+                        !item.album.isNullOrBlank() -> item.album!!
+                        item.formattedResolution != null -> "Video • ${item.formattedResolution}"
+                        item.folderName.isNotBlank() -> item.folderName
+                        else -> if (item.isAudio) "Audio Track" else "Video"
+                    }
+                    Text(
+                        text = subtitle,
+                        style = LumioTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                IconButton(
+                    onClick = onPlayPauseClick,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .graphicsLayer {
+                            translationX = -expansionFraction * with(density) { 48.dp.toPx() }
+                        }
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f)),
+                ) {
+                    PlayPauseMorphIcon(
+                        isPlaying = isPlaying,
+                        tint = Color.White,
+                        iconSize = 20.dp,
+                    )
+                }
+            }
+        }
+    } else {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+        ) {
         if (hasBottomBar) {
             // Subtle top hairline divider only when docked on bottom bar
             androidx.compose.material3.HorizontalDivider(
@@ -610,3 +821,4 @@ private fun LumioMiniPlayerContent(
             }
         }
     }
+}

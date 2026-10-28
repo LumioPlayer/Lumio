@@ -164,27 +164,34 @@ fun ExpandableAudioPlayerSheet(
     val screenHeightDp = configuration.screenHeightDp.dp
     val screenHeightPx = with(density) { screenHeightDp.toPx() }
 
-    val miniPlayerHeightDp = 64.dp
+    val targetMiniHeight = if (hasBottomBar) 64.dp else 52.dp
+    val animatedMiniHeightDp by animateDpAsState(
+        targetValue = targetMiniHeight,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerHeight",
+    )
+    val miniPlayerHeightDp = animatedMiniHeightDp
     val miniPlayerHeightPx = with(density) { miniPlayerHeightDp.toPx() }
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
 
     // Adaptive geometry morphing: Docked Bar (hasBottomBar) ↔ Floating Island (!hasBottomBar)
-    val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 10.dp
+    val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 18.dp
     val animatedBottomMargin by animateDpAsState(
         targetValue = targetBottomMargin,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerBottomMargin",
     )
 
-    val targetCornerRadius = if (hasBottomBar) 0.dp else 16.dp
+    val targetCornerRadius = if (hasBottomBar) 0.dp else 26.dp
     val animatedCornerRadiusDp by animateDpAsState(
         targetValue = targetCornerRadius,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerCornerRadius",
     )
 
-    val targetHorizontalPadding = if (hasBottomBar) 0.dp else 12.dp
+    val screenWidthDp = configuration.screenWidthDp.dp
+    val targetHorizontalPadding = if (hasBottomBar) 0.dp else ((screenWidthDp - 264.dp).coerceAtLeast(16.dp) / 2)
     val animatedHorizontalPaddingDp by animateDpAsState(
         targetValue = targetHorizontalPadding,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
@@ -214,29 +221,20 @@ fun ExpandableAudioPlayerSheet(
 
     val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
     val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
-    val baseSurfaceColor = if (LumioTheme.cardGlassmorphism) {
+    val baseSurfaceColor = if (!hasBottomBar) {
+        Color.Transparent
+    } else if (LumioTheme.cardGlassmorphism) {
         LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
-    } else if (hasBottomBar) {
-        LumioTheme.colors.surfaceContainerLow
     } else {
-        LumioTheme.colors.surfaceContainer
+        LumioTheme.colors.surfaceContainerLow
     }
     val containerColor = lerp(
         baseSurfaceColor,
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = if (animatedCornerRadiusDp > 0.dp) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
-    val border = if (animatedCornerRadiusDp > 0.dp && currentFraction < 0.4f) {
-        val borderAlpha = ((1f - currentFraction * 2.5f) * 0.40f).coerceIn(0f, 1f)
-        if (LumioTheme.cardGlassmorphism) {
-            BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
-        } else {
-            BorderStroke(0.75.dp, LumioTheme.colors.outlineVariant.copy(alpha = borderAlpha))
-        }
-    } else if (LumioTheme.cardGlassmorphism && currentFraction < 0.4f) {
-        BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
-    } else null
+    val elevation = if (animatedCornerRadiusDp > 0.dp && hasBottomBar) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
+    val border: BorderStroke? = null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -370,8 +368,9 @@ fun ExpandableAudioPlayerSheet(
             Box(modifier = Modifier.fillMaxSize()) {
                 // Layer 1: Full Audio Player
                 if (currentFraction > 0.05f) {
-                    val fullPlayerAlpha = ((currentFraction - 0.15f) / 0.50f).coerceIn(0f, 1f)
+                    val fullPlayerAlpha = ((currentFraction - 0.12f) / 0.45f).coerceIn(0f, 1f)
                     val fullPlayerTranslationY = (1f - currentFraction) * with(density) { 56.dp.toPx() }
+                    val fullPlayerTranslationX = (1f - currentFraction) * with(density) { -28.dp.toPx() }
                     val fullPlayerScale = 0.92f + (0.08f * currentFraction)
                     Box(
                         modifier = Modifier
@@ -379,6 +378,7 @@ fun ExpandableAudioPlayerSheet(
                             .graphicsLayer {
                                 alpha = fullPlayerAlpha
                                 translationY = fullPlayerTranslationY
+                                translationX = fullPlayerTranslationX
                                 scaleX = fullPlayerScale
                                 scaleY = fullPlayerScale
                             },
@@ -422,7 +422,7 @@ fun ExpandableAudioPlayerSheet(
                 // Layer 2: Mini Player
                 if (currentFraction < 0.85f) {
                     val miniPlayerAlpha = (1f - (currentFraction / 0.35f)).coerceIn(0f, 1f)
-                    val miniPlayerTranslationY = -currentFraction * with(density) { 20.dp.toPx() }
+                    val miniPlayerTranslationY = -currentFraction * with(density) { 24.dp.toPx() }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -440,6 +440,7 @@ fun ExpandableAudioPlayerSheet(
                             isPlaying = uiState.isPlaying,
                             positionProvider = { uiState.currentPosition },
                             durationProvider = { uiState.duration },
+                            positionStream = viewModel.positionStream,
                             onPlayPauseClick = viewModel::togglePlayPause,
                             onPreviousClick = viewModel::playPrevious,
                             onNextClick = viewModel::playNext,
@@ -452,6 +453,7 @@ fun ExpandableAudioPlayerSheet(
                             onClick = { sheetState.expand(coroutineScope) },
                             enableContainer = false,
                             hasBottomBar = hasBottomBar,
+                            expansionFraction = currentFraction,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
