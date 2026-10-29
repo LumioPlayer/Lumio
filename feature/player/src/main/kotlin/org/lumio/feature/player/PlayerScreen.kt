@@ -670,6 +670,7 @@ fun PlayerRoute(
                     onSeekTo = viewModel::seekTo,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
+                    positionStream = viewModel.positionStream,
                 )
             }
             ActiveSheet.LYRICS -> {
@@ -678,6 +679,7 @@ fun PlayerRoute(
                     onSeekTo = viewModel::seekTo,
                     onRetry = viewModel::retryLyrics,
                     onDismiss = viewModel::dismissSheet,
+                    positionStream = viewModel.positionStream,
                 )
             }
             ActiveSheet.EQUALIZER -> {
@@ -693,6 +695,7 @@ fun PlayerRoute(
                     onVirtualizerChange = viewModel::setVirtualizer,
                     onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
                     onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
+                    mediaItem = uiState.mediaItem,
                 )
             }
             ActiveSheet.DECODER -> {
@@ -733,6 +736,7 @@ fun PlayerRoute(
                     onSelectDevice = viewModel::selectAudioOutputDevice,
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onDismiss = viewModel::dismissSheet,
+                    mediaItem = uiState.mediaItem,
                 )
             }
             ActiveSheet.SCREENCAST -> {

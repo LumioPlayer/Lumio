@@ -1,6 +1,7 @@
 package org.lumio.feature.player.component
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,7 +47,9 @@ import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.model.media.MediaItem
 import org.lumio.core.platform.audio.EqualizerState
+import org.lumio.feature.player.util.rememberArtworkPalette
 
 @Composable
 fun EqualizerSheet(
@@ -58,14 +64,39 @@ fun EqualizerSheet(
     onVirtualizerChange: (Int) -> Unit = {},
     onToggleDialogueClarity: (Boolean) -> Unit = {},
     onToggleVolumeLeveling: (Boolean) -> Unit = {},
+    mediaItem: MediaItem? = null,
+    modifier: Modifier = Modifier,
 ) {
-    LumioBottomSheet(onDismissRequest = onDismiss) {
+    val activePalette = rememberArtworkPalette(mediaItem?.let { it.uri.ifBlank { it.path } })
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val effectiveMaxHeight = (screenHeightDp * 0.90f).dp
+
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        maxHeight = effectiveMaxHeight,
+        dragHandle = null,
+        containerColor = LumioTheme.colors.surfaceContainerLowest,
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to activePalette.dominantColor.copy(alpha = 0.25f),
+                        0.30f to activePalette.dominantColor.copy(alpha = 0.08f),
+                        0.65f to Color.Transparent,
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = LumioTheme.spacing.marginMobile)
-                .padding(top = 4.dp, bottom = 28.dp),
+                .padding(top = 16.dp, bottom = 28.dp),
         ) {
             // Header: Title + Active Status + Reset & Power Switch
             Row(
@@ -417,6 +448,7 @@ fun EqualizerSheet(
                     }
                 }
             }
+        }
         }
     }
 }

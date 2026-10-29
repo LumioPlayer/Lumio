@@ -159,8 +159,7 @@ class PlayerViewModel @Inject constructor(
                 val lyrics = _uiState.value.lyrics
                 val activeIdx = if (lyrics != null && lyrics.lines.isNotEmpty()) {
                     val posMs = pos.inWholeMilliseconds
-                    val idx = lyrics.lines.indexOfLast { it.timestampMs <= posMs }
-                    idx.coerceAtLeast(0)
+                    lyrics.lines.indexOfLast { it.timestampMs <= posMs }
                 } else {
                     -1
                 }
@@ -2116,7 +2115,7 @@ class PlayerViewModel @Inject constructor(
                 if (localLyrics != null && !localLyrics.isEmpty) {
                     val posMs = playbackEngine.position.value.inWholeMilliseconds
                     val activeIdx = if (localLyrics.lines.isNotEmpty()) {
-                        localLyrics.lines.indexOfLast { it.timestampMs <= posMs }.coerceAtLeast(0)
+                        localLyrics.lines.indexOfLast { it.timestampMs <= posMs }
                     } else -1
                     _uiState.update {
                         it.copy(lyrics = localLyrics, currentLyricIndex = activeIdx, isLoadingLyrics = false, isLyricsOffline = false)
@@ -2143,7 +2142,7 @@ class PlayerViewModel @Inject constructor(
                             offlineLyricsStore?.saveLyrics(item, mappedLyrics)
                             val posMs = playbackEngine.position.value.inWholeMilliseconds
                             val activeIdx = if (mappedLyrics.lines.isNotEmpty()) {
-                                mappedLyrics.lines.indexOfLast { it.timestampMs <= posMs }.coerceAtLeast(0)
+                                mappedLyrics.lines.indexOfLast { it.timestampMs <= posMs }
                             } else -1
                             _uiState.update {
                                 it.copy(lyrics = mappedLyrics, currentLyricIndex = activeIdx, isLoadingLyrics = false, isLyricsOffline = false)

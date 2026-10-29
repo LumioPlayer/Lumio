@@ -161,8 +161,6 @@ fun ExpandableAudioPlayerSheet(
     val context = LocalContext.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
-    val screenHeightDp = configuration.screenHeightDp.dp
-    val screenHeightPx = with(density) { screenHeightDp.toPx() }
 
     val targetMiniHeight = if (hasBottomBar) 64.dp else 52.dp
     val animatedMiniHeightDp by animateDpAsState(
@@ -201,28 +199,34 @@ fun ExpandableAudioPlayerSheet(
     val effectiveBottomMarginDp = animatedBottomMargin.coerceAtLeast(0.dp)
     val effectiveBottomOffsetPx = with(density) { effectiveBottomMarginDp.toPx() } + navBarInsetPx
 
-    val collapsedY = (screenHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
-    val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val totalHeightPx = constraints.maxHeight.toFloat()
+        val totalHeightDp = with(density) { totalHeightPx.toDp() }
 
-    // Visibility transition: slide smoothly offscreen when route suppresses mini player
-    val targetVisibilityOffset = if (isVisible) 0f else (effectiveBottomOffsetPx + miniPlayerHeightPx + 48f)
-    val visibilityOffset by animateFloatAsState(
-        targetValue = targetVisibilityOffset,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "miniPlayerVisibilityOffset",
-    )
+        val collapsedY = (totalHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
+        val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
 
-    if (!isVisible && currentFraction < 0.01f && visibilityOffset >= targetVisibilityOffset - 4f) {
-        return
-    }
+        // Visibility transition: slide smoothly offscreen when route suppresses mini player
+        val targetVisibilityOffset = if (isVisible) 0f else (effectiveBottomOffsetPx + miniPlayerHeightPx + 48f)
+        val visibilityOffset by animateFloatAsState(
+            targetValue = targetVisibilityOffset,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            label = "miniPlayerVisibilityOffset",
+        )
 
-    val offsetY = (1f - currentFraction) * collapsedY + visibilityOffset
-    val currentSheetHeight = (miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction).coerceAtLeast(0.dp)
+        if (!isVisible && currentFraction < 0.01f && visibilityOffset >= targetVisibilityOffset - 4f) {
+            return@BoxWithConstraints
+        }
 
-    val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
-    val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
-    val baseSurfaceColor = if (!hasBottomBar) {
-        Color.Transparent
+        val offsetY = if (currentFraction >= 0.999f) 0f else ((1f - currentFraction) * collapsedY + visibilityOffset)
+        val currentSheetHeight = if (currentFraction >= 0.999f) totalHeightDp else (miniPlayerHeightDp + (totalHeightDp - miniPlayerHeightDp) * currentFraction).coerceAtLeast(0.dp)
+
+        val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
+        val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
+        val baseSurfaceColor = if (!hasBottomBar) {
+            Color.Transparent
     } else if (LumioTheme.cardGlassmorphism) {
         LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
     } else {
@@ -347,10 +351,7 @@ fun ExpandableAudioPlayerSheet(
         (1f - (kotlin.math.abs(dismissOffsetX.value) / 380f)).coerceIn(0f, 1f)
     } else 1f
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Surface(
+    Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(currentSheetHeight)
@@ -400,6 +401,8 @@ fun ExpandableAudioPlayerSheet(
                             onToggleAudioMode = viewModel::toggleAudioMode,
                             onDeleteClick = executeDelete,
                             onSearchClick = onSearchClick,
+                            onSetSpeed = viewModel::setSpeed,
+                            onSetSleepTimer = viewModel::setSleepTimer,
                             enableBackHandler = false,
                             onDragDown = { dragDelta ->
                                 if (collapsedY > 0f) {
@@ -512,6 +515,7 @@ fun ExpandableAudioPlayerSheet(
                         onSeekTo = viewModel::seekTo,
                         onMoveQueueItem = viewModel::moveQueueItem,
                         onRemoveQueueItem = viewModel::removeQueueItem,
+                        positionStream = viewModel.positionStream,
                     )
                 }
                 ActiveSheet.LYRICS -> {
@@ -520,6 +524,7 @@ fun ExpandableAudioPlayerSheet(
                         onSeekTo = viewModel::seekTo,
                         onRetry = viewModel::retryLyrics,
                         onDismiss = viewModel::dismissSheet,
+                        positionStream = viewModel.positionStream,
                     )
                 }
                 ActiveSheet.EQUALIZER -> {
@@ -535,6 +540,7 @@ fun ExpandableAudioPlayerSheet(
                         onVirtualizerChange = viewModel::setVirtualizer,
                         onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
                         onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
+                        mediaItem = uiState.mediaItem,
                     )
                 }
                 ActiveSheet.DECODER -> {
@@ -572,6 +578,7 @@ fun ExpandableAudioPlayerSheet(
                         onSelectDevice = viewModel::selectAudioOutputDevice,
                         onOpenSoundSettings = viewModel::openSoundSettings,
                         onDismiss = viewModel::dismissSheet,
+                        mediaItem = uiState.mediaItem,
                     )
                 }
                 else -> {}
