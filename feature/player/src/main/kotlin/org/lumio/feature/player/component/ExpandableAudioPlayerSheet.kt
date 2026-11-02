@@ -546,7 +546,8 @@ fun ExpandableAudioPlayerSheet(
                 ActiveSheet.DECODER -> {
                     DecoderSheet(
                         currentPriority = uiState.decoderPriority,
-                        onPrioritySelect = viewModel::setDecoderPriority,
+                        activeDecoder = uiState.activeDecoder,
+                        onPrioritySelect = { viewModel.setDecoderPriority(it) },
                         onDismiss = viewModel::dismissSheet,
                     )
                 }
@@ -569,7 +570,25 @@ fun ExpandableAudioPlayerSheet(
                             }
                         },
                         onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
+                        onSelectScreencast = {
+                            if (uiState.isExternalDisplayConnected) {
+                                viewModel.showSheet(ActiveSheet.SCREENCAST)
+                            } else {
+                                val launched = showGoogleCastDialog(context)
+                                if (!launched) {
+                                    viewModel.showSheet(ActiveSheet.SCREENCAST)
+                                }
+                            }
+                        },
                         onDismiss = viewModel::dismissSheet,
+                    )
+                }
+                ActiveSheet.SCREENCAST -> {
+                    ScreencastSheet(
+                        uiState = uiState,
+                        onDismiss = viewModel::dismissSheet,
+                        onStartCasting = viewModel::startCastingCurrentMedia,
+                        onStopCasting = viewModel::stopCasting,
                     )
                 }
                 ActiveSheet.AUDIO_OUTPUT -> {

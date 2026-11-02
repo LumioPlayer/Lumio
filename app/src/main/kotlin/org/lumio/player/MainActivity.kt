@@ -105,6 +105,9 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            val hasCustomBackdrop = !preferences.appearance.customBackgroundUri.isNullOrBlank() ||
+                !preferences.appearance.backgroundGradientPreset.isNullOrBlank()
+
             LumioTheme(
                 themeMode = themeMode,
                 dynamicColor = preferences.appearance.dynamicColor,
@@ -112,6 +115,10 @@ class MainActivity : FragmentActivity() {
                 customFolderColor = customFolder,
                 cardGlassmorphism = preferences.appearance.cardGlassmorphism,
                 pureBlackOled = preferences.appearance.pureBlackOled,
+                hasCustomBackdrop = hasCustomBackdrop,
+                timeDisplayMode = preferences.appearance.timeDisplayMode,
+                scrubberStyle = preferences.appearance.scrubberStyle,
+                showTechnicalBadges = preferences.appearance.showTechnicalBadges,
             ) {
                 LumioWallpaperBackdrop(
                     customBackgroundUri = preferences.appearance.customBackgroundUri,

@@ -130,12 +130,11 @@ fun DecoderSheet(
     currentPriority: org.lumio.core.model.playback.DecoderPriority,
     onPrioritySelect: (org.lumio.core.model.playback.DecoderPriority) -> Unit,
     onDismiss: () -> Unit,
+    activeDecoder: org.lumio.core.model.playback.ActiveDecoder? = null,
 ) {
     val options = listOf(
-        org.lumio.core.model.playback.DecoderPriority.AUTO to "Auto",
-        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE to "HW",
-        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS to "HW+",
-        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE to "SW",
+        org.lumio.core.model.playback.DecoderPriority.HARDWARE to "HW",
+        org.lumio.core.model.playback.DecoderPriority.SOFTWARE to "SW",
     )
 
     LumioBottomSheet(
@@ -159,11 +158,14 @@ fun DecoderSheet(
                     color = LumioTheme.colors.onSurface,
                 )
                 Text(
-                    text = when (currentPriority) {
-                        org.lumio.core.model.playback.DecoderPriority.AUTO -> "Intelligent Auto (HW -> HW+ -> SW)"
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> "Strict Hardware (SoC VPU)"
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+ (Permissive Hardware Bypass)"
-                        org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "Software Decoder (CPU/GPU)"
+                    text = when {
+                        activeDecoder?.isFallback == true && activeDecoder.stage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE ->
+                            "Using Software (hardware unavailable for this video)"
+                        activeDecoder?.isFallback == true ->
+                            "Using Hardware (software failed for this video)"
+                        currentPriority == org.lumio.core.model.playback.DecoderPriority.SOFTWARE ->
+                            "Software Decoder (CPU)"
+                        else -> "Hardware Decoder (falls back to software if needed)"
                     },
                     style = LumioTheme.typography.labelSmall,
                     color = LumioTheme.colors.onSurfaceVariant,

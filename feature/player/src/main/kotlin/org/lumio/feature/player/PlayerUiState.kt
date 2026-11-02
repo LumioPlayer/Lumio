@@ -80,7 +80,12 @@ data class PlayerUiState(
     val systemVolume: Float = 0.5f,
     val isMuted: Boolean = false,
     val equalizerState: org.lumio.core.platform.audio.EqualizerState = org.lumio.core.platform.audio.EqualizerState(),
-    val decoderPriority: org.lumio.core.model.playback.DecoderPriority = org.lumio.core.model.playback.DecoderPriority.AUTO,
+    /** The decoding mode the user requested. */
+    val decoderPriority: org.lumio.core.model.playback.DecoderPriority = org.lumio.core.model.playback.DecoderPriority.Default,
+    /** What is actually decoding video (differs from [decoderPriority] after a fallback). */
+    val activeDecoder: org.lumio.core.model.playback.ActiveDecoder? = null,
+    /** Changes whenever the video surface must be recreated; the video view is keyed on it. */
+    val videoSurfaceGeneration: Int = 0,
     val videoWidth: Int? = null,
     val videoHeight: Int? = null,
     val videoRotation: Int? = null,

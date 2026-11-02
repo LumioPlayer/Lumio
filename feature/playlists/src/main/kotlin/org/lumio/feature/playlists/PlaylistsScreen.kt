@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -360,6 +361,17 @@ fun PlaylistsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = LumioTheme.customShapes.mediaCard,
                             color = LumioTheme.colors.surfaceContainer,
+                            border = if (LumioTheme.cardGlassmorphism) {
+                                BorderStroke(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.32f),
+                                            Color.White.copy(alpha = 0.08f),
+                                        ),
+                                    ),
+                                )
+                            } else null,
                             onClick = { onPlaylistClick(playlist) },
                         ) {
                             Row(

@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -432,6 +433,17 @@ private fun StreamInputCapsule(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = LumioTheme.colors.surfaceContainer,
+        border = if (LumioTheme.cardGlassmorphism) {
+            BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.32f),
+                        Color.White.copy(alpha = 0.08f),
+                    ),
+                ),
+            )
+        } else null,
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp),
@@ -591,6 +603,17 @@ private fun StreamItemCard(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = LumioTheme.colors.surfaceContainerLow,
+        border = if (LumioTheme.cardGlassmorphism) {
+            BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.32f),
+                        Color.White.copy(alpha = 0.08f),
+                    ),
+                ),
+            )
+        } else null,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))

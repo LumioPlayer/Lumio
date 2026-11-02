@@ -9,6 +9,8 @@ enum class ThemeConfig {
 }
 
 typealias DecoderPriority = org.lumio.core.model.playback.DecoderPriority
+typealias ScrubberStyle = org.lumio.core.model.appearance.ScrubberStyle
+typealias TimeDisplayMode = org.lumio.core.model.appearance.TimeDisplayMode
 
 
 @Serializable
@@ -72,6 +74,13 @@ data class AppearancePreferences(
     val backgroundBlurRadius: Float = 0f,
     val cardGlassmorphism: Boolean = false,
     val pureBlackOled: Boolean = false,
+    val vibePreset: String? = null,
+    val themePreset: String? = null,
+    val playerDockActions: List<String> = listOf("SUBTITLES", "AUDIO_TRACK", "SPEED", "AB_LOOP", "LOCK"),
+    val timeDisplayMode: TimeDisplayMode = TimeDisplayMode.ELAPSED_TOTAL,
+    val scrubberStyle: ScrubberStyle = ScrubberStyle.CAPSULE,
+    val showTechnicalBadges: Boolean = true,
+    val savedThemesJson: String = "",
 )
 
 @Serializable
@@ -82,7 +91,9 @@ data class PrivacyPreferences(
 
 @Serializable
 data class AdvancedPreferences(
-    val decoderPriority: DecoderPriority = DecoderPriority.AUTO,
+    val decoderPriority: DecoderPriority = DecoderPriority.Default,
+    /** When true, a failing requested decoder stage is reported instead of falling back. */
+    val strictDecoding: Boolean = false,
     val debugOverlayEnabled: Boolean = false,
     val droppedFrameLogging: Boolean = false,
 )

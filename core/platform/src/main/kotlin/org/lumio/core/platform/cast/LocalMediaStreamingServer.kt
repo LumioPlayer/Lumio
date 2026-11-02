@@ -1,6 +1,7 @@
 package org.lumio.core.platform.cast
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -127,12 +128,16 @@ class LocalMediaStreamingServer @Inject constructor(
         try {
             val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
             val nonLoopbackIpv4 = mutableListOf<Pair<String, Inet4Address>>()
+            val ignoredPrefixesOrKeywords = listOf("tun", "tap", "dummy", "p2p", "ppp", "vboxnet")
 
             for (iface in interfaces) {
                 if (iface.isLoopback || !iface.isUp || iface.isVirtual) continue
+                val nameLower = iface.name.lowercase()
+                if (ignoredPrefixesOrKeywords.any { nameLower.contains(it) }) continue
+
                 val addresses = Collections.list(iface.inetAddresses)
                 for (addr in addresses) {
-                    if (!addr.isLoopbackAddress && addr is Inet4Address) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
                         nonLoopbackIpv4.add(iface.name to addr)
                     }
                 }
@@ -170,6 +175,13 @@ class LocalMediaStreamingServer @Inject constructor(
         return "http://$ip:$port/media?uri=$encodedUri"
     }
 
+    fun getArtworkUrl(mediaUri: String): String? {
+        val port = getPort() ?: return null
+        val ip = getLocalIpAddress() ?: "127.0.0.1"
+        val encodedUri = URLEncoder.encode(mediaUri, "UTF-8")
+        return "http://$ip:$port/artwork?uri=$encodedUri"
+    }
+
     private fun handleClient(socket: Socket) {
         val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
         val requestLine = reader.readLine() ?: return
@@ -180,11 +192,6 @@ class LocalMediaStreamingServer @Inject constructor(
         val method = parts[0].uppercase()
         val path = parts[1]
 
-        if (method != "GET" && method != "HEAD") {
-            sendError(socket.getOutputStream(), 405, "Method Not Allowed")
-            return
-        }
-
         var rangeHeader: String? = null
         var line: String? = reader.readLine()
         while (!line.isNullOrBlank()) {
@@ -194,11 +201,46 @@ class LocalMediaStreamingServer @Inject constructor(
             line = reader.readLine()
         }
 
-        if (!path.startsWith("/media")) {
-            sendError(socket.getOutputStream(), 404, "Not Found")
+        if (method == "OPTIONS") {
+            val response = "HTTP/1.1 200 OK\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                "Access-Control-Max-Age: 86400\r\n" +
+                "Content-Length: 0\r\n\r\n"
+            val out = socket.getOutputStream()
+            out.write(response.toByteArray(Charsets.US_ASCII))
+            out.flush()
             return
         }
 
+        if (method != "GET" && method != "HEAD") {
+            sendError(socket.getOutputStream(), 405, "Method Not Allowed")
+            return
+        }
+
+        if (path.startsWith("/artwork")) {
+            serveArtwork(socket, method, path)
+        } else if (path.startsWith("/media")) {
+            val rawUri = path.substringAfter("uri=", "").takeIf { it.isNotBlank() }
+            if (rawUri == null) {
+                sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
+                return
+            }
+
+            val mediaUriString = try {
+                URLDecoder.decode(rawUri, "UTF-8")
+            } catch (_: Exception) {
+                rawUri
+            }
+
+            serveMedia(socket, method, mediaUriString, rangeHeader)
+        } else {
+            sendError(socket.getOutputStream(), 404, "Not Found")
+        }
+    }
+
+    private fun serveArtwork(socket: Socket, method: String, path: String) {
         val rawUri = path.substringAfter("uri=", "").takeIf { it.isNotBlank() }
         if (rawUri == null) {
             sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
@@ -211,7 +253,37 @@ class LocalMediaStreamingServer @Inject constructor(
             rawUri
         }
 
-        serveMedia(socket, method, mediaUriString, rangeHeader)
+        val retriever = MediaMetadataRetriever()
+        var pictureBytes: ByteArray? = null
+        try {
+            if (mediaUriString.startsWith("content://")) {
+                retriever.setDataSource(context, Uri.parse(mediaUriString))
+            } else {
+                val filePath = if (mediaUriString.startsWith("file://")) mediaUriString.removePrefix("file://") else mediaUriString
+                retriever.setDataSource(filePath)
+            }
+            pictureBytes = retriever.embeddedPicture
+        } catch (_: Throwable) {
+        } finally {
+            try { retriever.release() } catch (_: Throwable) {}
+        }
+
+        if (pictureBytes != null && pictureBytes.isNotEmpty()) {
+            val header = "HTTP/1.1 200 OK\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                "Content-Type: image/jpeg\r\n" +
+                "Content-Length: ${pictureBytes.size}\r\n" +
+                "Connection: close\r\n\r\n"
+            val out = socket.getOutputStream()
+            out.write(header.toByteArray(Charsets.US_ASCII))
+            if (method == "GET") {
+                out.write(pictureBytes)
+            }
+            out.flush()
+        } else {
+            sendError(socket.getOutputStream(), 404, "Artwork not found")
+        }
     }
 
     private fun serveMedia(socket: Socket, method: String, uriString: String, rangeHeader: String?) {
@@ -277,6 +349,9 @@ class LocalMediaStreamingServer @Inject constructor(
 
                 val contentLength = end - start + 1L
                 val header = "HTTP/1.1 206 Partial Content\r\n" +
+                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                    "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
                     "Content-Type: $mimeType\r\n" +
                     "Accept-Ranges: bytes\r\n" +
                     "Content-Range: bytes $start-$end/$totalLength\r\n" +
@@ -291,6 +366,9 @@ class LocalMediaStreamingServer @Inject constructor(
             } else {
                 // Full content
                 val header = "HTTP/1.1 200 OK\r\n" +
+                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                    "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
                     "Content-Type: $mimeType\r\n" +
                     "Content-Length: $totalLength\r\n" +
                     "Accept-Ranges: bytes\r\n" +

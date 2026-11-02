@@ -22,8 +22,10 @@ import org.lumio.data.datastore.model.DecoderPriority
 import org.lumio.data.datastore.model.GesturePreferences
 import org.lumio.data.datastore.model.LibraryPreferences
 import org.lumio.data.datastore.model.PlaybackPreferences
+import org.lumio.data.datastore.model.TimeDisplayMode
 import org.lumio.data.datastore.model.PrivacyPreferences
 import org.lumio.data.datastore.model.ProfilePreferences
+import org.lumio.data.datastore.model.ScrubberStyle
 import org.lumio.data.datastore.model.SubtitlePreferences
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
@@ -64,6 +66,7 @@ class LumioDataStore @Inject constructor(
         val GESTURE_SEEK = booleanPreferencesKey("gesture_seek")
         val GESTURE_DOUBLE_TAP_SECONDS = intPreferencesKey("gesture_double_tap_seconds")
         val DECODER_PRIORITY = stringPreferencesKey("advanced_decoder_priority")
+        val STRICT_DECODING = booleanPreferencesKey("advanced_strict_decoding")
         val DEBUG_OVERLAY = booleanPreferencesKey("advanced_debug_overlay")
         val CRASH_REPORTING_OPT_IN = booleanPreferencesKey("privacy_crash_reporting")
         val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
@@ -85,6 +88,13 @@ class LumioDataStore @Inject constructor(
         val BACKGROUND_BLUR_RADIUS = floatPreferencesKey("background_blur_radius")
         val CARD_GLASSMORPHISM = booleanPreferencesKey("card_glassmorphism")
         val PURE_BLACK_OLED = booleanPreferencesKey("pure_black_oled")
+        val VIBE_PRESET = stringPreferencesKey("appearance_vibe_preset")
+        val THEME_PRESET = stringPreferencesKey("appearance_theme_preset")
+        val TIME_DISPLAY_MODE = stringPreferencesKey("appearance_time_display_mode")
+        val PLAYER_DOCK_ACTIONS = stringPreferencesKey("appearance_player_dock_actions")
+        val SCRUBBER_STYLE = stringPreferencesKey("appearance_scrubber_style")
+        val SHOW_TECHNICAL_BADGES = booleanPreferencesKey("appearance_show_technical_badges")
+        val SAVED_THEMES = stringPreferencesKey("appearance_saved_themes")
         val RECENT_STREAMS = stringSetPreferencesKey("profile_recent_streams")
         val PROFILE_COVER_IMAGE_URI = stringPreferencesKey("profile_cover_image_uri")
         val PROFILE_AVATAR_FRAME_ID = stringPreferencesKey("profile_avatar_frame_id")
@@ -104,6 +114,13 @@ class LumioDataStore @Inject constructor(
                 backgroundBlurRadius = prefs[Keys.BACKGROUND_BLUR_RADIUS] ?: 0f,
                 cardGlassmorphism = prefs[Keys.CARD_GLASSMORPHISM] ?: false,
                 pureBlackOled = prefs[Keys.PURE_BLACK_OLED] ?: false,
+                vibePreset = prefs[Keys.VIBE_PRESET],
+                themePreset = prefs[Keys.THEME_PRESET] ?: prefs[Keys.VIBE_PRESET],
+                playerDockActions = prefs[Keys.PLAYER_DOCK_ACTIONS]?.split(",")?.filter { it.isNotBlank() } ?: listOf("SUBTITLES", "AUDIO_TRACK", "SPEED", "AB_LOOP", "LOCK"),
+                timeDisplayMode = prefs[Keys.TIME_DISPLAY_MODE]?.let { runCatching { TimeDisplayMode.valueOf(it) }.getOrNull() } ?: TimeDisplayMode.ELAPSED_TOTAL,
+                scrubberStyle = prefs[Keys.SCRUBBER_STYLE]?.let { runCatching { ScrubberStyle.valueOf(it) }.getOrNull() } ?: ScrubberStyle.CAPSULE,
+                showTechnicalBadges = prefs[Keys.SHOW_TECHNICAL_BADGES] ?: true,
+                savedThemesJson = prefs[Keys.SAVED_THEMES] ?: "",
             ),
             playback = PlaybackPreferences(
                 defaultSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
@@ -143,7 +160,8 @@ class LumioDataStore @Inject constructor(
                 watchHistoryEnabled = prefs[Keys.WATCH_HISTORY_ENABLED] ?: true,
             ),
             advanced = AdvancedPreferences(
-                decoderPriority = prefs[Keys.DECODER_PRIORITY]?.let { runCatching { DecoderPriority.valueOf(it) }.getOrNull() } ?: DecoderPriority.AUTO,
+                decoderPriority = DecoderPriority.fromPersisted(prefs[Keys.DECODER_PRIORITY]),
+                strictDecoding = prefs[Keys.STRICT_DECODING] ?: false,
                 debugOverlayEnabled = prefs[Keys.DEBUG_OVERLAY] ?: false,
             ),
             library = LibraryPreferences(
@@ -230,6 +248,10 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setDecoderPriority(priority: DecoderPriority) {
         context.dataStore.edit { it[Keys.DECODER_PRIORITY] = priority.name }
+    }
+
+    suspend fun setStrictDecoding(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STRICT_DECODING] = enabled }
     }
 
     suspend fun setDebugOverlayEnabled(enabled: Boolean) {
@@ -367,6 +389,80 @@ class LumioDataStore @Inject constructor(
 
     suspend fun setPureBlackOled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PURE_BLACK_OLED] = enabled }
+    }
+
+    suspend fun setVibePreset(preset: String?) {
+        setThemePreset(preset)
+    }
+
+    suspend fun setThemePreset(preset: String?) {
+        context.dataStore.edit {
+            if (preset != null) {
+                it[Keys.THEME_PRESET] = preset
+                it[Keys.VIBE_PRESET] = preset
+            } else {
+                it.remove(Keys.THEME_PRESET)
+                it.remove(Keys.VIBE_PRESET)
+            }
+        }
+    }
+
+    suspend fun setTimeDisplayMode(mode: TimeDisplayMode) {
+        context.dataStore.edit { it[Keys.TIME_DISPLAY_MODE] = mode.name }
+    }
+
+    suspend fun setPlayerDockActions(actions: List<String>) {
+        context.dataStore.edit { it[Keys.PLAYER_DOCK_ACTIONS] = actions.joinToString(",") }
+    }
+
+    suspend fun setScrubberStyle(style: ScrubberStyle) {
+        context.dataStore.edit { it[Keys.SCRUBBER_STYLE] = style.name }
+    }
+
+    suspend fun setShowTechnicalBadges(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_TECHNICAL_BADGES] = enabled }
+    }
+
+    suspend fun setSavedThemes(json: String) {
+        context.dataStore.edit { it[Keys.SAVED_THEMES] = json }
+    }
+
+    suspend fun applyThemePreset(
+        presetId: String,
+        theme: ThemeConfig,
+        pureBlackOled: Boolean,
+        accentHex: String?,
+        folderHex: String?,
+        bgUri: String?,
+        gradientPreset: String?,
+        dim: Float,
+        blur: Float,
+        glass: Boolean,
+        scrubberStyle: ScrubberStyle,
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_PRESET] = presetId
+            prefs[Keys.VIBE_PRESET] = presetId
+            prefs[Keys.THEME] = theme.name
+            prefs[Keys.PURE_BLACK_OLED] = pureBlackOled
+
+            if (accentHex != null) prefs[Keys.CUSTOM_ACCENT_COLOR] = accentHex
+            else prefs.remove(Keys.CUSTOM_ACCENT_COLOR)
+
+            if (folderHex != null) prefs[Keys.CUSTOM_FOLDER_COLOR] = folderHex
+            else prefs.remove(Keys.CUSTOM_FOLDER_COLOR)
+
+            if (bgUri != null) prefs[Keys.CUSTOM_BACKGROUND_URI] = bgUri
+            else prefs.remove(Keys.CUSTOM_BACKGROUND_URI)
+
+            if (gradientPreset != null) prefs[Keys.BACKGROUND_GRADIENT_PRESET] = gradientPreset
+            else prefs.remove(Keys.BACKGROUND_GRADIENT_PRESET)
+
+            prefs[Keys.BACKGROUND_DIM_LEVEL] = dim
+            prefs[Keys.BACKGROUND_BLUR_RADIUS] = blur
+            prefs[Keys.CARD_GLASSMORPHISM] = glass
+            prefs[Keys.SCRUBBER_STYLE] = scrubberStyle.name
+        }
     }
 
     suspend fun addRecentStream(url: String) {

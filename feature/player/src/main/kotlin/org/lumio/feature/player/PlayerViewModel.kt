@@ -246,6 +246,9 @@ class PlayerViewModel @Inject constructor(
                     verticalOffsetPercent = subPrefs.verticalOffsetPercent,
                 )
                 equalizerController?.setVolumeLeveling(prefs.audio.normalizationEnabled)
+                val parsedDockActions = prefs.appearance.playerDockActions.mapNotNull { actionName ->
+                    runCatching { PlayerQuickAction.valueOf(actionName) }.getOrNull()
+                }
                 _uiState.update { current ->
                     current.copy(
                         subtitleStyle = styleConfig,
@@ -257,6 +260,7 @@ class PlayerViewModel @Inject constructor(
                         volumeBoostLimit = prefs.audio.volumeBoostLimit,
                         defaultSleepTimerMinutes = prefs.playback.defaultSleepTimerMinutes,
                         subtitleEncoding = prefs.subtitles.defaultEncoding,
+                        quickActions = if (parsedDockActions.isNotEmpty()) parsedDockActions else current.quickActions,
                     )
                 }
             }
@@ -391,12 +395,33 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            playbackEngine.activeDecoder.collect { decoder ->
+                _uiState.update { it.copy(activeDecoder = decoder) }
+            }
+        }
+
+        viewModelScope.launch {
+            playbackEngine.videoSurfaceGeneration.collect { generation ->
+                _uiState.update { it.copy(videoSurfaceGeneration = generation) }
+            }
+        }
+
+        viewModelScope.launch {
             playbackEngine.userMessages.collect { msg ->
-                _uiState.update { it.copy(subtitleNotificationMessage = msg) }
+                if (!_uiState.value.isCastingMedia) {
+                    _uiState.update { it.copy(subtitleNotificationMessage = msg) }
+                }
             }
         }
 
         castPlaybackManager?.let { cpm ->
+            viewModelScope.launch {
+                cpm.castErrorEvent.collect { errorMsg ->
+                    _uiState.update { it.copy(subtitleNotificationMessage = errorMsg, isCastingMedia = false) }
+                    playbackEngine.play()
+                }
+            }
+
             viewModelScope.launch {
                 cpm.isCastConnected.collect { connected ->
                     _uiState.update { it.copy(isCastConnected = connected) }
@@ -437,9 +462,13 @@ class PlayerViewModel @Inject constructor(
             }
         }
 
+        // The persisted preference is the single source of truth for the requested decoder mode.
+        // Explicit user choices are persisted, so this stays idempotent and fallbacks never touch it.
         viewModelScope.launch {
-            val initialPrefs = userDataRepository.userPreferences.first()
-            playbackEngine.setDecoderPriority(initialPrefs.advanced.decoderPriority)
+            userDataRepository.userPreferences.collect { prefs ->
+                playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority)
+                playbackEngine.setStrictDecoding(prefs.advanced.strictDecoding)
+            }
         }
     }
 
@@ -471,6 +500,9 @@ class PlayerViewModel @Inject constructor(
                         playbackEngine.play()
                     }
                 }
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    startCastingCurrentMedia()
+                }
                 return@launch
             }
 
@@ -484,7 +516,8 @@ class PlayerViewModel @Inject constructor(
                 loadLyricsFor(targetItem)
                 mediaRepository.updateLastPlayed(targetItem.id)
                 val prefs = userDataRepository.userPreferences.first()
-                playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority, isManual = false)
+                playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority)
+                playbackEngine.setStrictDecoding(prefs.advanced.strictDecoding)
                 playbackEngine.playQueueIndex(activeQueueIdx)
                 if (startOver) {
                     _uiState.update { it.copy(resumePromptPositionMs = null) }
@@ -541,6 +574,9 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
                 playbackEngine.play()
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    startCastingCurrentMedia()
+                }
                 return@launch
             }
 
@@ -565,7 +601,8 @@ class PlayerViewModel @Inject constructor(
             _externalSubtitleCuesMap.clear()
 
             val prefs = userDataRepository.userPreferences.first()
-            playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority, isManual = false)
+            playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority)
+            playbackEngine.setStrictDecoding(prefs.advanced.strictDecoding)
             val initialMode = when (prefs.video.defaultAspectRatio.lowercase()) {
                 "fit" -> VideoResizeMode.FIT
                 "fill" -> VideoResizeMode.FILL
@@ -705,6 +742,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 playbackEngine.load(item, queueToLoad, startPos)
                 playbackEngine.play()
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    startCastingCurrentMedia()
+                }
                 return@launch
             }
 
@@ -803,6 +843,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 playbackEngine.load(directItem, directQueue, startPos)
                 playbackEngine.play()
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    startCastingCurrentMedia()
+                }
                 return@launch
             }
 
@@ -822,6 +865,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    startCastingCurrentMedia()
+                }
             } else {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = mediaItemId)
                 currentMediaItem = fallbackItem
@@ -837,6 +883,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
                 playbackEngine.play()
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    startCastingCurrentMedia()
+                }
             }
         }
     }
@@ -1466,24 +1515,26 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, persist: Boolean = false) {
-        _uiState.update { it.copy(decoderPriority = priority, error = null) }
-        playbackEngine.setDecoderPriority(priority, isManual = true)
+    /**
+     * Applies an explicit user choice. The engine owns the actual decoder state; the UI state is only
+     * updated from the engine's flows, so it can never disagree with what is really running.
+     */
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, persist: Boolean = true) {
+        _uiState.update { it.copy(error = null) }
         if (persist) {
+            // Persist first: the preferences collector also drives the engine, so applying the engine
+            // change before the write completes could be overwritten by a stale emission.
             viewModelScope.launch {
                 userDataRepository.setDecoderPriority(priority)
+                playbackEngine.setDecoderPriority(priority)
             }
+        } else {
+            playbackEngine.setDecoderPriority(priority)
         }
     }
 
     fun cycleDecoderPriority() {
-        val next = when (_uiState.value.decoderPriority) {
-            org.lumio.core.model.playback.DecoderPriority.AUTO -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS
-            org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-            org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE
-        }
-        setDecoderPriority(next, persist = false)
+        setDecoderPriority(_uiState.value.decoderPriority.opposite)
         resetControlsHideTimer()
     }
 
@@ -1694,7 +1745,8 @@ class PlayerViewModel @Inject constructor(
         if (!cpm.isCastConnected.value) return
 
         val currentPosMs = playbackEngine.position.value.inWholeMilliseconds
-        val wasPlaying = _uiState.value.isPlaying
+        val isEnginePlaying = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true
+        val wasPlaying = _uiState.value.isPlaying || isEnginePlaying || cpm.isRemotePlaying.value
 
         // Pause local playback
         playbackEngine.pause()

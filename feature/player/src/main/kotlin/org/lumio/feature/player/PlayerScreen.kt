@@ -701,7 +701,8 @@ fun PlayerRoute(
             ActiveSheet.DECODER -> {
                 DecoderSheet(
                     currentPriority = uiState.decoderPriority,
-                    onPrioritySelect = viewModel::setDecoderPriority,
+                    activeDecoder = uiState.activeDecoder,
+                    onPrioritySelect = { viewModel.setDecoderPriority(it) },
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -1107,8 +1108,10 @@ fun PlayerScreen(
                         }
                     }
                 } else {
-                    val isSwDecoder = uiState.decoderPriority == org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE
-                    key(isSwDecoder) {
+                    // A decoder change starts on a brand-new video view (and therefore a new Surface).
+                    // The generation comes from the engine, which increments it only after the old
+                    // player is fully released, so view and codec lifecycles can't race.
+                    key(uiState.videoSurfaceGeneration) {
                         var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
 
                         AndroidView(

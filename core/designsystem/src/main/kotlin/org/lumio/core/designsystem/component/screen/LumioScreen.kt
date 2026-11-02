@@ -15,11 +15,11 @@ import org.lumio.core.designsystem.theme.LumioTheme
 @Composable
 fun LumioScreen(
     modifier: Modifier = Modifier,
-    hasCustomBackdrop: Boolean = false,
+    hasCustomBackdrop: Boolean = LumioTheme.hasCustomBackdrop,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val backgroundColor = if (hasCustomBackdrop) {
-        LumioTheme.colors.background.copy(alpha = 0.92f)
+        androidx.compose.ui.graphics.Color.Transparent
     } else {
         LumioTheme.colors.background
     }

@@ -74,6 +74,46 @@ class LocalMediaStreamingServerTest {
     }
 
     @Test
+    fun getArtworkUrl_returnsValidArtworkUrl() {
+        val port = server.start()
+        val url = server.getArtworkUrl(tempMediaFile.absolutePath)
+
+        assertThat(url).isNotNull()
+        assertThat(url).contains(":$port/artwork?uri=")
+        assertThat(url).startsWith("http://")
+    }
+
+    @Test
+    fun handleRequest_handlesOptionsPreflightWithCorsHeaders() {
+        val port = server.start()
+        val encodedUri = URLEncoder.encode(tempMediaFile.absolutePath, "UTF-8")
+
+        Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 3000
+            val out = socket.getOutputStream()
+            val request = "OPTIONS /media?uri=$encodedUri HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:$port\r\n" +
+                "Connection: close\r\n\r\n"
+            out.write(request.toByteArray(Charsets.US_ASCII))
+            out.flush()
+
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            val statusLine = reader.readLine()
+            assertThat(statusLine).isEqualTo("HTTP/1.1 200 OK")
+
+            val headers = mutableListOf<String>()
+            var line = reader.readLine()
+            while (!line.isNullOrBlank()) {
+                headers.add(line)
+                line = reader.readLine()
+            }
+
+            assertThat(headers).contains("Access-Control-Allow-Origin: *")
+            assertThat(headers).contains("Access-Control-Allow-Methods: GET, HEAD, OPTIONS")
+        }
+    }
+
+    @Test
     fun handleRequest_servesFullContentWhenNoRangeHeader() {
         val port = server.start()
         val encodedUri = URLEncoder.encode(tempMediaFile.absolutePath, "UTF-8")
@@ -98,6 +138,7 @@ class LocalMediaStreamingServerTest {
                 line = reader.readLine()
             }
 
+            assertThat(headers).contains("Access-Control-Allow-Origin: *")
             assertThat(headers).contains("Content-Length: 100")
             assertThat(headers).contains("Accept-Ranges: bytes")
             assertThat(headers.any { it.startsWith("Content-Type: video/mp4") }).isTrue()
@@ -130,6 +171,7 @@ class LocalMediaStreamingServerTest {
                 line = reader.readLine()
             }
 
+            assertThat(headers).contains("Access-Control-Allow-Origin: *")
             assertThat(headers).contains("Content-Length: 20")
             assertThat(headers).contains("Content-Range: bytes 10-29/100")
             assertThat(headers).contains("Accept-Ranges: bytes")

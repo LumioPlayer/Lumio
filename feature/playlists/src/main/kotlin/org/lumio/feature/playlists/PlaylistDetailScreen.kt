@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -591,6 +592,17 @@ fun PlaylistDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = LumioTheme.customShapes.cardLarge,
                             color = LumioTheme.colors.surfaceContainer,
+                            border = if (LumioTheme.cardGlassmorphism) {
+                                BorderStroke(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.32f),
+                                            Color.White.copy(alpha = 0.08f),
+                                        ),
+                                    ),
+                                )
+                            } else null,
                         ) {
                             Column(
                                 modifier = Modifier

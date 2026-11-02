@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import org.lumio.core.model.appearance.ScrubberStyle
+import org.lumio.core.model.appearance.TimeDisplayMode
 
 enum class ThemeMode {
     Light,
@@ -86,7 +88,38 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
 val LocalLumioFolderColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 val LocalLumioCardGlassmorphism = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
 val LocalLumioPureBlackOled = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
+val LocalLumioHasCustomBackdrop = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
+val LocalLumioTimeDisplayMode = androidx.compose.runtime.staticCompositionLocalOf { TimeDisplayMode.ELAPSED_TOTAL }
+val LocalLumioScrubberStyle = androidx.compose.runtime.staticCompositionLocalOf { ScrubberStyle.CAPSULE }
+val LocalLumioShowTechnicalBadges = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { true }
 val LocalMiniPlayerPadding = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.Dp> { 0.dp }
+
+fun ensureReadableAccent(color: Color, isDark: Boolean): Color {
+    var adjusted = color
+    var iterations = 0
+    if (!isDark) {
+        while (adjusted.luminance() > 0.40f && iterations < 20) {
+            adjusted = Color(
+                red = (adjusted.red * 0.92f).coerceIn(0f, 1f),
+                green = (adjusted.green * 0.92f).coerceIn(0f, 1f),
+                blue = (adjusted.blue * 0.92f).coerceIn(0f, 1f),
+                alpha = color.alpha,
+            )
+            iterations++
+        }
+    } else {
+        while (adjusted.luminance() < 0.15f && iterations < 20) {
+            adjusted = Color(
+                red = (adjusted.red * 1.15f + 0.04f).coerceIn(0f, 1f),
+                green = (adjusted.green * 1.15f + 0.04f).coerceIn(0f, 1f),
+                blue = (adjusted.blue * 1.15f + 0.04f).coerceIn(0f, 1f),
+                alpha = color.alpha,
+            )
+            iterations++
+        }
+    }
+    return adjusted
+}
 
 @Composable
 fun LumioTheme(
@@ -96,10 +129,16 @@ fun LumioTheme(
     customFolderColor: Color? = null,
     cardGlassmorphism: Boolean = false,
     pureBlackOled: Boolean = false,
+    hasCustomBackdrop: Boolean = false,
+    timeDisplayMode: TimeDisplayMode = TimeDisplayMode.ELAPSED_TOTAL,
+    scrubberStyle: ScrubberStyle = ScrubberStyle.CAPSULE,
+    showTechnicalBadges: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val isDark = themeMode == ThemeMode.Dark
+
+    val safeAccentColor = customAccentColor?.let { ensureReadableAccent(it, isDark) }
 
     val rawColorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -109,13 +148,13 @@ fun LumioTheme(
         else -> LightColorScheme
     }
 
-    val colorScheme = if (customAccentColor != null && !dynamicColor) {
-        val dynamicOnPrimary = if (customAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
+    val colorScheme = if (safeAccentColor != null && !dynamicColor) {
+        val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
         rawColorScheme.copy(
-            primary = customAccentColor,
+            primary = safeAccentColor,
             onPrimary = dynamicOnPrimary,
-            primaryContainer = customAccentColor.copy(alpha = 0.22f),
-            onPrimaryContainer = customAccentColor,
+            primaryContainer = safeAccentColor.copy(alpha = 0.22f),
+            onPrimaryContainer = safeAccentColor,
         )
     } else {
         rawColorScheme
@@ -148,14 +187,14 @@ fun LumioTheme(
             accent = colorScheme.primary,
             scrim = colorScheme.scrim,
         )
-    } else if (customAccentColor != null) {
-        val dynamicOnPrimary = if (customAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
+    } else if (safeAccentColor != null) {
+        val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
         basePalette.copy(
-            primary = customAccentColor,
+            primary = safeAccentColor,
             onPrimary = dynamicOnPrimary,
-            accent = customAccentColor,
-            primaryContainer = customAccentColor.copy(alpha = 0.18f),
-            onPrimaryContainer = customAccentColor,
+            accent = safeAccentColor,
+            primaryContainer = safeAccentColor.copy(alpha = 0.18f),
+            onPrimaryContainer = safeAccentColor,
         )
     } else {
         basePalette
@@ -178,11 +217,11 @@ fun LumioTheme(
 
     val finalPalette = if (cardGlassmorphism) {
         oledAdjustedPalette.copy(
-            surfaceContainerLowest = oledAdjustedPalette.surfaceContainerLowest.copy(alpha = 0.65f),
-            surfaceContainerLow = oledAdjustedPalette.surfaceContainerLow.copy(alpha = 0.70f),
-            surfaceContainer = oledAdjustedPalette.surfaceContainer.copy(alpha = 0.72f),
-            surfaceContainerHigh = oledAdjustedPalette.surfaceContainerHigh.copy(alpha = 0.78f),
-            surfaceContainerHighest = oledAdjustedPalette.surfaceContainerHighest.copy(alpha = 0.82f),
+            surfaceContainerLowest = oledAdjustedPalette.surfaceContainerLowest.copy(alpha = 0.80f),
+            surfaceContainerLow = oledAdjustedPalette.surfaceContainerLow.copy(alpha = 0.82f),
+            surfaceContainer = oledAdjustedPalette.surfaceContainer.copy(alpha = 0.84f),
+            surfaceContainerHigh = oledAdjustedPalette.surfaceContainerHigh.copy(alpha = 0.88f),
+            surfaceContainerHighest = oledAdjustedPalette.surfaceContainerHighest.copy(alpha = 0.90f),
         )
     } else {
         oledAdjustedPalette
@@ -212,6 +251,10 @@ fun LumioTheme(
         LocalLumioFolderColor provides customFolderColor,
         LocalLumioCardGlassmorphism provides cardGlassmorphism,
         LocalLumioPureBlackOled provides pureBlackOled,
+        LocalLumioHasCustomBackdrop provides hasCustomBackdrop,
+        LocalLumioTimeDisplayMode provides timeDisplayMode,
+        LocalLumioScrubberStyle provides scrubberStyle,
+        LocalLumioShowTechnicalBadges provides showTechnicalBadges,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -242,6 +285,26 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLumioPureBlackOled.current
+
+    val hasCustomBackdrop: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioHasCustomBackdrop.current
+
+    val timeDisplayMode: TimeDisplayMode
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioTimeDisplayMode.current
+
+    val scrubberStyle: ScrubberStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioScrubberStyle.current
+
+    val showTechnicalBadges: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLumioShowTechnicalBadges.current
 
     val miniPlayerPadding: androidx.compose.ui.unit.Dp
         @Composable

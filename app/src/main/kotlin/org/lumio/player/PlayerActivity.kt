@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,9 +138,18 @@ class PlayerActivity : FragmentActivity() {
                 else -> ThemeMode.Dark
             }
 
+            val customAccent = preferences.appearance.customAccentColorHex?.let {
+                runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
+            }
+
             LumioTheme(
                 themeMode = themeMode,
                 dynamicColor = preferences.appearance.dynamicColor,
+                customAccentColor = customAccent,
+                pureBlackOled = preferences.appearance.pureBlackOled,
+                timeDisplayMode = preferences.appearance.timeDisplayMode,
+                scrubberStyle = preferences.appearance.scrubberStyle,
+                showTechnicalBadges = preferences.appearance.showTechnicalBadges,
             ) {
                 PlayerRoute(
                     mediaItemId = activeMediaItemId,

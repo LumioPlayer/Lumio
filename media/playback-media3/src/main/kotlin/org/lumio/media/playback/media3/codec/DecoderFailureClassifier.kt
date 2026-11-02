@@ -1,0 +1,58 @@
+package org.lumio.media.playback.media3.codec
+
+import android.media.MediaCodec
+import androidx.media3.common.PlaybackException
+import androidx.media3.decoder.DecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
+import org.lumio.core.model.playback.DecoderFailureKind
+import org.lumio.native.ffmpeg.FfmpegVideoDecoderException
+
+/**
+ * Maps a [PlaybackException] to a [DecoderFailureKind], or `null` when the error is not a video
+ * decoder problem (network, I/O, container, audio decoder, ...). Only genuine decoder failures may
+ * trigger a decoder fallback; a network hiccup must never downgrade the decoder.
+ */
+internal object DecoderFailureClassifier {
+
+    fun classify(error: PlaybackException): DecoderFailureKind? {
+        val causes = generateSequence<Throwable>(error) { it.cause }.take(MAX_CAUSE_DEPTH).toList()
+
+        // Audio decoder failures have their own recovery path.
+        if (causes.any { it is MediaCodecRenderer.DecoderInitializationException && it.mimeType?.startsWith("audio/") == true }) {
+            return null
+        }
+
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> return DecoderFailureKind.TRANSIENT
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            -> return if (causes.any(::isTransientCodecError)) DecoderFailureKind.TRANSIENT else DecoderFailureKind.UNSUPPORTED
+            PlaybackException.ERROR_CODE_DECODING_FAILED ->
+                return if (causes.any(::isTransientCodecError)) DecoderFailureKind.TRANSIENT else DecoderFailureKind.RUNTIME_FAILURE
+        }
+
+        // Generic error codes only count when a decoder is actually part of the cause chain.
+        if (error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED ||
+            error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+        ) {
+            if (causes.any(::isTransientCodecError)) return DecoderFailureKind.TRANSIENT
+            if (causes.any(::isDecoderThrowable)) return DecoderFailureKind.RUNTIME_FAILURE
+        }
+        return null
+    }
+
+    private fun isTransientCodecError(throwable: Throwable): Boolean =
+        throwable is MediaCodec.CodecException && throwable.isTransient
+
+    private fun isDecoderThrowable(throwable: Throwable): Boolean =
+        throwable is MediaCodecRenderer.DecoderInitializationException ||
+            throwable is MediaCodecDecoderException ||
+            throwable is MediaCodec.CodecException ||
+            throwable is DecoderException ||
+            throwable is FfmpegVideoDecoderException
+
+    private const val MAX_CAUSE_DEPTH = 8
+}

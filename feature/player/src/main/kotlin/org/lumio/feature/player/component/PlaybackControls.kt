@@ -1115,6 +1115,7 @@ fun PlaybackControls(
                         chapterFractions = uiState.chapterFractions,
                         showRemainingTime = uiState.showRemainingTime,
                         decoderPriority = uiState.decoderPriority,
+                        activeDecoder = uiState.activeDecoder,
                         onSeekTo = onSeekTo,
                         onSeekPreview = onSeekPreview,
                         onToggleRemainingTime = onToggleRemainingTime,
@@ -1132,17 +1133,18 @@ fun PlaybackControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // Cluster 1: Dynamic Customizable Quick-Action Bar
-                        Surface(
-                            shape = LumioTheme.customShapes.dock,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
-                            shadowElevation = 6.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                        if (uiState.quickActions.isNotEmpty()) {
+                            Surface(
+                                shape = LumioTheme.customShapes.dock,
+                                color = Color.Black.copy(alpha = 0.72f),
+                                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
+                                shadowElevation = 6.dp,
                             ) {
-                                uiState.quickActions.forEachIndexed { index, action ->
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    uiState.quickActions.forEachIndexed { index, action ->
                                     if (index > 0) {
                                         Box(
                                             modifier = Modifier
@@ -1515,19 +1517,7 @@ fun PlaybackControls(
                                                 )
                                             }
                                         }
-                                        PlayerQuickAction.ORIENTATION -> {
-                                            IconButton(
-                                                onClick = onToggleOrientation,
-                                                modifier = Modifier.size(38.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ScreenRotation,
-                                                    contentDescription = "Rotate",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                        }
+                                        PlayerQuickAction.ORIENTATION -> Unit
                                         PlayerQuickAction.ASPECT_RATIO -> {
                                             AspectRatioMenuButton(
                                                 currentMode = uiState.resizeMode,
@@ -1566,6 +1556,7 @@ fun PlaybackControls(
                                 }
                             }
                         }
+                    }
 
                         // Cluster 3: Display & Windowing (Aspect Ratio & PiP)
                         val context = androidx.compose.ui.platform.LocalContext.current
@@ -1669,6 +1660,7 @@ private fun ColumnScope.PlayerTimelineSection(
     chapterFractions: List<Float>,
     showRemainingTime: Boolean,
     decoderPriority: org.lumio.core.model.playback.DecoderPriority,
+    activeDecoder: org.lumio.core.model.playback.ActiveDecoder? = null,
     onSeekTo: (Duration) -> Unit,
     onSeekPreview: (Duration?) -> Unit,
     onToggleRemainingTime: () -> Unit,
@@ -1764,6 +1756,13 @@ private fun ColumnScope.PlayerTimelineSection(
         val startFrac = abRepeatStart?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
         val endFrac = abRepeatEnd?.let { (it.inWholeMilliseconds.toFloat() / durationMs).coerceIn(0f, 1f) }
 
+        val scrubberStyle = LumioTheme.scrubberStyle
+        val (sliderTrackHeight, sliderThumbNormal, sliderThumbPressed) = when (scrubberStyle) {
+            org.lumio.core.model.appearance.ScrubberStyle.CAPSULE -> Triple(4.dp, 7.dp, 9.dp)
+            org.lumio.core.model.appearance.ScrubberStyle.RAZOR_LINE -> Triple(2.dp, 4.dp, 6.dp)
+            org.lumio.core.model.appearance.ScrubberStyle.ACCENT_GLOW -> Triple(5.dp, 8.dp, 10.dp)
+        }
+
         LumioThinSlider(
             value = if (isUserSeeking) seekSliderValue else currentPosMs,
             onValueChange = { value ->
@@ -1788,6 +1787,9 @@ private fun ColumnScope.PlayerTimelineSection(
                 isUserSeeking = false
             },
             valueRange = 0f..durationMs,
+            trackHeight = sliderTrackHeight,
+            thumbNormalRadius = sliderThumbNormal,
+            thumbPressedRadius = sliderThumbPressed,
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = LumioTheme.spacing.space8),
@@ -1798,11 +1800,12 @@ private fun ColumnScope.PlayerTimelineSection(
             chapterFractions = chapterFractions,
         )
 
+        val timeDisplayMode = LumioTheme.timeDisplayMode
         val remainingMs = (duration - currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
         val remainingSec = remainingMs / 1000L
         val totalSec = duration.inWholeSeconds
-        val formattedRemaining = remember(remainingSec, showRemainingTime, totalSec) {
-            if (showRemainingTime) {
+        val formattedRemaining = remember(remainingSec, showRemainingTime, totalSec, timeDisplayMode) {
+            if (timeDisplayMode == org.lumio.core.model.appearance.TimeDisplayMode.ELAPSED_REMAINING || showRemainingTime) {
                 "-${TimeFormatter.formatDuration(remainingMs)}"
             } else {
                 TimeFormatter.formatDuration(duration.inWholeMilliseconds)
@@ -1827,45 +1830,37 @@ private fun ColumnScope.PlayerTimelineSection(
 
         Spacer(modifier = Modifier.width(6.dp))
 
+        // Show what is really decoding, not just what was requested. After a fallback the badge reads
+        // e.g. "HW > SW" so the user can see the requested mode was not honoured and why it still plays.
+        val effectiveStage = activeDecoder?.stage ?: decoderPriority
+        val isFallback = activeDecoder?.isFallback == true
+        val badgeColor = when (effectiveStage) {
+            org.lumio.core.model.playback.DecoderPriority.SOFTWARE -> Color(0xFFFF9800)
+            org.lumio.core.model.playback.DecoderPriority.HARDWARE -> VideoOverlayAccent
+        }
+        val badgeLabel = when {
+            isFallback && effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE -> "HW\u2192SW"
+            isFallback -> "SW\u2192HW"
+            effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE -> "SW"
+            else -> "HW"
+        }
+
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = when (decoderPriority) {
-                org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.22f)
-                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.22f)
-                org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
-                org.lumio.core.model.playback.DecoderPriority.AUTO -> VideoOverlayAccent.copy(alpha = 0.22f)
-            },
-            border = BorderStroke(
-                0.6.dp,
-                when (decoderPriority) {
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800).copy(alpha = 0.65f)
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676).copy(alpha = 0.65f)
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> VideoOverlayAccent.copy(alpha = 0.65f)
-                },
-            ),
+            color = badgeColor.copy(alpha = 0.22f),
+            border = BorderStroke(0.6.dp, badgeColor.copy(alpha = 0.65f)),
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
                 .clickable { onCycleDecoderPriority() },
         ) {
             Text(
-                text = when (decoderPriority) {
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> "SW"
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> "HW+"
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> "HW"
-                },
+                text = badgeLabel,
                 style = LumioTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                 ),
-                color = when (decoderPriority) {
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_SOFTWARE -> Color(0xFFFF9800)
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE_PLUS -> Color(0xFF00E676)
-                    org.lumio.core.model.playback.DecoderPriority.FORCE_HARDWARE,
-                    org.lumio.core.model.playback.DecoderPriority.AUTO -> VideoOverlayAccent
-                },
+                color = badgeColor,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
             )
         }

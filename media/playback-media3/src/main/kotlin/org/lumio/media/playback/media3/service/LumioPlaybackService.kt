@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -73,6 +74,7 @@ class LumioPlaybackService : MediaSessionService() {
                 if (state is PlaybackState.Idle) {
                     val player = (playbackEngine as? org.lumio.media.playback.media3.Media3PlaybackEngine)?.player
                     if (player == null || player.playbackState == Player.STATE_IDLE) {
+                        stopForegroundCompat()
                         stopSelf()
                     }
                 }
@@ -81,11 +83,33 @@ class LumioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        stopForegroundCompat()
         serviceScope.cancel()
         super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+            }
+            if (keyEvent != null && (keyEvent.action == KeyEvent.ACTION_DOWN || keyEvent.action == KeyEvent.ACTION_UP)) {
+                if (keyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
+                    LumioLog.i(TAG, "Notification dismissed by user (KEYCODE_MEDIA_STOP in onStartCommand). Stopping playback.")
+                    try {
+                        playbackEngine.stop()
+                    } catch (e: Exception) {
+                        LumioLog.w(TAG, "Error stopping playback: ${e.message}")
+                    }
+                    stopForegroundCompat()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+        }
         registerActiveSession()
         return super.onStartCommand(intent, flags, startId)
     }
@@ -128,7 +152,17 @@ class LumioPlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             LumioLog.w(TAG, "Error stopping playback on task removed: ${e.message}")
         }
+        stopForegroundCompat()
         stopSelf()
+    }
+
+    private fun stopForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
     }
 
     private fun ensureNotificationChannel() {

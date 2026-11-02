@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -136,6 +137,7 @@ fun SettingsRoute(
             onVolumeBoostLimitChange = viewModel::setVolumeBoostLimit,
             onAudioNormalizationChange = viewModel::setAudioNormalization,
             onDecoderPriorityChange = viewModel::setDecoderPriority,
+            onStrictDecodingChange = viewModel::setStrictDecoding,
             onDebugOverlayChange = viewModel::setDebugOverlayEnabled,
             onWatchHistoryChange = viewModel::setWatchHistoryEnabled,
             onClearWatchHistory = viewModel::clearWatchHistory,
@@ -178,6 +180,7 @@ fun SettingsScreen(
     onVolumeBoostLimitChange: (Int) -> Unit,
     onAudioNormalizationChange: (Boolean) -> Unit,
     onDecoderPriorityChange: (DecoderPriority) -> Unit,
+    onStrictDecodingChange: (Boolean) -> Unit,
     onDebugOverlayChange: (Boolean) -> Unit,
     onWatchHistoryChange: (Boolean) -> Unit,
     onClearWatchHistory: () -> Unit,
@@ -254,14 +257,19 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsClickableItem(
-                        title = "Decoder Priority",
+                        title = "Video Decoder",
                         subtitle = when (prefs.advanced.decoderPriority) {
-                            DecoderPriority.AUTO -> "Auto (Prefer Hardware MediaCodec)"
-                            DecoderPriority.FORCE_HARDWARE -> "Force Hardware Only"
-                            DecoderPriority.FORCE_HARDWARE_PLUS -> "Force Hardware+ (Permissive Bypass)"
-                            DecoderPriority.FORCE_SOFTWARE -> "Force Software Decoders"
+                            DecoderPriority.HARDWARE -> "Hardware (switches to software automatically if needed)"
+                            DecoderPriority.SOFTWARE -> "Software decoders"
                         },
                         onClick = { activeDialog = SettingsDialog.DecoderPriority },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchItem(
+                        title = "Strict Decoding",
+                        subtitle = "Never switch decoder automatically. Show an error if the chosen decoder can't play a video",
+                        checked = prefs.advanced.strictDecoding,
+                        onCheckedChange = onStrictDecodingChange,
                     )
                     SettingsDivider()
                     SettingsSwitchItem(
@@ -544,10 +552,8 @@ fun SettingsScreen(
             OptionPickerDialog(
                 title = "Decoder Priority",
                 options = listOf(
-                    DecoderPriority.AUTO to "Auto (Hardware with dynamic fallback)",
-                    DecoderPriority.FORCE_HARDWARE to "Force Hardware (Strict)",
-                    DecoderPriority.FORCE_HARDWARE_PLUS to "Force Hardware+ (Permissive Bypass)",
-                    DecoderPriority.FORCE_SOFTWARE to "Force Software Decoders",
+                    DecoderPriority.HARDWARE to "Hardware (recommended)",
+                    DecoderPriority.SOFTWARE to "Software",
                 ),
                 selectedOption = prefs.advanced.decoderPriority,
                 onOptionSelected = {
@@ -909,6 +915,17 @@ private fun SettingsGroup(
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = LumioTheme.colors.surfaceContainerLow,
+            border = if (LumioTheme.cardGlassmorphism) {
+                BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.32f),
+                            Color.White.copy(alpha = 0.08f),
+                        ),
+                    ),
+                )
+            } else null,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(

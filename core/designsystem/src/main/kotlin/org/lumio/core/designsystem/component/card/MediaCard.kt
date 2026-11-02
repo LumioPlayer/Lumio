@@ -3,15 +3,18 @@ package org.lumio.core.designsystem.component.card
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,12 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -39,18 +41,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +55,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.tactilePressEffect
@@ -68,7 +68,6 @@ import java.io.File
 
 private fun coil.request.ImageRequest.Builder.videoFrameMillis(frameMillis: Long) =
     setParameter("coil#video_frame_millis", frameMillis, frameMillis.toString())
-
 
 enum class CardFormat(val ratio: Float, val defaultWidth: Dp) {
     LANDSCAPE(16f / 9f, 220.dp),
@@ -147,13 +146,25 @@ fun MediaCard(
                             BorderStroke(2.dp, LumioTheme.colors.primary),
                             shape = LumioTheme.customShapes.mediaCard,
                         )
+                    } else if (LumioTheme.cardGlassmorphism) {
+                        Modifier.border(
+                            BorderStroke(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.32f),
+                                        Color.White.copy(alpha = 0.08f),
+                                    ),
+                                ),
+                            ),
+                            shape = LumioTheme.customShapes.mediaCard,
+                        )
                     } else {
                         Modifier
                     }
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // High-aesthetic dynamic gradient & monogram placeholder
             MediaArtworkPlaceholder(
                 mediaItem = mediaItem,
                 modifier = Modifier.fillMaxSize(),
@@ -176,7 +187,7 @@ fun MediaCard(
                 )
             }
 
-            // Cinematic Scrim Gradient (Darkens the bottom for readability of pills & progress)
+            // Scrim Gradient
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -190,7 +201,6 @@ fun MediaCard(
                     ),
             )
 
-            // MX Player Badges: NEW indicator (Top-Left)
             val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {
                 checkIsNewMedia(mediaItem, progress)
             }
@@ -198,7 +208,7 @@ fun MediaCard(
             if (isNew) {
                 Surface(
                     shape = RoundedCornerShape(3.dp),
-                    color = Color(0xFFFF2A6D), // Vibrant MX-style Neon Pink/Red NEW tag
+                    color = Color(0xFFFF2A6D),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp),
@@ -216,7 +226,6 @@ fun MediaCard(
                 }
             }
 
-            // Resolution / HDR Badge (Top-Right, when not selected)
             val resolutionBadge = remember(mediaItem.id, mediaItem.formattedResolution, mediaItem.isHdr) {
                 if (mediaItem.isVideo && (mediaItem.formattedResolution == "4K" || mediaItem.formattedResolution == "1080p" || mediaItem.isHdr)) {
                     if (mediaItem.isHdr) "HDR" else mediaItem.formattedResolution
@@ -243,7 +252,6 @@ fun MediaCard(
                 }
             }
 
-            // Subtitle Badge: SRT / SUB (Bottom-Left)
             val hasSubtitles = remember(mediaItem.id, mediaItem.path, position?.subtitleTrackId) {
                 checkHasSubtitles(mediaItem, position?.subtitleTrackId)
             }
@@ -270,16 +278,15 @@ fun MediaCard(
                 }
             }
 
-            // Audio Play Button Overlay (Bottom-Right)
             if (mediaItem.isAudio) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
                         .size(32.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clip(CircleShape)
                         .background(LumioTheme.colors.primary)
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), androidx.compose.foundation.shape.CircleShape),
+                        .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -291,7 +298,6 @@ fun MediaCard(
                 }
             }
 
-            // Smart Duration / Time-Remaining Pill (Bottom Right)
             val pillText = remember(mediaItem.id, mediaItem.durationMs, progress) {
                 val remainingMs = if (progress in 0.05f..0.92f && mediaItem.durationMs > 0) {
                     (mediaItem.durationMs * (1f - progress)).toLong()
@@ -323,7 +329,6 @@ fun MediaCard(
                 }
             }
 
-            // In-Progress Bar (Razor-thin 2.5dp line on bottom edge)
             if (progress > 0f) {
                 LinearProgressIndicator(
                     progress = { progress },
@@ -344,7 +349,7 @@ fun MediaCard(
                     contentAlignment = Alignment.TopEnd,
                 ) {
                     Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
+                        shape = CircleShape,
                         color = LumioTheme.colors.primary,
                         modifier = Modifier
                             .padding(8.dp)
@@ -363,7 +368,6 @@ fun MediaCard(
 
         Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
-        // Title (Normal weight, clean modern font)
         Text(
             text = mediaItem.title,
             style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
@@ -373,8 +377,7 @@ fun MediaCard(
             modifier = Modifier.padding(horizontal = 2.dp),
         )
 
-        // Metadata: MX Player Rectangular Pills for Video (Size & Date)
-        if (mediaItem.isVideo) {
+        if (mediaItem.isVideo && LumioTheme.showTechnicalBadges) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,

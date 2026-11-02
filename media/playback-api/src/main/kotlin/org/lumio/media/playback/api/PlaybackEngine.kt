@@ -27,7 +27,19 @@ interface PlaybackEngine {
     val isRepeatOneEnabled: StateFlow<Boolean>
     val repeatMode: StateFlow<RepeatMode>
     val audioSessionId: StateFlow<Int>
+    /** The decoding mode the user requested. Fallbacks never change this. */
     val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority>
+
+    /** What is really decoding video right now (null until a video decoder is initialised). */
+    val activeDecoder: StateFlow<org.lumio.core.model.playback.ActiveDecoder?>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(null)
+
+    /**
+     * Increments every time the video surface must be recreated (decoder change or fallback).
+     * The UI keys its video view on this value so each decoder starts on a fresh surface.
+     */
+    val videoSurfaceGeneration: StateFlow<Int>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(0)
     val videoDimensions: StateFlow<Triple<Int, Int, Int>> // width, height, unappliedRotationDegrees
     val sleepTimerMinutes: StateFlow<Int?>
     val chapterFractions: StateFlow<List<Float>>
@@ -65,7 +77,8 @@ interface PlaybackEngine {
     fun stop()
 
     fun setSpeed(speed: Float)
-    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, isManual: Boolean = true)
+    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority)
+    fun setStrictDecoding(enabled: Boolean) {}
     fun selectAudioTrack(trackId: String)
     fun selectSubtitleTrack(trackId: String?)
     fun setSubtitleDelay(delayMs: Long)

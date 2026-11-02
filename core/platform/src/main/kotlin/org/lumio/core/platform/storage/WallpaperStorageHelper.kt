@@ -26,6 +26,17 @@ object WallpaperStorageHelper {
         }.getOrNull()
     }
 
+    fun saveWallpaperBytes(context: Context, bytes: ByteArray): String? {
+        return runCatching {
+            val wallpaperDir = File(context.filesDir, "wallpaper").apply { mkdirs() }
+            val destFile = File(wallpaperDir, "imported_wallpaper_${System.currentTimeMillis()}.webp")
+            FileOutputStream(destFile).use { output ->
+                output.write(bytes)
+            }
+            Uri.fromFile(destFile).toString()
+        }.getOrNull()
+    }
+
     fun saveCustomAvatar(context: Context, sourceUri: Uri): String? {
         return runCatching {
             val avatarDir = File(context.filesDir, "avatar").apply { mkdirs() }

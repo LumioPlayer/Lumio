@@ -192,6 +192,7 @@ fun LumioAudioPlayer(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val item = uiState.mediaItem
     val queue = uiState.queue
     val currentIndex = uiState.currentIndex
@@ -388,6 +389,23 @@ fun LumioAudioPlayer(
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
+
+                ScreencastButton(
+                    onClick = {
+                        if (uiState.isExternalDisplayConnected) {
+                            onShowSheet(ActiveSheet.SCREENCAST)
+                        } else {
+                            val launched = showGoogleCastDialog(context)
+                            if (!launched) {
+                                onShowSheet(ActiveSheet.SCREENCAST)
+                            }
+                        }
+                    },
+                    isExternalConnected = uiState.isExternalDisplayConnected || uiState.isCastConnected,
+                    tint = LumioTheme.colors.onSurface,
+                    iconSize = 22.dp,
+                    buttonSize = 40.dp,
+                )
 
                 IconButton(onClick = onSearchClick) {
                     Icon(

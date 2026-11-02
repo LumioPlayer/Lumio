@@ -232,7 +232,7 @@ fun MediaListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(3.dp))
-            if (mediaItem.isVideo) {
+            if (mediaItem.isVideo && LumioTheme.showTechnicalBadges) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -475,7 +475,7 @@ fun MediaDetailedListItem(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            if (mediaItem.isVideo) {
+            if (mediaItem.isVideo && LumioTheme.showTechnicalBadges) {
                 // MX Player Style: File Size & Date in sleek rectangular pills
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

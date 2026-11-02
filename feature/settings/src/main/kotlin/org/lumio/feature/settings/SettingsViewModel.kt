@@ -58,6 +58,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setStrictDecoding(enabled: Boolean) {
+        viewModelScope.launch {
+            userDataRepository.setStrictDecoding(enabled)
+        }
+    }
+
     fun setDecoderPriority(priority: DecoderPriority) {
         viewModelScope.launch {
             userDataRepository.setDecoderPriority(priority)

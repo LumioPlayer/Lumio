@@ -11,13 +11,17 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import com.google.android.gms.common.images.WebImage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -51,6 +55,9 @@ class CastPlaybackManager @Inject constructor(
     private val _remoteDurationMs = MutableStateFlow(0L)
     val remoteDurationMs: StateFlow<Long> = _remoteDurationMs.asStateFlow()
 
+    private val _castErrorEvent = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val castErrorEvent: SharedFlow<String> = _castErrorEvent.asSharedFlow()
+
     private var currentCastSession: CastSession? = null
     private var remoteMediaClient: RemoteMediaClient? = null
 
@@ -61,6 +68,15 @@ class CastPlaybackManager @Inject constructor(
 
     private val remoteMediaClientCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
+            val client = remoteMediaClient
+            if (client != null &&
+                client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
+                client.idleReason == MediaStatus.IDLE_REASON_ERROR
+            ) {
+                Log.w(TAG, "Remote media client encountered IDLE_REASON_ERROR, stopping remote play state")
+                _isRemotePlaying.value = false
+                _castErrorEvent.tryEmit("TV decoder unsupported for this video format")
+            }
             updateRemotePlaybackState()
         }
 
@@ -213,6 +229,11 @@ class CastPlaybackManager @Inject constructor(
             mediaItem.album?.let { putString(MediaMetadata.KEY_ALBUM_TITLE, it) }
         }
 
+        val artworkUrl = streamingServer.getArtworkUrl(mediaItem.path.ifBlank { mediaItem.uri })
+        if (artworkUrl != null) {
+            movieMetadata.addImage(WebImage(android.net.Uri.parse(artworkUrl)))
+        }
+
         val mimeType = if (mediaItem.isAudio) "audio/mp4" else "video/mp4"
         val mediaInfo = MediaInfo.Builder(streamUrl)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
@@ -226,7 +247,15 @@ class CastPlaybackManager @Inject constructor(
             .setPlayPosition(startPositionMs)
             .build()
 
-        client.load(mediaInfo, loadOptions)
+        val pendingResult = client.load(mediaInfo, loadOptions)
+        pendingResult.setResultCallback { result ->
+            if (!result.status.isSuccess) {
+                Log.e(TAG, "Cast load failed with status: ${result.status.statusCode} ${result.status.statusMessage}")
+                _isRemotePlaying.value = false
+            } else {
+                Log.i(TAG, "Cast load acknowledged successfully")
+            }
+        }
         Log.i(TAG, "Casting started for ${mediaItem.title} at $streamUrl (pos: ${startPositionMs}ms)")
         return true
     }

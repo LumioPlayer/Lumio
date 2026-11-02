@@ -3,6 +3,7 @@ package org.lumio.core.designsystem.component.card
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,6 +27,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +57,17 @@ fun FolderCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = LumioTheme.colors.surfaceContainerLow,
-        border = if (LumioTheme.cardGlassmorphism) androidx.compose.foundation.BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)) else null,
+        border = if (LumioTheme.cardGlassmorphism) {
+            BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.32f),
+                        Color.White.copy(alpha = 0.08f),
+                    ),
+                ),
+            )
+        } else null,
         modifier = baseModifier
             .tactilePressEffect(interactionSource, pressedScale = LumioMotion.CardPressScale)
             .clickable(

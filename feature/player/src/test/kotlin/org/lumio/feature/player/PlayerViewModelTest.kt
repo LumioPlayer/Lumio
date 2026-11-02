@@ -9,6 +9,7 @@ import org.lumio.feature.player.cast.CastPlaybackManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -113,6 +114,7 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setDynamicColor(enabled: Boolean) {}
     override suspend fun setPlaybackSpeed(speed: Float) {}
     override suspend fun setDecoderPriority(priority: org.lumio.data.datastore.model.DecoderPriority) {}
+    override suspend fun setStrictDecoding(enabled: Boolean) {}
     override suspend fun setDebugOverlayEnabled(enabled: Boolean) {}
     override suspend fun setCrashReportingOptIn(enabled: Boolean) {}
     override suspend fun setDoubleTapSeekSeconds(seconds: Int) {}
@@ -149,6 +151,26 @@ private class FakeUserDataRepository : UserDataRepository {
     override suspend fun setBackgroundBlurRadius(radius: Float) {}
     override suspend fun setCardGlassmorphism(enabled: Boolean) {}
     override suspend fun setPureBlackOled(enabled: Boolean) {}
+    override suspend fun setVibePreset(preset: String?) {}
+    override suspend fun setThemePreset(preset: String?) {}
+    override suspend fun setTimeDisplayMode(mode: org.lumio.data.datastore.model.TimeDisplayMode) {}
+    override suspend fun setPlayerDockActions(actions: List<String>) {}
+    override suspend fun setScrubberStyle(style: org.lumio.data.datastore.model.ScrubberStyle) {}
+    override suspend fun setShowTechnicalBadges(enabled: Boolean) {}
+    override suspend fun setSavedThemes(json: String) {}
+    override suspend fun applyThemePreset(
+        presetId: String,
+        theme: org.lumio.data.datastore.model.ThemeConfig,
+        pureBlackOled: Boolean,
+        accentHex: String?,
+        folderHex: String?,
+        bgUri: String?,
+        gradientPreset: String?,
+        dim: Float,
+        blur: Float,
+        glass: Boolean,
+        scrubberStyle: org.lumio.data.datastore.model.ScrubberStyle,
+    ) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -903,12 +925,14 @@ class PlayerViewModelTest {
         val remotePositionFlow = MutableStateFlow(0L)
         val remoteDurationFlow = MutableStateFlow(120_000L)
         val castDeviceFlow = MutableStateFlow<String?>("Living Room TV")
+        val castErrorFlow = MutableSharedFlow<String>()
 
         every { mockCastManager.isCastConnected } returns isCastConnectedFlow
         every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
         every { mockCastManager.remotePositionMs } returns remotePositionFlow
         every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
         every { mockCastManager.castDeviceName } returns castDeviceFlow
+        every { mockCastManager.castErrorEvent } returns castErrorFlow
         every { mockCastManager.startCasting(any(), any(), any()) } returns true
 
         val vm = PlayerViewModel(
@@ -976,12 +1000,14 @@ class PlayerViewModelTest {
         val remotePositionFlow = MutableStateFlow(0L)
         val remoteDurationFlow = MutableStateFlow(120_000L)
         val castDeviceFlow = MutableStateFlow<String?>(null)
+        val castErrorFlow = MutableSharedFlow<String>()
 
         every { mockCastManager.isCastConnected } returns isCastConnectedFlow
         every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
         every { mockCastManager.remotePositionMs } returns remotePositionFlow
         every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
         every { mockCastManager.castDeviceName } returns castDeviceFlow
+        every { mockCastManager.castErrorEvent } returns castErrorFlow
         every { mockCastManager.startCasting(any(), any(), any()) } returns true
 
         val vm = PlayerViewModel(
