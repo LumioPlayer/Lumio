@@ -318,33 +318,31 @@ class Media3PlaybackEngine @Inject constructor(
                 allowedVideoJoiningTimeMs: Long,
                 out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
             ) {
-                // FFmpeg is only part of the software stage. Hardware mode is genuinely hardware:
-                // the MediaCodec renderer is the only video renderer, so a track can never be
-                // silently routed to a CPU decoder while the UI claims "HW".
-                val ffmpegVideoRenderer = if (stage == DecoderPriority.SOFTWARE &&
-                    org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable
-                ) {
-                    org.lumio.native.ffmpeg.FfmpegVideoRenderer(
-                        allowedVideoJoiningTimeMs,
-                        eventHandler,
-                        eventListener,
-                        50,
-                    )
-                } else null
-
-                // FFmpeg first (widest format coverage, incl. 10-bit), then the MediaCodec renderer,
-                // which in the software stage only sees software decoders.
-                ffmpegVideoRenderer?.let { out.add(it) }
+                // Video Renderer 0: Hardware MediaCodec video renderer
+                // Pass EXTENSION_RENDERER_MODE_OFF so DefaultRenderersFactory does not reflectively instantiate
+                // the empty dummy stub ExperimentalFfmpegVideoRenderer from the Jellyfin audio dependency.
                 super.buildVideoRenderers(
                     context,
-                    extensionRendererMode,
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
                     mediaCodecSelector,
-                    enableDecoderFallback,
+                    /* enableDecoderFallback = */ true,
                     eventHandler,
                     eventListener,
                     allowedVideoJoiningTimeMs,
                     out,
                 )
+
+                // Video Renderer 1: High-Performance native FFmpeg software video renderer
+                if (org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
+                    out.add(
+                        org.lumio.native.ffmpeg.FfmpegVideoRenderer(
+                            allowedVideoJoiningTimeMs,
+                            eventHandler,
+                            eventListener,
+                            50,
+                        ),
+                    )
+                }
             }
 
             override fun buildTextRenderers(
@@ -364,7 +362,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
             .setAllowedVideoJoiningTimeMs(5000L)
-            .setMediaCodecSelector(StageMediaCodecSelector.create(stage))
+            .setMediaCodecSelector(StageMediaCodecSelector.create(stageProvider = { activeStage }))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -424,9 +422,14 @@ class Media3PlaybackEngine @Inject constructor(
                     ) {
                         LumioLog.i(
                             TAG,
-                            "Video decoder initialized: $decoderName (stage=$stage, requested=${_decoderPriority.value})",
+                            "Video decoder initialized: $decoderName (stage=$activeStage, requested=${_decoderPriority.value})",
                         )
-                        _activeDecoder.value = ActiveDecoder(decoderName, stage, fallbackReason)
+                        val isSw = decoderName.contains("android", ignoreCase = true) ||
+                                   decoderName.contains("google", ignoreCase = true) ||
+                                   decoderName.contains("ffmpeg", ignoreCase = true) ||
+                                   activeStage == DecoderPriority.SOFTWARE
+                        val resolvedStage = if (isSw) DecoderPriority.SOFTWARE else DecoderPriority.HARDWARE
+                        _activeDecoder.value = ActiveDecoder(decoderName, resolvedStage, fallbackReason)
                         firstFrameRendered = false
                         armFirstFrameWatchdog()
                     }
@@ -1618,7 +1621,9 @@ class Media3PlaybackEngine @Inject constructor(
         fallbackReason = null
         desiredStage = priority
         if (priority == DecoderPriority.HARDWARE) {
-            // The user explicitly asked for hardware again: forget earlier failures of this format.
+            decoderOutcomes.clear()
+            attemptedStages.clear()
+            fallbackReason = null
             lastVideoFormat?.let { decoderOutcomes.forget(DecoderOutcomeStore.keyFor(it)) }
         }
         scheduleStageReconcile()
@@ -1638,110 +1643,48 @@ class Media3PlaybackEngine @Inject constructor(
         lastVideoFormat = null
         desiredStage = _decoderPriority.value
         _activeDecoder.value = null
+        decoderOutcomes.clear()
     }
 
     private fun scheduleStageReconcile() {
-        scope.launch { reconcileStage() }
+        scope.launch(mainDispatcher) { reconcileStage() }
     }
 
-    /**
-     * Brings the running player in line with [desiredStage]. All stage changes go through here under
-     * one mutex, so rapid requests (HW -> SW -> HW) are coalesced to the latest desired stage and
-     * can never interleave their teardown and creation steps.
-     */
-    private suspend fun reconcileStage() {
+    private suspend fun reconcileStage() = withContext(mainDispatcher) {
         stageMutex.withLock {
-            while (stageRebuildRequested || activeStage != desiredStage) {
-                stageRebuildRequested = false
-                if (_player == null) {
-                    // Nothing is running yet; the next player is simply built for the desired stage.
-                    activeStage = desiredStage
-                    return@withLock
-                }
+            stageRebuildRequested = false
+            if (activeStage != desiredStage || _player == null) {
                 rebuildPlayer()
             }
         }
     }
 
-    /**
-     * Tears the current player down completely and starts a new one on a fresh video surface:
-     * detach output -> release (frees codecs) -> new player -> new surface -> reload at position.
-     *
-     * A Surface can only have one producer family at a time (MediaCodec vs. the CPU renderer used
-     * by FFmpeg), and a failed codec can leave it half-connected on some vendors, so every decoder
-     * change starts on a newly created surface instead of reusing the old one.
-     */
-    private suspend fun rebuildPlayer() {
-        val oldPlayer = _player ?: return
-        val item = _currentMedia.value
-        val queue = _queue.value
-        val position = oldPlayer.currentPosition.coerceAtLeast(0L).milliseconds
+    private suspend fun rebuildPlayer() = withContext(mainDispatcher) {
+        val oldPlayer = _player ?: return@withContext
+        val currentItem = _currentMedia.value
+        val currentQueue = _queue.value
+        val currentPos = oldPlayer.currentPosition.milliseconds
         val wasPlaying = oldPlayer.playWhenReady
-        val audioTrackId = _tracks.value.selectedAudioTrackId
-        val subtitleTrackId = _tracks.value.selectedSubtitleTrackId
         val output = currentVideoOutput
 
-        LumioLog.i(
-            TAG,
-            "Rebuilding player: $activeStage -> $desiredStage " +
-                "(requested=${_decoderPriority.value}, fallback=${fallbackReason ?: "none"})",
-        )
-
-        stopPositionTicker()
-        firstFrameWatchdogJob?.cancel()
-        _activeDecoder.value = null
+        detachVideoOutput()
         oldPlayer.removeListener(playerListener)
-        clearOutput(oldPlayer, output)
+        oldPlayer.release()
+        _player = null
 
-        // ExoPlayer.release() blocks (bounded by setReleaseTimeoutMs) until the playback thread has
-        // released its codecs, so hardware decoder instances are free again before the next init.
-        runCatching { oldPlayer.stop() }
-        runCatching { oldPlayer.release() }
-
-        // Publish the new player immediately so no caller can observe a null player.
-        val newPlayer = createPlayer()
-        _player = newPlayer
-        val generation = playerGeneration
-
-        if (output != null && !_isAudioOnlyMode.value) {
-            awaitFreshVideoOutput()
-        }
-        if (generation != playerGeneration) return // engine was released while switching
-
-        if (item != null) {
-            pendingSelectedAudioTrackId = audioTrackId
-            pendingSelectedSubtitleTrackId = subtitleTrackId
-            loadInternal(item, queue, position)
-            if (wasPlaying) play()
-        }
-    }
-
-    private fun clearOutput(player: ExoPlayer, output: Any?) {
-        when (output) {
-            is PlayerView -> output.player = null
-            is SurfaceView -> runCatching { player.clearVideoSurfaceView(output) }
-            is TextureView -> runCatching { player.clearVideoTextureView(output) }
-            else -> runCatching { player.clearVideoSurface() }
-        }
-    }
-
-    /**
-     * Asks the UI for a brand-new video view (bumping the surface generation) and waits until it
-     * hands it over through [attachVideoOutput]. Falls back to the existing output on timeout
-     * (for example when the video UI is not on screen).
-     */
-    private suspend fun awaitFreshVideoOutput() {
-        val awaiter = CompletableDeferred<Unit>()
-        surfaceAwaiter = awaiter
+        activeStage = desiredStage
         _videoSurfaceGeneration.update { it + 1 }
-        val arrived = withTimeoutOrNull(SURFACE_HANDOFF_TIMEOUT_MS) {
-            awaiter.await()
-            true
-        } ?: false
-        surfaceAwaiter = null
-        if (!arrived) {
-            LumioLog.w(TAG, "No fresh video surface within ${SURFACE_HANDOFF_TIMEOUT_MS}ms; reusing current output")
-            currentVideoOutput?.let { attachVideoOutput(it) }
+
+        val newPlayer = createPlayer().also { _player = it }
+        _mediaSession?.player = createSessionPlayer(newPlayer)
+
+        output?.let { attachVideoOutput(it) }
+
+        if (currentItem != null) {
+            loadInternal(currentItem, currentQueue, currentPos)
+            if (wasPlaying) {
+                newPlayer.play()
+            }
         }
     }
 
@@ -1787,6 +1730,7 @@ class Media3PlaybackEngine @Inject constructor(
                         DecoderPriority.HARDWARE -> "Software decoder failed. Switched to Hardware."
                     },
                 )
+                stageRebuildRequested = true
                 scheduleStageReconcile()
                 true
             }

@@ -40,7 +40,7 @@ object FfmpegDecoderExtension {
     }
 
     fun getFfmpegVideoCodecName(mimeType: String?): String? {
-        return when (mimeType) {
+        val codec = when (mimeType) {
             MimeTypes.VIDEO_H265 -> "hevc"
             MimeTypes.VIDEO_H264 -> "h264"
             MimeTypes.VIDEO_VP9 -> "vp9"
@@ -50,9 +50,21 @@ object FfmpegDecoderExtension {
             MimeTypes.VIDEO_VC1 -> "vc1"
             "video/wvc1", "video/x-wmv" -> "wmv3"
             MimeTypes.VIDEO_H263 -> "h263"
-            MimeTypes.VIDEO_AV1 -> "av1"
+            MimeTypes.VIDEO_AV1 -> {
+                if (loadVideoLibrary() && runCatching { FfmpegVideoDecoder.nativeIsCodecSupported("libdav1d") }.getOrDefault(false)) {
+                    "libdav1d"
+                } else {
+                    "av1"
+                }
+            }
             else -> null
+        } ?: return null
+
+        if (loadVideoLibrary()) {
+            val supported = runCatching { FfmpegVideoDecoder.nativeIsCodecSupported(codec) }.getOrDefault(false)
+            if (!supported) return null
         }
+        return codec
     }
 
     val supportedAudioCodecs: List<String> = listOf(

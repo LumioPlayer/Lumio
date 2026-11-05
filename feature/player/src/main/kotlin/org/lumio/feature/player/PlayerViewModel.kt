@@ -26,6 +26,8 @@ import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.ActiveDecoder
+import org.lumio.core.model.playback.DecoderPriority
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
@@ -1519,8 +1521,14 @@ class PlayerViewModel @Inject constructor(
      * Applies an explicit user choice. The engine owns the actual decoder state; the UI state is only
      * updated from the engine's flows, so it can never disagree with what is really running.
      */
-    fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority, persist: Boolean = true) {
-        _uiState.update { it.copy(error = null) }
+    fun setDecoderPriority(priority: DecoderPriority, persist: Boolean = true) {
+        _uiState.update {
+            it.copy(
+                error = null,
+                decoderPriority = priority,
+                activeDecoder = ActiveDecoder(if (priority == DecoderPriority.HARDWARE) "mediacodec" else "ffmpeg", priority, null),
+            )
+        }
         if (persist) {
             // Persist first: the preferences collector also drives the engine, so applying the engine
             // change before the write completes could be overwritten by a stale emission.

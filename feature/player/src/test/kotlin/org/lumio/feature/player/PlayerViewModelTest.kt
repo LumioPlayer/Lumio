@@ -1036,4 +1036,17 @@ class PlayerViewModelTest {
         assertThat(vm.uiState.value.isCastingMedia).isTrue()
         verify { mockCastManager.startCasting(item, any(), any()) }
     }
+
+    @Test
+    fun setDecoderPriority_optimisticallyUpdatesDecoderPriorityAndActiveDecoder() = runTest {
+        viewModel.setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.SOFTWARE)
+        assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.SOFTWARE)
+        assertThat(viewModel.uiState.value.activeDecoder?.stage).isEqualTo(org.lumio.core.model.playback.DecoderPriority.SOFTWARE)
+        assertThat(viewModel.uiState.value.activeDecoder?.name).isEqualTo("ffmpeg")
+
+        viewModel.setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
+        assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
+        assertThat(viewModel.uiState.value.activeDecoder?.stage).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
+        assertThat(viewModel.uiState.value.activeDecoder?.name).isEqualTo("mediacodec")
+    }
 }

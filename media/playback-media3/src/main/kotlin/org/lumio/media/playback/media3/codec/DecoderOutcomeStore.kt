@@ -4,51 +4,52 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.media3.common.Format
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Remembers which video formats failed on the hardware decoder of *this* device build, so the next
- * attempt can skip a decoder that is known not to work instead of failing again first.
+ * Ephemeral session cache remembering which video formats failed on the hardware decoder,
+ * so the engine can avoid repeating failing decoders during the active playback session.
  *
- * - Keyed by codec/profile/size bucket/bit depth, so one failing 10-bit stream does not disable
- *   hardware decoding for every stream of that codec.
- * - Entries expire ([TTL_MS]) so a transient failure is not permanent, and everything is discarded
- *   when the OS build fingerprint changes (a system update may fix or break decoders).
- * - Only ever consulted by the engine; it never changes the user's requested mode.
+ * - In-memory and non-blocking: Never persists locks across app restarts.
+ * - Keyed by codec/profile/size bucket/bit depth.
+ * - Expires within [TTL_MS] (10 minutes) and is explicitly cleared on media change or preference toggle.
  */
 internal class DecoderOutcomeStore(
-    private val prefs: SharedPreferences,
+    private val prefs: SharedPreferences? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val fingerprint: String = Build.FINGERPRINT.orEmpty(),
 ) {
 
     constructor(context: Context) : this(
-        context.applicationContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE),
+        prefs = null,
     )
 
+    private val failedTimestamps = ConcurrentHashMap<String, Long>()
+
     fun isHardwareKnownBad(key: String): Boolean {
-        ensureFingerprint()
-        val failedAt = prefs.getLong(key, 0L)
-        return failedAt > 0L && clock() - failedAt < TTL_MS
+        val failedAt = failedTimestamps[key] ?: return false
+        if (clock() - failedAt < TTL_MS) {
+            return true
+        }
+        failedTimestamps.remove(key)
+        return false
     }
 
     fun recordHardwareFailure(key: String) {
-        ensureFingerprint()
-        prefs.edit().putLong(key, clock()).apply()
+        failedTimestamps[key] = clock()
     }
 
     fun forget(key: String) {
-        if (prefs.contains(key)) prefs.edit().remove(key).apply()
+        failedTimestamps.remove(key)
     }
 
-    private fun ensureFingerprint() {
-        if (prefs.getString(FINGERPRINT_KEY, null) != fingerprint) {
-            prefs.edit().clear().putString(FINGERPRINT_KEY, fingerprint).apply()
-        }
+    fun clear() {
+        failedTimestamps.clear()
     }
 
     companion object {
         const val FILE_NAME = "lumio_decoder_outcomes"
-        const val TTL_MS = 3L * 24 * 60 * 60 * 1000
+        const val TTL_MS = 10L * 60 * 1000L // 10 minutes session TTL
         private const val FINGERPRINT_KEY = "__fingerprint"
 
         fun keyFor(format: Format): String = keyFor(

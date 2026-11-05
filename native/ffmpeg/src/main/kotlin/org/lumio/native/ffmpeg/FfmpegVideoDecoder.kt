@@ -77,6 +77,7 @@ class FfmpegVideoDecoder(
     ): FfmpegVideoDecoderException? {
         if (reset) {
             nativeFlush(nativeHandle)
+            consecutiveDecodeErrors = 0
         }
 
         if (inputBuffer.isEndOfStream) {
@@ -113,7 +114,7 @@ class FfmpegVideoDecoder(
             }
             else -> {
                 consecutiveDecodeErrors++
-                if (consecutiveDecodeErrors <= 15) {
+                if (consecutiveDecodeErrors <= 60) {
                     outputBuffer.shouldBeSkipped = true
                     null
                 } else {
@@ -125,7 +126,7 @@ class FfmpegVideoDecoder(
 
     fun renderToSurface(outputBuffer: VideoDecoderOutputBuffer, surface: Surface) {
         val slot = outputBuffer.decoderPrivate
-        if (nativeHandle != 0L && slot >= 0) {
+        if (nativeHandle != 0L && slot >= 0 && surface.isValid) {
             nativeRenderToSurface(nativeHandle, surface, slot)
         }
     }

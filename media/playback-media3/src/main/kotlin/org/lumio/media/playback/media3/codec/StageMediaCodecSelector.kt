@@ -9,30 +9,32 @@ import org.lumio.core.model.playback.DecoderPriority
  * Selects MediaCodec video decoders for a single decoding stage.
  *
  * Design rules:
- * - **Pure.** It only filters the platform's decoder list. It never modifies a [MediaCodecInfo] or its
- *   capabilities (those objects are cached process-wide by Media3, so mutating them leaks into every
- *   later player).
- * - **Strict per stage.** [DecoderPriority.HARDWARE] returns hardware decoders only and
- *   [DecoderPriority.SOFTWARE] returns software decoders only. Moving between stages is the playback
- *   engine's job (so it can recreate the surface), never a silent tail of the decoder list.
+ * - **Pure.** It only filters and sorts the platform's decoder list. It never modifies a [MediaCodecInfo]
+ *   or its capabilities (those objects are cached process-wide by Media3).
+ * - **Unbroken Fallback Chain.** In hardware mode, hardware decoders are ordered first, followed by
+ *   platform software decoders. This allows Media3's native decoder fallback to function if a vendor
+ *   hardware codec fails or runs out of instances.
+ * - **AV1 Quality of Service.** Single-threaded platform AV1 decoders (c2.android.av1) are excluded
+ *   so AV1 playback automatically uses multi-threaded FFmpeg/libdav1d.
  * - **Video only.** Audio decoders are returned untouched so audio never depends on the video stage.
- *
- * A hardware decoder that does not advertise a profile is still returned: Media3 then reports
- * "exceeds capabilities" and attempts initialisation anyway, so the decoder is verified by actually
- * running it instead of by trusting (or faking) its capability table.
  */
 object StageMediaCodecSelector {
 
     fun create(
-        stage: DecoderPriority,
+        stageProvider: () -> DecoderPriority,
         base: MediaCodecSelector = MediaCodecSelector.DEFAULT,
     ): MediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
         filterForStage(
             decoders = base.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder),
-            stage = stage,
+            stage = stageProvider(),
             mimeType = mimeType,
         )
     }
+
+    fun create(
+        stage: DecoderPriority,
+        base: MediaCodecSelector = MediaCodecSelector.DEFAULT,
+    ): MediaCodecSelector = create(stageProvider = { stage }, base = base)
 
     internal fun filterForStage(
         decoders: List<MediaCodecInfo>,
@@ -40,10 +42,28 @@ object StageMediaCodecSelector {
         mimeType: String,
     ): List<MediaCodecInfo> {
         if (!MimeTypes.isVideo(mimeType)) return decoders
-        return when (stage) {
-            DecoderPriority.HARDWARE -> decoders.filter { it.isHardwareDecoder() }
-            DecoderPriority.SOFTWARE -> decoders.filterNot { it.isHardwareDecoder() }
+
+        // Filter out slow single-threaded platform AV1 decoders to prefer native libdav1d
+        val eligible = if (mimeType == MimeTypes.VIDEO_AV1) {
+            decoders.filterNot { isSlowPlatformAv1(it.name) }
+        } else {
+            decoders
         }
+
+        return when (stage) {
+            DecoderPriority.HARDWARE -> {
+                val (hw, sw) = eligible.partition { it.isHardwareDecoder() }
+                hw + sw
+            }
+            DecoderPriority.SOFTWARE -> {
+                eligible.filterNot { it.isHardwareDecoder() }
+            }
+        }
+    }
+
+    private fun isSlowPlatformAv1(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.contains("c2.android.av1") || lower.contains("omx.google.av1")
     }
 
     private fun MediaCodecInfo.isHardwareDecoder(): Boolean = hardwareAccelerated && !softwareOnly
