@@ -47,7 +47,11 @@ class FfmpegVideoRenderer(
     }
 
     override fun renderOutputBufferToSurface(outputBuffer: VideoDecoderOutputBuffer, surface: Surface) {
-        activeDecoder?.renderToSurface(outputBuffer, surface)
+        try {
+            activeDecoder?.renderToSurface(outputBuffer, surface)
+        } finally {
+            outputBuffer.release()
+        }
     }
 
     override fun setDecoderOutputMode(outputMode: Int) {

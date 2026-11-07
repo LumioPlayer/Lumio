@@ -56,6 +56,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import org.lumio.core.common.PlaybackActivityGate
 import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.logging.LumioLog
@@ -361,7 +362,7 @@ class Media3PlaybackEngine @Inject constructor(
         }
             .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
-            .setAllowedVideoJoiningTimeMs(5000L)
+            .setAllowedVideoJoiningTimeMs(DefaultRenderersFactory.DEFAULT_ALLOWED_VIDEO_JOINING_TIME_MS)
             .setMediaCodecSelector(StageMediaCodecSelector.create(stageProvider = { activeStage }))
 
         val loadControl = DefaultLoadControl.Builder()
@@ -1005,8 +1006,16 @@ class Media3PlaybackEngine @Inject constructor(
             .setDisplayTitle(title)
             .setArtist("Lumio")
 
-        val artBytes = withContext(ioDispatcher) {
-            extractArtworkBytes(effectiveUri)
+        val isVideoUri = effectiveUri.endsWith(".mp4", true) || effectiveUri.endsWith(".mkv", true) ||
+            effectiveUri.endsWith(".webm", true) || effectiveUri.endsWith(".avi", true) ||
+            effectiveUri.endsWith(".mov", true) || effectiveUri.endsWith(".ts", true) ||
+            effectiveUri.endsWith(".flv", true) || effectiveUri.endsWith(".3gp", true)
+        val artBytes = if (!isVideoUri) {
+            withContext(ioDispatcher) {
+                extractArtworkBytes(effectiveUri)
+            }
+        } else {
+            null
         }
         if (artBytes != null && artBytes.isNotEmpty()) {
             metadataBuilder.setArtworkData(
@@ -1160,8 +1169,12 @@ class Media3PlaybackEngine @Inject constructor(
             scope.launch { _errors.emit(domainError) }
             return@withContext
         }
-        val artBytes = withContext(ioDispatcher) {
-            extractArtworkBytes(effectiveUri)
+        val artBytes = if (item.isAudio) {
+            withContext(ioDispatcher) {
+                extractArtworkBytes(effectiveUri)
+            }
+        } else {
+            null
         }
 
         val uriToUse = if (effectiveUri.startsWith("/") && !effectiveUri.startsWith("file://")) {
@@ -1214,6 +1227,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun play() {
+        PlaybackActivityGate.isPlaybackActive = true
         registerNoisyReceiver()
         ensurePlaybackServiceStarted()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
@@ -1227,6 +1241,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun pause() {
+        PlaybackActivityGate.isPlaybackActive = false
         unregisterNoisyReceiver()
         player.pause()
     }
@@ -1444,7 +1459,9 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun stop() {
+        PlaybackActivityGate.isPlaybackActive = false
         unregisterNoisyReceiver()
+        detachVideoOutput()
         loadJob?.cancel()
         loadJob = null
         isNewMediaLoadedWithPosition = false
@@ -1652,25 +1669,35 @@ class Media3PlaybackEngine @Inject constructor(
 
     private suspend fun reconcileStage() = withContext(mainDispatcher) {
         stageMutex.withLock {
+            val needsRebuild = stageRebuildRequested || activeStage != desiredStage || _player == null
             stageRebuildRequested = false
-            if (activeStage != desiredStage || _player == null) {
+            if (needsRebuild) {
                 rebuildPlayer()
             }
         }
     }
 
     private suspend fun rebuildPlayer() = withContext(mainDispatcher) {
-        val oldPlayer = _player ?: return@withContext
+        val oldPlayer = _player
         val currentItem = _currentMedia.value
         val currentQueue = _queue.value
-        val currentPos = oldPlayer.currentPosition.milliseconds
-        val wasPlaying = oldPlayer.playWhenReady
+        val currentPos = oldPlayer?.currentPosition?.milliseconds ?: Duration.ZERO
+        val wasPlaying = oldPlayer?.playWhenReady == true
         val output = currentVideoOutput
 
+        firstFrameWatchdogJob?.cancel()
+        firstFrameWatchdogJob = null
+        playerGeneration++
+
+        if (output is PlayerView) {
+            output.player = null
+        }
         detachVideoOutput()
-        oldPlayer.removeListener(playerListener)
-        oldPlayer.release()
-        _player = null
+        if (oldPlayer != null) {
+            oldPlayer.removeListener(playerListener)
+            oldPlayer.release()
+            _player = null
+        }
 
         activeStage = desiredStage
         _videoSurfaceGeneration.update { it + 1 }
@@ -1798,11 +1825,12 @@ class Media3PlaybackEngine @Inject constructor(
                 if (firstFrameRendered || generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
                     return@launch
                 }
-                val isStalled = (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING) && current.playWhenReady
+                val isStalled = (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING) &&
+                    current.playWhenReady && currentVideoOutput != null
                 if (isStalled) {
                     LumioLog.w(TAG, "Watchdog: Decoder stalled on stage $stage (state=${current.playbackState}). Triggering auto-fallback...")
                     handleDecoderFailure(
-                        DecoderFailureKind.RUNTIME_FAILURE,
+                        DecoderFailureKind.TRANSIENT,
                         "no frame rendered within ${FIRST_FRAME_WINDOW_MS}ms (state=${current.playbackState})",
                     )
                     return@launch
@@ -1827,6 +1855,7 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun release() {
+        PlaybackActivityGate.isPlaybackActive = false
         unregisterNoisyReceiver()
         firstFrameWatchdogJob?.cancel()
         firstFrameWatchdogJob = null

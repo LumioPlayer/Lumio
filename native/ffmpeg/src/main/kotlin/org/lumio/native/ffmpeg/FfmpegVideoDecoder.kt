@@ -15,7 +15,7 @@ class FfmpegVideoDecoder(
     initialInputBufferSize: Int = 1024 * 1024,
 ) : SimpleDecoder<DecoderInputBuffer, VideoDecoderOutputBuffer, FfmpegVideoDecoderException>(
     Array(numInputBuffers) { DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT) },
-    Array(numOutputBuffers) { VideoDecoderOutputBuffer { /* owner handled by SimpleDecoder */ } },
+    Array(numOutputBuffers) { VideoDecoderOutputBuffer { /* temporary until createOutputBuffer populates */ } },
 ) {
 
     var outputMode: Int = C.VIDEO_OUTPUT_MODE_SURFACE_YUV
@@ -57,10 +57,12 @@ class FfmpegVideoDecoder(
         return VideoDecoderOutputBuffer { releaseOutputBuffer(it) }
     }
 
-    override fun releaseOutputBuffer(outputBuffer: VideoDecoderOutputBuffer) {
+    public override fun releaseOutputBuffer(outputBuffer: VideoDecoderOutputBuffer) {
         val slot = outputBuffer.decoderPrivate
-        if (slot >= 0 && nativeHandle != 0L) {
-            nativeReleaseFrame(nativeHandle, slot)
+        if (slot >= 0) {
+            if (nativeHandle != 0L) {
+                nativeReleaseFrame(nativeHandle, slot)
+            }
             outputBuffer.decoderPrivate = -1
         }
         super.releaseOutputBuffer(outputBuffer)

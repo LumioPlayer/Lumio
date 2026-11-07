@@ -484,6 +484,7 @@ class PlayerViewModel @Inject constructor(
         _uiState.update { it.copy(error = null) }
         loadMediaJob?.cancel()
         loadMediaJob = viewModelScope.launch {
+            org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
             val current = playbackEngine.currentMedia.value
             if (current != null && (current.id == mediaItemId || current.uri == mediaItemId || current.path == mediaItemId)) {
                 currentMediaItem = current

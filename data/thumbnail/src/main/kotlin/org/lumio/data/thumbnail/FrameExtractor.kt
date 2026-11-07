@@ -29,7 +29,11 @@ class FrameExtractor @Inject constructor(
      * to avoid opening black screens or title slates.
      */
     suspend fun extractFrame(uri: Uri, targetWidth: Int = 480, targetHeight: Int = 270): Bitmap? = withContext(ioDispatcher) {
+        if (org.lumio.core.common.PlaybackActivityGate.isPlaybackActive) {
+            return@withContext null
+        }
         extractionSemaphore.withPermit {
+            if (org.lumio.core.common.PlaybackActivityGate.isPlaybackActive) return@withPermit null
             // 1. Try modern ContentResolver loadThumbnail for API 29+
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 try {
