@@ -94,6 +94,7 @@ class PlayerViewModel @Inject constructor(
     private var lyricsJob: Job? = null
     private var resumePromptJob: Job? = null
     private var currentMediaItem: MediaItem? = null
+    private var currentLyricsItem: MediaItem? = null
     private var currentTargetMediaId: String? = null
 
     init {
@@ -284,10 +285,12 @@ class PlayerViewModel @Inject constructor(
                         _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
                         if (prevItem?.id != item.id) {
                             _uiState.update { it.copy(abRepeatStart = null, abRepeatEnd = null) }
-                            loadLyricsFor(item)
                             if (!item.isAudio) {
                                 autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
                             }
+                        }
+                        if (prevItem?.id != item.id || _uiState.value.lyrics == null) {
+                            loadLyricsFor(item)
                         }
                     }
                 } else {
@@ -978,6 +981,26 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun play() {
+        if (_uiState.value.isCastingMedia) {
+            castPlaybackManager?.play()
+            return
+        }
+        _uiState.update { it.copy(playWhenReady = true) }
+        playbackEngine.play()
+        scheduleControlsHide()
+    }
+
+    fun pause() {
+        if (_uiState.value.isCastingMedia) {
+            castPlaybackManager?.pause()
+            return
+        }
+        _uiState.update { it.copy(playWhenReady = false) }
+        playbackEngine.pause()
+        cancelControlsHide()
+    }
+
     fun seekTo(position: Duration, fastSync: Boolean = false) {
         if (_uiState.value.isCastingMedia) {
             _uiState.update { it.copy(currentPosition = position) }
@@ -1613,17 +1636,27 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun cycleResizeMode() {
-        val modes = VideoResizeMode.entries
-        val currentIdx = modes.indexOf(_uiState.value.resizeMode).coerceAtLeast(0)
-        val nextMode = modes[(currentIdx + 1) % modes.size]
+        val cycleModes = listOf(
+            VideoResizeMode.ORIGINAL,
+            VideoResizeMode.CROP,
+            VideoResizeMode.FILL,
+            VideoResizeMode.RATIO_16_9,
+            VideoResizeMode.RATIO_4_3,
+        )
+        val currentIdx = cycleModes.indexOf(_uiState.value.resizeMode)
+        val nextMode = if (currentIdx >= 0) {
+            cycleModes[(currentIdx + 1) % cycleModes.size]
+        } else {
+            VideoResizeMode.ORIGINAL
+        }
         setResizeMode(nextMode)
         val modeLabel = when (nextMode) {
-            VideoResizeMode.FIT -> "Fit to Screen"
+            VideoResizeMode.ORIGINAL -> "Original (100%)"
             VideoResizeMode.CROP -> "Zoom (Crop to Fill)"
             VideoResizeMode.FILL -> "Stretch (Fill Screen)"
             VideoResizeMode.RATIO_16_9 -> "16:9 Widescreen"
             VideoResizeMode.RATIO_4_3 -> "4:3 Standard"
-            VideoResizeMode.ORIGINAL -> "Original (100%)"
+            VideoResizeMode.FIT -> "Fit to Screen"
         }
         showHudMessage("Aspect Ratio: $modeLabel")
         resetControlsHideTimer()
@@ -1884,15 +1917,15 @@ class PlayerViewModel @Inject constructor(
         }
         if (liveFrame) {
             val now = System.currentTimeMillis()
-            if (now - lastLiveSeekTimeMs > 250L) {
+            if (now - lastLiveSeekTimeMs > 50L) {
                 lastLiveSeekTimeMs = now
-                playbackEngine.seekTo(position, fastSync = true)
+                playbackEngine.seekTo(position, fastSync = false)
             } else {
                 liveSeekJob?.cancel()
                 liveSeekJob = viewModelScope.launch {
-                    delay(200L)
+                    delay(50L)
                     lastLiveSeekTimeMs = System.currentTimeMillis()
-                    playbackEngine.seekTo(position, fastSync = true)
+                    playbackEngine.seekTo(position, fastSync = false)
                 }
             }
         }
@@ -1940,14 +1973,14 @@ class PlayerViewModel @Inject constructor(
             // Audio files >= 15 minutes (podcasts, audiobooks, DJ sets) remember playback position
             return durationMs >= 15 * 60 * 1000L
         }
-        // Short clips, status, meme videos (< 60 seconds) should never have saved positions
-        if (durationMs in 1L..<60_000L) return false
-        // Portrait social clips (TikTok, Reels, Shorts < 3 minutes)
-        val w = width ?: 0
-        val h = height ?: 0
-        val isPortrait = h > w && w > 0
-        if (isPortrait && durationMs in 1L..<180_000L) return false
+        // Allow any video watched past the threshold (min 5s in savePlaybackPositionInternal) to be remembered
         return true
+    }
+
+    fun saveCurrentPositionImmediately() {
+        viewModelScope.launch(Dispatchers.IO) {
+            saveCurrentPosition()
+        }
     }
 
     private suspend fun saveCurrentPosition() {
@@ -2163,7 +2196,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun loadLyricsFor(item: MediaItem, forceOnline: Boolean = false) {
+        if (_uiState.value.lyrics != null && currentLyricsItem?.id == item.id && !forceOnline) {
+            return
+        }
         lyricsJob?.cancel()
+        currentLyricsItem = item
         if (!item.isAudio) {
             _uiState.update { it.copy(lyrics = null, isLoadingLyrics = false, isLyricsOffline = false) }
             return

@@ -278,6 +278,23 @@ fun SettingsScreen(
                         checked = prefs.advanced.debugOverlayEnabled,
                         onCheckedChange = onDebugOverlayChange,
                     )
+                    SettingsDivider()
+                    SettingsClickableItem(
+                        title = "Export Playback Diagnostics",
+                        subtitle = "Copy in-memory player and decoder telemetry logs for troubleshooting",
+                        onClick = {
+                            val logs = org.lumio.core.logging.LumioLog.dumpLogs()
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText("Lumio Diagnostics", logs)
+                            clipboard?.setPrimaryClip(clip)
+                            val lineCount = logs.lines().size
+                            android.widget.Toast.makeText(
+                                context,
+                                "Copied diagnostic logs to clipboard ($lineCount lines)",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    )
                 }
             }
 

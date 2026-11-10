@@ -85,6 +85,7 @@ class PlayerActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
 
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -333,6 +334,16 @@ class PlayerActivity : FragmentActivity() {
         return actions
     }
 
+    override fun onPause() {
+        super.onPause()
+        playerViewModel.saveCurrentPositionImmediately()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        playerViewModel.saveCurrentPositionImmediately()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         try {
@@ -357,6 +368,7 @@ class PlayerActivity : FragmentActivity() {
             startOver: Boolean = false,
             suppressResumePrompt: Boolean = false,
         ) {
+            org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_MEDIA_ID, mediaItemId)

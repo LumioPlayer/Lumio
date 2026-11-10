@@ -3,7 +3,10 @@ package org.lumio.media.playback.media3.codec
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import org.lumio.core.logging.LumioLog
 import org.lumio.core.model.playback.DecoderPriority
+
+private const val TAG = "StageMediaCodecSelector"
 
 /**
  * Selects MediaCodec video decoders for a single decoding stage.
@@ -43,6 +46,8 @@ object StageMediaCodecSelector {
     ): List<MediaCodecInfo> {
         if (!MimeTypes.isVideo(mimeType)) return decoders
 
+        val candidates = decoders.map { "${it.name}(hw=${it.isHardwareDecoder()})" }
+
         // Filter out slow single-threaded platform AV1 decoders to prefer native libdav1d
         val eligible = if (mimeType == MimeTypes.VIDEO_AV1) {
             decoders.filterNot { isSlowPlatformAv1(it.name) }
@@ -50,7 +55,7 @@ object StageMediaCodecSelector {
             decoders
         }
 
-        return when (stage) {
+        val result = when (stage) {
             DecoderPriority.HARDWARE -> {
                 val (hw, sw) = eligible.partition { it.isHardwareDecoder() }
                 hw + sw
@@ -59,6 +64,14 @@ object StageMediaCodecSelector {
                 eligible.filterNot { it.isHardwareDecoder() }
             }
         }
+
+        val filtered = result.map { "${it.name}(hw=${it.isHardwareDecoder()})" }
+        LumioLog.d(
+            TAG,
+            "filterForStage [stage=$stage, mime=$mimeType]: candidates=$candidates -> result=$filtered",
+        )
+
+        return result
     }
 
     private fun isSlowPlatformAv1(name: String): Boolean {

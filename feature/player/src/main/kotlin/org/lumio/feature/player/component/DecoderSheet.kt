@@ -96,6 +96,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -137,9 +138,12 @@ fun DecoderSheet(
         org.lumio.core.model.playback.DecoderPriority.SOFTWARE to "SW",
     )
 
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+
     LumioBottomSheet(
         onDismissRequest = onDismiss,
-        maxHeight = 140.dp,
+        maxHeight = 200.dp,
     ) {
         Column(
             modifier = Modifier
@@ -208,6 +212,49 @@ fun DecoderSheet(
                             )
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
+
+            Surface(
+                onClick = {
+                    val logs = org.lumio.core.logging.LumioLog.dumpLogs()
+                    clipboardManager.setText(AnnotatedString(logs))
+                    val lineCount = logs.lines().size
+                    android.widget.Toast.makeText(
+                        context,
+                        "Copied diagnostic logs to clipboard ($lineCount lines)",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                shape = LumioTheme.customShapes.pill,
+                color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.4f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(LumioTheme.spacing.space8))
+                    Text(
+                        text = "Copy Diagnostic Logs",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = LumioTheme.colors.onSurface,
+                    )
                 }
             }
         }

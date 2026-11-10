@@ -800,10 +800,9 @@ fun AudioScreen(
                 ) {
                     Button(
                         onClick = {
-                            val first = album.tracks.firstOrNull() ?: return@Button
+                            if (album.tracks.isEmpty()) return@Button
                             activeAlbumDetail = null
                             onPlayQueue(album.tracks, 0, false)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
@@ -815,10 +814,9 @@ fun AudioScreen(
 
                     OutlinedButton(
                         onClick = {
-                            val first = album.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            if (album.tracks.isEmpty()) return@OutlinedButton
                             activeAlbumDetail = null
                             onPlayQueue(album.tracks, 0, true)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -841,7 +839,6 @@ fun AudioScreen(
                             onClick = {
                                 activeAlbumDetail = null
                                 onPlayQueue(album.tracks, index, false)
-                                onMediaClick(track)
                             },
                         )
                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
@@ -918,10 +915,9 @@ fun AudioScreen(
                 ) {
                     Button(
                         onClick = {
-                            val first = artist.tracks.firstOrNull() ?: return@Button
+                            if (artist.tracks.isEmpty()) return@Button
                             activeArtistDetail = null
                             onPlayQueue(artist.tracks, 0, false)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
@@ -933,10 +929,9 @@ fun AudioScreen(
 
                     OutlinedButton(
                         onClick = {
-                            val first = artist.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            if (artist.tracks.isEmpty()) return@OutlinedButton
                             activeArtistDetail = null
                             onPlayQueue(artist.tracks, 0, true)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -959,7 +954,6 @@ fun AudioScreen(
                             onClick = {
                                 activeArtistDetail = null
                                 onPlayQueue(artist.tracks, index, false)
-                                onMediaClick(track)
                             },
                         )
                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
@@ -1274,7 +1268,6 @@ fun AudioScreen(
                                             .clickable {
                                                 val shuffled = displayedSongs.shuffled()
                                                 onPlayQueue(shuffled, 0, false)
-                                                shuffled.firstOrNull()?.let(onMediaClick)
                                             },
                                     ) {
                                         Row(
@@ -1304,7 +1297,6 @@ fun AudioScreen(
                                             .clip(CircleShape)
                                             .clickable {
                                                 onPlayQueue(displayedSongs, 0, false)
-                                                displayedSongs.firstOrNull()?.let(onMediaClick)
                                             },
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -1344,7 +1336,6 @@ fun AudioScreen(
                                                 } else {
                                                     val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
                                                     onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
-                                                    onMediaClick(clickedItem)
                                                 }
                                             },
                                             onLongClick = { longClickedItem ->
@@ -1371,7 +1362,6 @@ fun AudioScreen(
                                                 } else {
                                                     val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
                                                     onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
-                                                    onMediaClick(clickedItem)
                                                 }
                                             },
                                             onLongClick = { longClickedItem ->
@@ -1400,7 +1390,6 @@ fun AudioScreen(
                                                 } else {
                                                     val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
                                                     onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
-                                                    onMediaClick(clickedItem)
                                                 }
                                             },
                                             onLongClick = { longClickedItem ->

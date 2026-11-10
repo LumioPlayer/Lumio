@@ -49,6 +49,7 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 private const val TAG = "DefaultMediaRepository"
+private const val RESCAN_DEBOUNCE_MS = 10L * 60 * 1000L // 10 minutes
 
 @Singleton
 class DefaultMediaRepository @Inject constructor(
@@ -107,6 +108,8 @@ class DefaultMediaRepository @Inject constructor(
 
     private val cachedMediaItems = java.util.concurrent.atomic.AtomicReference<List<MediaItem>>(emptyList())
     private var mediaObserverJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    private var lastRescanTimestampMs = 0L
 
     init {
         setupMediaStoreObserver()
@@ -299,7 +302,13 @@ class DefaultMediaRepository @Inject constructor(
         }
     }
 
-    override suspend fun rescanMedia() = withContext(ioDispatcher) {
+    override suspend fun rescanMedia(force: Boolean) = withContext(ioDispatcher) {
+        val now = System.currentTimeMillis()
+        if (!force && lastRescanTimestampMs > 0L && (now - lastRescanTimestampMs) < RESCAN_DEBOUNCE_MS) {
+            org.lumio.core.logging.LumioLog.i(TAG, "rescanMedia: Debounced, skipped. Last scan was ${(now - lastRescanTimestampMs) / 1000}s ago.")
+            return@withContext
+        }
+        lastRescanTimestampMs = now
         try {
             purgeOldTrash(7)
         } catch (_: Exception) {}
@@ -400,19 +409,6 @@ class DefaultMediaRepository @Inject constructor(
             }
 
             val smartPlaylists = mutableListOf<Playlist>()
-            if (recentlyAdded.isNotEmpty()) {
-                smartPlaylists.add(
-                    Playlist(
-                        id = SMART_PLAYLIST_RECENTLY_ADDED,
-                        title = "Recently Added",
-                        description = "Latest media added to your library",
-                        itemCount = recentlyAdded.size,
-                        totalDurationMs = recentlyAdded.sumOf { it.durationMs },
-                        isSmart = true,
-                        artworkUris = recentlyAdded.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
-                    ),
-                )
-            }
             if (continueWatching.isNotEmpty()) {
                 smartPlaylists.add(
                     Playlist(

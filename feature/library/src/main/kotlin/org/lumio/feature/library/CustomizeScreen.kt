@@ -145,6 +145,15 @@ enum class CanvasSource {
 }
 
 @Serializable
+data class LumioThemePackage(
+    val version: Int = 4,
+    val name: String,
+    val author: String = "",
+    val description: String = "",
+    val themeV3: LumioThemeV3,
+)
+
+@Serializable
 data class LumioThemeV3(
     val version: Int = 3,
     val name: String = "Custom Theme",
@@ -162,9 +171,12 @@ data class LumioThemeV3(
 
 @Serializable
 data class SavedCustomTheme(
-    val id: String = "theme_${System.currentTimeMillis()}",
-    val title: String = "Custom Theme",
-    val tag: String = "Custom",
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String = "Custom Theme",
+    val author: String = "",
+    val title: String = name,
+    val tag: String = if (author.isNotBlank()) "By $author" else "Custom",
+    val createdAt: Long = System.currentTimeMillis(),
     val theme: String = "DARK",
     val pureBlackOled: Boolean = false,
     val accentHex: String = "#3B82F6",
@@ -177,7 +189,38 @@ data class SavedCustomTheme(
     val scrubberStyle: String = "CAPSULE",
     val timeDisplayMode: String = "ELAPSED_TOTAL",
     val previewColorsHex: List<String> = listOf("#3B82F6", "#71717A", "#18181B"),
-)
+) {
+    constructor(
+        id: String = java.util.UUID.randomUUID().toString(),
+        name: String,
+        author: String = "",
+        appearance: org.lumio.data.datastore.model.AppearancePreferences,
+        createdAt: Long = System.currentTimeMillis(),
+    ) : this(
+        id = id,
+        name = name,
+        author = author,
+        title = name,
+        tag = if (author.isNotBlank()) "By $author" else "Custom",
+        createdAt = createdAt,
+        theme = appearance.theme.name,
+        pureBlackOled = appearance.pureBlackOled,
+        accentHex = appearance.customAccentColorHex ?: "#3B82F6",
+        folderHex = appearance.customFolderColorHex,
+        bgUri = appearance.customBackgroundUri,
+        gradientPreset = appearance.backgroundGradientPreset,
+        dimLevel = appearance.backgroundDimLevel,
+        blurRadius = appearance.backgroundBlurRadius,
+        cardGlassmorphism = appearance.cardGlassmorphism,
+        scrubberStyle = appearance.scrubberStyle.name,
+        timeDisplayMode = appearance.timeDisplayMode.name,
+        previewColorsHex = listOfNotNull(
+            appearance.customAccentColorHex ?: "#3B82F6",
+            appearance.customFolderColorHex ?: "#71717A",
+            if (appearance.pureBlackOled) "#000000" else "#18181B",
+        ),
+    )
+}
 
 private val themeJson = Json {
     ignoreUnknownKeys = true
@@ -190,6 +233,33 @@ fun parseSavedThemes(json: String): List<SavedCustomTheme> {
     return runCatching {
         themeJson.decodeFromString<List<SavedCustomTheme>>(json)
     }.getOrDefault(emptyList())
+}
+
+fun parseThemePackage(content: String): LumioThemePackage? {
+    val trimmed = content.trim()
+    runCatching {
+        return themeJson.decodeFromString<LumioThemePackage>(trimmed)
+    }
+    runCatching {
+        val v3 = themeJson.decodeFromString<LumioThemeV3>(trimmed)
+        return LumioThemePackage(version = 4, name = v3.name, author = "", description = "", themeV3 = v3)
+    }
+    val decoded = runCatching {
+        String(android.util.Base64.decode(trimmed, android.util.Base64.DEFAULT), Charsets.UTF_8)
+    }.getOrNull() ?: trimmed
+
+    if (decoded.startsWith("lumio:v3:")) {
+        val payload = decoded.removePrefix("lumio:v3:").trim()
+        val jsonBytes = runCatching { android.util.Base64.decode(payload, android.util.Base64.DEFAULT) }.getOrNull()
+        if (jsonBytes != null) {
+            val jsonString = String(jsonBytes, Charsets.UTF_8)
+            val v3 = runCatching { themeJson.decodeFromString<LumioThemeV3>(jsonString) }.getOrNull()
+            if (v3 != null) {
+                return LumioThemePackage(version = 4, name = v3.name, author = "", description = "", themeV3 = v3)
+            }
+        }
+    }
+    return null
 }
 
 fun serializeSavedThemes(themes: List<SavedCustomTheme>): String {
@@ -580,6 +650,52 @@ class CustomizeViewModel @Inject constructor(
         }
     }
 
+    fun saveTheme(name: String, author: String = "") {
+        viewModelScope.launch {
+            val currentAppearance = preferences.value.appearance
+            val currentSaved = parseSavedThemes(currentAppearance.savedThemesJson)
+            val newSavedTheme = SavedCustomTheme(
+                id = java.util.UUID.randomUUID().toString(),
+                name = name,
+                author = author,
+                appearance = currentAppearance,
+                createdAt = System.currentTimeMillis(),
+            )
+            val updated = currentSaved + newSavedTheme
+            userDataRepository.setSavedThemes(serializeSavedThemes(updated))
+        }
+    }
+
+    fun createThemePackage(
+        context: Context,
+        prefs: org.lumio.data.datastore.model.AppearancePreferences,
+        name: String,
+        author: String = "",
+    ): LumioThemePackage {
+        val wallpaperBase64 = prefs.customBackgroundUri?.let { uriStr ->
+            compressWallpaperToBase64(context, uriStr)
+        }
+        val themeV3 = LumioThemeV3(
+            version = 3,
+            name = name,
+            theme = prefs.theme.name,
+            pureBlackOled = prefs.pureBlackOled,
+            accentHex = prefs.customAccentColorHex,
+            folderHex = prefs.customFolderColorHex,
+            gradientPreset = prefs.backgroundGradientPreset,
+            dimLevel = prefs.backgroundDimLevel,
+            blurRadius = prefs.backgroundBlurRadius,
+            scrubberStyle = prefs.scrubberStyle.name,
+            timeDisplayMode = prefs.timeDisplayMode.name,
+            wallpaperBase64 = wallpaperBase64,
+        )
+        return LumioThemePackage(version = 4, name = name, author = author, themeV3 = themeV3)
+    }
+
+    fun applyThemePackage(context: Context, pkg: LumioThemePackage) {
+        applyThemeV3Internal(context, pkg.themeV3, pkg.author)
+    }
+
     fun exportThemeCode(context: Context, prefs: org.lumio.data.datastore.model.AppearancePreferences): String {
         val wallpaperBase64 = prefs.customBackgroundUri?.let { uriStr ->
             compressWallpaperToBase64(context, uriStr)
@@ -611,58 +727,7 @@ class CustomizeViewModel @Inject constructor(
                 val jsonBytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
                 val jsonString = String(jsonBytes, Charsets.UTF_8)
                 val themeV3 = themeJson.decodeFromString<LumioThemeV3>(jsonString)
-
-                val savedUri = themeV3.wallpaperBase64?.let { b64 ->
-                    runCatching {
-                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                        WallpaperStorageHelper.saveWallpaperBytes(context, bytes)
-                    }.getOrNull()
-                }
-
-                val themeConfig = runCatching { ThemeConfig.valueOf(themeV3.theme) }.getOrDefault(ThemeConfig.DARK)
-                val scrubber = runCatching { ScrubberStyle.valueOf(themeV3.scrubberStyle) }.getOrDefault(ScrubberStyle.CAPSULE)
-                val timeMode = runCatching { TimeDisplayMode.valueOf(themeV3.timeDisplayMode) }.getOrDefault(TimeDisplayMode.ELAPSED_TOTAL)
-
-                viewModelScope.launch {
-                    userDataRepository.applyThemePreset(
-                        presetId = "imported_${System.currentTimeMillis()}",
-                        theme = themeConfig,
-                        pureBlackOled = themeV3.pureBlackOled,
-                        accentHex = themeV3.accentHex,
-                        folderHex = themeV3.folderHex,
-                        bgUri = savedUri,
-                        gradientPreset = themeV3.gradientPreset,
-                        dim = themeV3.dimLevel,
-                        blur = themeV3.blurRadius,
-                        glass = false,
-                        scrubberStyle = scrubber,
-                    )
-                    userDataRepository.setTimeDisplayMode(timeMode)
-
-                    val currentSaved = parseSavedThemes(preferences.value.appearance.savedThemesJson)
-                    val newSavedTheme = SavedCustomTheme(
-                        id = "imported_${System.currentTimeMillis()}",
-                        title = if (themeV3.name.isNotBlank() && themeV3.name != "Custom Theme") themeV3.name else "Imported Theme",
-                        tag = "Imported",
-                        theme = themeConfig.name,
-                        pureBlackOled = themeV3.pureBlackOled,
-                        accentHex = themeV3.accentHex ?: "#3B82F6",
-                        folderHex = themeV3.folderHex,
-                        bgUri = savedUri,
-                        gradientPreset = themeV3.gradientPreset,
-                        dimLevel = themeV3.dimLevel,
-                        blurRadius = themeV3.blurRadius,
-                        scrubberStyle = scrubber.name,
-                        timeDisplayMode = timeMode.name,
-                        previewColorsHex = listOfNotNull(
-                            themeV3.accentHex ?: "#3B82F6",
-                            themeV3.folderHex ?: "#71717A",
-                            if (themeV3.pureBlackOled) "#000000" else "#18181B",
-                        ),
-                    )
-                    val updatedList = listOf(newSavedTheme) + currentSaved
-                    userDataRepository.setSavedThemes(serializeSavedThemes(updatedList))
-                }
+                applyThemeV3Internal(context, themeV3)
                 true
             } else {
                 val decoded = runCatching {
@@ -739,6 +804,57 @@ class CustomizeViewModel @Inject constructor(
         }
     }
 
+    private fun applyThemeV3Internal(context: Context, themeV3: LumioThemeV3, author: String = "") {
+        val savedUri = themeV3.wallpaperBase64?.let { b64 ->
+            runCatching {
+                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                WallpaperStorageHelper.saveWallpaperBytes(context, bytes)
+            }.getOrNull()
+        }
+        val themeConfig = runCatching { ThemeConfig.valueOf(themeV3.theme) }.getOrDefault(ThemeConfig.DARK)
+        val scrubber = runCatching { ScrubberStyle.valueOf(themeV3.scrubberStyle) }.getOrDefault(ScrubberStyle.CAPSULE)
+        val timeMode = runCatching { TimeDisplayMode.valueOf(themeV3.timeDisplayMode) }.getOrDefault(TimeDisplayMode.ELAPSED_TOTAL)
+        viewModelScope.launch {
+            userDataRepository.applyThemePreset(
+                presetId = "imported_${System.currentTimeMillis()}",
+                theme = themeConfig,
+                pureBlackOled = themeV3.pureBlackOled,
+                accentHex = themeV3.accentHex,
+                folderHex = themeV3.folderHex,
+                bgUri = savedUri,
+                gradientPreset = themeV3.gradientPreset,
+                dim = themeV3.dimLevel,
+                blur = themeV3.blurRadius,
+                glass = false,
+                scrubberStyle = scrubber,
+            )
+            userDataRepository.setTimeDisplayMode(timeMode)
+            val currentSaved = parseSavedThemes(preferences.value.appearance.savedThemesJson)
+            val newSavedTheme = SavedCustomTheme(
+                id = "imported_${System.currentTimeMillis()}",
+                title = if (themeV3.name.isNotBlank() && themeV3.name != "Custom Theme") themeV3.name else "Imported Theme",
+                tag = if (author.isNotBlank()) "By $author" else "Imported",
+                theme = themeConfig.name,
+                pureBlackOled = themeV3.pureBlackOled,
+                accentHex = themeV3.accentHex ?: "#3B82F6",
+                folderHex = themeV3.folderHex,
+                bgUri = savedUri,
+                gradientPreset = themeV3.gradientPreset,
+                dimLevel = themeV3.dimLevel,
+                blurRadius = themeV3.blurRadius,
+                scrubberStyle = scrubber.name,
+                timeDisplayMode = timeMode.name,
+                previewColorsHex = listOfNotNull(
+                    themeV3.accentHex ?: "#3B82F6",
+                    themeV3.folderHex ?: "#71717A",
+                    if (themeV3.pureBlackOled) "#000000" else "#18181B",
+                ),
+            )
+            val updatedList = listOf(newSavedTheme) + currentSaved
+            userDataRepository.setSavedThemes(serializeSavedThemes(updatedList))
+        }
+    }
+
     fun resetToDefaults() {
         viewModelScope.launch {
             userDataRepository.setTheme(ThemeConfig.DARK)
@@ -785,8 +901,9 @@ fun CustomizeRoute(
         onSetTimeDisplayMode = viewModel::setTimeDisplayMode,
         onSetPlayerDockActions = viewModel::setPlayerDockActions,
         onSetShowTechnicalBadges = viewModel::setShowTechnicalBadges,
-        onExportThemeCode = { viewModel.exportThemeCode(context, prefs.appearance) },
-        onImportThemeCode = { code -> viewModel.importThemeCode(context, code) },
+        onSaveTheme = viewModel::saveTheme,
+        onBuildThemePackage = { name, author -> viewModel.createThemePackage(context, prefs.appearance, name, author) },
+        onApplyThemePackage = { pkg -> viewModel.applyThemePackage(context, pkg) },
         onResetToDefaults = viewModel::resetToDefaults,
         onBackClick = onBackClick,
         modifier = modifier,
@@ -813,8 +930,9 @@ fun CustomizeScreen(
     onSetTimeDisplayMode: (TimeDisplayMode) -> Unit,
     onSetPlayerDockActions: (List<String>) -> Unit,
     onSetShowTechnicalBadges: (Boolean) -> Unit,
-    onExportThemeCode: () -> String,
-    onImportThemeCode: (String) -> Boolean,
+    onSaveTheme: (name: String, author: String) -> Unit = { _, _ -> },
+    onBuildThemePackage: (name: String, author: String) -> LumioThemePackage,
+    onApplyThemePackage: (LumioThemePackage) -> Unit,
     onResetToDefaults: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -835,15 +953,55 @@ fun CustomizeScreen(
 
     var selectedTab by remember { mutableStateOf(StudioTab.THEMES) }
 
-    var showExportDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
+    var showSaveThemeDialog by remember { mutableStateOf(false) }
+    var saveThemeNameInput by remember { mutableStateOf("") }
+    var saveAuthorInput by remember { mutableStateOf("") }
+    var showExportFileDialog by remember { mutableStateOf(false) }
+    var exportThemeNameInput by remember { mutableStateOf("") }
+    var exportAuthorInput by remember { mutableStateOf("") }
+    var pendingImportPackage by remember { mutableStateOf<LumioThemePackage?>(null) }
     var showVisualColorPickerForAccent by remember { mutableStateOf(false) }
     var showVisualColorPickerForFolder by remember { mutableStateOf(false) }
     var showCustomGradientDialog by remember { mutableStateOf(false) }
 
-    var exportString by remember { mutableStateOf("") }
-    var importInput by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf<String?>(null) }
+    val exportFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val pkg = onBuildThemePackage(exportThemeNameInput.ifBlank { "Custom Theme" }, exportAuthorInput)
+                val jsonString = themeJson.encodeToString(pkg)
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(jsonString.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(context, "Theme exported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Failed to export theme: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val content = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    stream.bufferedReader(Charsets.UTF_8).readText()
+                }?.trim()
+                if (!content.isNullOrBlank()) {
+                    val pkg = parseThemePackage(content)
+                    if (pkg != null) {
+                        pendingImportPackage = pkg
+                    } else {
+                        Toast.makeText(context, "Invalid theme file format", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Failed to read file: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -913,79 +1071,116 @@ fun CustomizeScreen(
         )
     }
 
-    if (showExportDialog) {
+    if (showSaveThemeDialog) {
         AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            title = { Text("Export Theme Code", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            onDismissRequest = { showSaveThemeDialog = false },
+            title = { Text("Save Theme", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Copy this 1-line code to share your Lumio styling setup with others:", style = LumioTheme.typography.bodySmall)
+                    Text("Save current styling setup to your saved themes:", style = LumioTheme.typography.bodySmall)
                     OutlinedTextField(
-                        value = exportString,
-                        onValueChange = {},
-                        readOnly = true,
+                        value = saveThemeNameInput,
+                        onValueChange = { saveThemeNameInput = it },
+                        label = { Text("Theme Name *") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        textStyle = LumioTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        maxLines = 3,
+                    )
+                    OutlinedTextField(
+                        value = saveAuthorInput,
+                        onValueChange = { saveAuthorInput = it },
+                        label = { Text("Author (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Lumio Theme Code", exportString))
-                        Toast.makeText(context, "Theme code copied to clipboard!", Toast.LENGTH_SHORT).show()
-                        showExportDialog = false
+                        val name = saveThemeNameInput.trim()
+                        if (name.isNotBlank()) {
+                            onSaveTheme(name, saveAuthorInput.trim())
+                            Toast.makeText(context, "Theme '$name' saved successfully!", Toast.LENGTH_SHORT).show()
+                            showSaveThemeDialog = false
+                        }
                     },
+                    enabled = saveThemeNameInput.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = previewAccentColor),
                 ) {
-                    Text("Copy to Clipboard")
+                    Text("Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showExportDialog = false }) {
-                    Text("Close")
+                TextButton(onClick = { showSaveThemeDialog = false }) {
+                    Text("Cancel")
                 }
             },
         )
     }
 
-    if (showImportDialog) {
+    if (showExportFileDialog) {
         AlertDialog(
-            onDismissRequest = { showImportDialog = false },
-            title = { Text("Import Theme Code", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            onDismissRequest = { showExportFileDialog = false },
+            title = { Text("Export Theme File", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Paste a Lumio Theme Code below to apply it instantly:", style = LumioTheme.typography.bodySmall)
+                    Text("Enter theme details to export a .lumiotheme file:", style = LumioTheme.typography.bodySmall)
                     OutlinedTextField(
-                        value = importInput,
-                        onValueChange = {
-                            importInput = it
-                            importError = null
-                        },
-                        placeholder = { Text("Paste code here...") },
+                        value = exportThemeNameInput,
+                        onValueChange = { exportThemeNameInput = it },
+                        label = { Text("Theme Name") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        textStyle = LumioTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        isError = importError != null,
-                        maxLines = 3,
                     )
-                    if (importError != null) {
-                        Text(importError ?: "", color = Color.Red, style = LumioTheme.typography.bodySmall)
-                    }
+                    OutlinedTextField(
+                        value = exportAuthorInput,
+                        onValueChange = { exportAuthorInput = it },
+                        label = { Text("Author (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val success = onImportThemeCode(importInput)
-                        if (success) {
-                            Toast.makeText(context, "Theme imported and applied successfully!", Toast.LENGTH_SHORT).show()
-                            showImportDialog = false
-                            importInput = ""
-                        } else {
-                            importError = "Invalid theme code. Please check and try again."
-                        }
+                        showExportFileDialog = false
+                        val safeName = exportThemeNameInput.trim().ifBlank { "theme" }.replace(Regex("""[^\w.-]"""), "_")
+                        exportFileLauncher.launch("$safeName.lumiotheme")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = previewAccentColor),
+                ) {
+                    Text("Export File")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportFileDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    pendingImportPackage?.let { pkg ->
+        AlertDialog(
+            onDismissRequest = { pendingImportPackage = null },
+            title = { Text("Import Theme Preview", style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Apply theme: ${pkg.name}", fontWeight = FontWeight.Bold, color = LumioTheme.colors.onSurface)
+                    if (pkg.author.isNotBlank()) {
+                        Text("Author: ${pkg.author}", style = LumioTheme.typography.bodySmall, color = LumioTheme.colors.onSurfaceVariant)
+                    }
+                    val accent = pkg.themeV3.accentHex ?: "Default"
+                    Text("Accent: $accent", style = LumioTheme.typography.bodySmall, color = LumioTheme.colors.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onApplyThemePackage(pkg)
+                        Toast.makeText(context, "Theme '${pkg.name}' applied successfully!", Toast.LENGTH_SHORT).show()
+                        pendingImportPackage = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = previewAccentColor),
                 ) {
@@ -993,7 +1188,7 @@ fun CustomizeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) {
+                TextButton(onClick = { pendingImportPackage = null }) {
                     Text("Cancel")
                 }
             },
@@ -1012,6 +1207,20 @@ fun CustomizeScreen(
             subtitle = "Theme, canvas & playback personalization",
             onBackClick = onBackClick,
             actions = {
+                TextButton(
+                    onClick = {
+                        saveThemeNameInput = appearance.themePreset ?: "My Theme"
+                        saveAuthorInput = ""
+                        showSaveThemeDialog = true
+                    },
+                ) {
+                    Text(
+                        text = "Save Theme",
+                        fontWeight = FontWeight.Bold,
+                        color = previewAccentColor,
+                    )
+                }
+
                 IconButton(onClick = { showMenu = true }) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
@@ -1025,22 +1234,21 @@ fun CustomizeScreen(
                     onDismissRequest = { showMenu = false },
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Export Theme Code") },
+                        text = { Text("Export Theme File") },
                         leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                         onClick = {
                             showMenu = false
-                            exportString = onExportThemeCode()
-                            showExportDialog = true
+                            exportThemeNameInput = appearance.themePreset ?: "My Theme"
+                            exportAuthorInput = ""
+                            showExportFileDialog = true
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Import Theme Code") },
+                        text = { Text("Import Theme File") },
                         leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
                         onClick = {
                             showMenu = false
-                            importInput = ""
-                            importError = null
-                            showImportDialog = true
+                            importFileLauncher.launch(arrayOf("application/octet-stream", "*/*", "application/json"))
                         },
                     )
                     HorizontalDivider()

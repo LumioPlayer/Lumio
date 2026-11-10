@@ -177,7 +177,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _isRescanning.value = true
             try {
-                mediaRepository.rescanMedia()
+                mediaRepository.rescanMedia(force = true)
                 _actionFeedback.value = "Media library scan completed"
             } catch (e: Exception) {
                 _actionFeedback.value = "Failed to rescan: ${e.message}"

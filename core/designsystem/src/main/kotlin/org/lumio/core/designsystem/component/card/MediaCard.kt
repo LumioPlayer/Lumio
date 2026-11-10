@@ -78,19 +78,7 @@ enum class CardFormat(val ratio: Float, val defaultWidth: Dp) {
 fun checkHasSubtitles(mediaItem: MediaItem, subtitleTrackId: String? = null): Boolean {
     if (subtitleTrackId != null) return true
     if (mediaItem.isAudio) return false
-    val path = mediaItem.path
-    if (path.isNotBlank()) {
-        val dotIdx = path.lastIndexOf('.')
-        if (dotIdx > 0) {
-            val prefix = path.substring(0, dotIdx)
-            return File("$prefix.srt").exists() ||
-                File("$prefix.vtt").exists() ||
-                File("$prefix.ass").exists() ||
-                File("$prefix.sub").exists() ||
-                path.endsWith(".mkv", ignoreCase = true)
-        }
-    }
-    return false
+    return mediaItem.path.endsWith(".mkv", ignoreCase = true)
 }
 
 fun checkIsNewMedia(mediaItem: MediaItem, progress: Float = 0f): Boolean {

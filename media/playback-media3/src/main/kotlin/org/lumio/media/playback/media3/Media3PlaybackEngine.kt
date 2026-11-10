@@ -211,6 +211,9 @@ class Media3PlaybackEngine @Inject constructor(
 
     @Volatile
     private var firstFrameRendered = false
+    private var resumeAttemptedPositionMs: Long = 0L
+    @Volatile
+    private var loadStartTimeMs = 0L
     private var firstFrameWatchdogJob: Job? = null
     private var lastVideoFormat: androidx.media3.common.Format? = null
     private val decoderOutcomes = DecoderOutcomeStore(context)
@@ -423,7 +426,7 @@ class Media3PlaybackEngine @Inject constructor(
                     ) {
                         LumioLog.i(
                             TAG,
-                            "Video decoder initialized: $decoderName (stage=$activeStage, requested=${_decoderPriority.value})",
+                            "Video decoder initialized: decoderName=$decoderName, initDurationMs=${initializationDurationMs}ms, stage=$activeStage, requested=${_decoderPriority.value}",
                         )
                         val isSw = decoderName.contains("android", ignoreCase = true) ||
                                    decoderName.contains("google", ignoreCase = true) ||
@@ -738,12 +741,34 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            for (group in tracks.groups) {
+                if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
+                    for (i in 0 until group.length) {
+                        if (group.isTrackSelected(i)) {
+                            val format = group.getTrackFormat(i)
+                            val isHdr = format.colorInfo?.let {
+                                it.colorTransfer == C.COLOR_TRANSFER_ST2084 || it.colorTransfer == C.COLOR_TRANSFER_HLG
+                            } == true
+                            val bitDepth = if (isHdr) 10 else 8
+                            LumioLog.i(
+                                TAG,
+                                "Selected video track format: mime=${format.sampleMimeType}, codecs=${format.codecs}, " +
+                                    "resolution=${format.width}x${format.height}, frameRate=${format.frameRate}, " +
+                                    "colorInfo=${format.colorInfo}, bitDepth=$bitDepth",
+                            )
+                        }
+                    }
+                }
+            }
             updateTracks(tracks)
             verifyVideoDecoderAvailability(tracks)
         }
 
         override fun onRenderedFirstFrame() {
+            val timeToFirstFrameMs = if (loadStartTimeMs > 0L) System.currentTimeMillis() - loadStartTimeMs else -1L
+            LumioLog.i(TAG, "First frame rendered in ${timeToFirstFrameMs}ms from load")
             firstFrameRendered = true
+            resumeAttemptedPositionMs = 0L
             firstFrameWatchdogJob?.cancel()
             if (activeStage == DecoderPriority.HARDWARE) {
                 lastVideoFormat?.let { decoderOutcomes.forget(DecoderOutcomeStore.keyFor(it)) }
@@ -783,6 +808,17 @@ class Media3PlaybackEngine @Inject constructor(
         override fun onPlayerError(error: PlaybackException) {
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
             val currentMediaId = _currentMedia.value?.id
+
+            if (resumeAttemptedPositionMs > 0L && !firstFrameRendered) {
+                LumioLog.w(
+                    TAG,
+                    "Resume from ${resumeAttemptedPositionMs}ms failed with source/demuxer error (${error.errorCodeName}). Falling back to starting from 0L."
+                )
+                resumeAttemptedPositionMs = 0L
+                player.seekTo(0L)
+                player.prepare()
+                return
+            }
 
             // Check if failure is isolated to audio rendering
             var isAudioFailure = false
@@ -1053,6 +1089,7 @@ class Media3PlaybackEngine @Inject constructor(
         player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
+        resumeAttemptedPositionMs = if (startPosition > Duration.ZERO) startPosition.inWholeMilliseconds else 0L
         _queue.value = emptyList()
         _currentIndex.value = 0
         shuffleHistory.clear()
@@ -1138,6 +1175,7 @@ class Media3PlaybackEngine @Inject constructor(
         queue: List<org.lumio.core.model.media.MediaItem>,
         startPosition: Duration,
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
+        loadStartTimeMs = System.currentTimeMillis()
         _currentMedia.value = item
         _isAudioOnlyMode.value = item.isAudio
         if (!item.isAudio) {
@@ -1205,6 +1243,7 @@ class Media3PlaybackEngine @Inject constructor(
         player.setAudioAttributes(updatedAudioAttributes, true)
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
+        resumeAttemptedPositionMs = if (startPosition > Duration.ZERO) startPosition.inWholeMilliseconds else 0L
         val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
             item.mimeType == "application/x-rtsp"
@@ -1594,6 +1633,12 @@ class Media3PlaybackEngine @Inject constructor(
     override fun attachVideoOutput(output: Any) {
         if (_isAudioOnlyMode.value) return
         currentVideoOutput = output
+        val outputType = output.javaClass.simpleName
+        val dimensions = when (output) {
+            is android.view.View -> "${output.width}x${output.height}"
+            else -> "unknown"
+        }
+        LumioLog.i(TAG, "attachVideoOutput: type=$outputType, dimensions=$dimensions")
         try {
             trackSelector.parameters = trackSelector.buildUponParameters()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
@@ -1613,6 +1658,8 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun detachVideoOutput() {
+        val prevType = currentVideoOutput?.javaClass?.simpleName ?: "none"
+        LumioLog.i(TAG, "detachVideoOutput: previousOutput=$prevType")
         currentVideoOutput = null
         _player?.clearVideoSurface()
     }
@@ -1737,7 +1784,10 @@ class Media3PlaybackEngine @Inject constructor(
             failure = kind,
             strict = strictDecoding,
         )
-        LumioLog.w(TAG, "Video decoder failure ($kind: $detail) on $stage stage -> $decision")
+        LumioLog.w(
+            TAG,
+            "Decoder failure: kind=$kind, detail='$detail', activeStage=$stage, requestedPriority=${_decoderPriority.value} -> fallback decision=$decision",
+        )
 
         return when (decision) {
             FallbackDecision.RetrySameStage -> {
@@ -1819,19 +1869,33 @@ class Media3PlaybackEngine @Inject constructor(
         val generation = playerGeneration
         val stage = activeStage
         firstFrameWatchdogJob = scope.launch {
-            repeat(FIRST_FRAME_WINDOWS) {
+            repeat(FIRST_FRAME_WINDOWS) { tick ->
                 delay(FIRST_FRAME_WINDOW_MS)
                 val current = _player ?: return@launch
                 if (firstFrameRendered || generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
                     return@launch
                 }
-                val isStalled = (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING) &&
-                    current.playWhenReady && currentVideoOutput != null
+                val hasOutput = currentVideoOutput != null
+                val state = current.playbackState
+                val pwr = current.playWhenReady
+                val pos = current.currentPosition
+                val buffered = current.totalBufferedDuration
+                LumioLog.d(
+                    TAG,
+                    "First-frame watchdog tick #${tick + 1}: state=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput",
+                )
+                val isStalled = (state == Player.STATE_READY || state == Player.STATE_BUFFERING) &&
+                    pwr && hasOutput
                 if (isStalled) {
-                    LumioLog.w(TAG, "Watchdog: Decoder stalled on stage $stage (state=${current.playbackState}). Triggering auto-fallback...")
+                    LumioLog.w(
+                        TAG,
+                        "Watchdog: Decoder stalled on stage $stage after ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! " +
+                            "State=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput. " +
+                            "Triggering auto-fallback...",
+                    )
                     handleDecoderFailure(
                         DecoderFailureKind.TRANSIENT,
-                        "no frame rendered within ${FIRST_FRAME_WINDOW_MS}ms (state=${current.playbackState})",
+                        "no frame rendered within ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms (state=$state, buffered=${buffered}ms)",
                     )
                     return@launch
                 }

@@ -15,10 +15,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.clickable
@@ -49,8 +52,8 @@ import org.lumio.feature.player.PlayerUiState
 @Composable
 fun MoreOptionsSheet(
     uiState: PlayerUiState,
-    onToggleLock: () -> Unit,
-    onSelectDecoder: () -> Unit,
+    onToggleLock: () -> Unit = {},
+    onSelectDecoder: () -> Unit = {},
     onSelectSleepTimer: () -> Unit,
     onSelectMediaInfo: () -> Unit,
     onToggleStats: () -> Unit,
@@ -60,6 +63,10 @@ fun MoreOptionsSheet(
     onToggleAudioMode: () -> Unit = {},
     onSelectAudioOutput: () -> Unit = {},
     onSelectScreencast: () -> Unit = {},
+    onSelectSpeed: () -> Unit = {},
+    onSelectSubtitleSettings: () -> Unit = {},
+    onSelectAudioTracks: () -> Unit = {},
+    onSelectEqualizer: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -75,12 +82,47 @@ fun MoreOptionsSheet(
 
     val tiles = listOf(
         OptionTile(
-            label = if (uiState.forceAudioMode) "Video Mode" else "Audio Mode",
-            icon = Icons.Default.Headphones,
-            isSelected = uiState.forceAudioMode,
+            label = if (uiState.sleepTimerRemainingMinutes != null) "${uiState.sleepTimerRemainingMinutes}m" else "Sleep",
+            icon = Icons.Default.Timer,
+            isSelected = uiState.sleepTimerRemainingMinutes != null,
             onClick = {
                 onDismiss()
-                onToggleAudioMode()
+                onSelectSleepTimer()
+            },
+        ),
+        OptionTile(
+            label = if (uiState.playbackSpeed != 1.0f) "${uiState.playbackSpeed}x" else "Speed",
+            icon = Icons.Default.Speed,
+            isSelected = uiState.playbackSpeed != 1.0f,
+            onClick = {
+                onDismiss()
+                onSelectSpeed()
+            },
+        ),
+        OptionTile(
+            label = "Equalizer",
+            icon = Icons.Default.Tune,
+            onClick = {
+                onDismiss()
+                onSelectEqualizer()
+            },
+        ),
+        OptionTile(
+            label = "Audio",
+            icon = Icons.Default.Audiotrack,
+            isSelected = uiState.tracksState.selectedAudioTrackId != null,
+            onClick = {
+                onDismiss()
+                onSelectAudioTracks()
+            },
+        ),
+        OptionTile(
+            label = "Subtitles",
+            icon = Icons.Default.ClosedCaption,
+            isSelected = uiState.tracksState.selectedSubtitleTrackId != null,
+            onClick = {
+                onDismiss()
+                onSelectSubtitleSettings()
             },
         ),
         OptionTile(
@@ -92,45 +134,11 @@ fun MoreOptionsSheet(
             },
         ),
         OptionTile(
-            label = "Cast",
-            icon = Icons.Default.Cast,
-            isSelected = uiState.isExternalDisplayConnected,
-            onClick = {
-                onDismiss()
-                onSelectScreencast()
-            },
-        ),
-        OptionTile(
-            label = "Lock",
-            icon = Icons.Default.Lock,
-            onClick = {
-                onDismiss()
-                onToggleLock()
-            },
-        ),
-        OptionTile(
             label = "Capture",
             icon = Icons.Default.CameraAlt,
             onClick = {
                 onDismiss()
                 onTakeScreenshot()
-            },
-        ),
-        OptionTile(
-            label = "Decoder",
-            icon = Icons.Default.Settings,
-            onClick = {
-                onDismiss()
-                onSelectDecoder()
-            },
-        ),
-        OptionTile(
-            label = if (uiState.sleepTimerRemainingMinutes != null) "${uiState.sleepTimerRemainingMinutes}m" else "Sleep",
-            icon = Icons.Default.Timer,
-            isSelected = uiState.sleepTimerRemainingMinutes != null,
-            onClick = {
-                onDismiss()
-                onSelectSleepTimer()
             },
         ),
         OptionTile(
@@ -155,7 +163,7 @@ fun MoreOptionsSheet(
     LumioBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        maxHeight = if (isCustomizingBar) 360.dp else 220.dp,
+        maxHeight = if (isCustomizingBar) 360.dp else 290.dp,
     ) {
         Column(
             modifier = Modifier

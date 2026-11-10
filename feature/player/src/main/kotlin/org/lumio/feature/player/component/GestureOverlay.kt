@@ -231,19 +231,19 @@ fun GestureOverlay(
 
                             when (activeDragType) {
                                 DragType.VERTICAL_BRIGHTNESS -> {
-                                    val delta = -dragAmount.y / screenHeight
+                                    val delta = -dragAmount.y / (0.30f * screenHeight)
                                     onBrightnessDrag(delta)
                                     totalDragDistance += abs(dragAmount.y)
-                                    if (totalDragDistance > screenHeight * 0.05f) {
+                                    if (totalDragDistance > screenHeight * 0.03f) {
                                         totalDragDistance = 0f
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
                                 DragType.VERTICAL_VOLUME -> {
-                                    val delta = -dragAmount.y / screenHeight
+                                    val delta = -dragAmount.y / (0.30f * screenHeight)
                                     onVolumeDrag(delta)
                                     totalDragDistance += abs(dragAmount.y)
-                                    if (totalDragDistance > screenHeight * 0.05f) {
+                                    if (totalDragDistance > screenHeight * 0.03f) {
                                         totalDragDistance = 0f
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
@@ -259,7 +259,7 @@ fun GestureOverlay(
                                     }
                                     val normalizedDelta = (dragAmount.x / screenWidth) * speedMultiplier
                                     val maxScrubRangeMs = if (mediaDurationMs > 0L) {
-                                        (mediaDurationMs * 0.15f).toLong().coerceIn(30_000L, 600_000L)
+                                        (mediaDurationMs * 0.08f).toLong().coerceIn(60_000L, 180_000L)
                                     } else {
                                         90_000L
                                     }

@@ -496,13 +496,6 @@ fun PlaylistDetailScreen(
                                 }
                             }
                         }
-                        IconButton(onClick = onExportM3u) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = "Export as M3U8",
-                                tint = LumioTheme.colors.onSurfaceVariant,
-                            )
-                        }
                         if (playlist?.isSmart != true) {
                             IconButton(onClick = {
                                 renameTitleInput = playlist?.title.orEmpty()

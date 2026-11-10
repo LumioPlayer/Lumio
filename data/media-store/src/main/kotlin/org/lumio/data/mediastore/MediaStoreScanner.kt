@@ -44,6 +44,8 @@ class MediaStoreScanner @Inject constructor(
     private val metadataExtractor: MetadataExtractor,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
+    private val failedMetadataUris = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     fun scanMedia(): Flow<ScanProgress> = flow {
         val rawVideos = queryMediaStoreVideos()
         val rawAudios = queryMediaStoreAudio()
@@ -73,10 +75,16 @@ class MediaStoreScanner @Inject constructor(
                 val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, raw.mediaStoreId)
                 val uriStr = contentUri.toString()
                 val pathStr = raw.path ?: ""
-                val metadata = if (raw.durationMs <= 0 || raw.width == null) {
+                val isExisting = uriStr in existingIdLookup || (pathStr.isNotBlank() && pathStr in existingIdLookup)
+                val metadata = if (!isExisting && uriStr !in failedMetadataUris && (raw.durationMs <= 0 || raw.width == null)) {
                     try {
-                        metadataExtractor.extract(contentUri)
+                        val extracted = metadataExtractor.extract(contentUri)
+                        if (extracted.durationMs <= 0L) {
+                            failedMetadataUris.add(uriStr)
+                        }
+                        extracted
                     } catch (e: Exception) {
+                        failedMetadataUris.add(uriStr)
                         ExtractedMetadata()
                     }
                 } else {

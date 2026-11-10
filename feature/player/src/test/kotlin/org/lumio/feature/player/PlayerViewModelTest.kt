@@ -67,7 +67,7 @@ private class FakeMediaRepository : MediaRepository {
             if (item != null) favorites.value = current + item
         }
     }
-    override suspend fun rescanMedia() {}
+    override suspend fun rescanMedia(force: Boolean) {}
     override suspend fun clearWatchHistory() { positions.value = emptyMap() }
     override suspend fun removeWatchHistoryItem(mediaItemId: String) { positions.value = positions.value - mediaItemId }
     override fun getPlaylists(): Flow<List<Playlist>> = flowOf(emptyList())
@@ -285,10 +285,13 @@ class PlayerViewModelTest {
         assertThat(initialMode).isEqualTo(VideoResizeMode.FIT)
 
         viewModel.cycleResizeMode()
-        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FILL)
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.ORIGINAL)
 
         viewModel.cycleResizeMode()
         assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.CROP)
+
+        viewModel.cycleResizeMode()
+        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FILL)
 
         viewModel.cycleResizeMode()
         assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.RATIO_16_9)
@@ -298,9 +301,6 @@ class PlayerViewModelTest {
 
         viewModel.cycleResizeMode()
         assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.ORIGINAL)
-
-        viewModel.cycleResizeMode()
-        assertThat(viewModel.uiState.value.resizeMode).isEqualTo(VideoResizeMode.FIT)
     }
 
     @Test

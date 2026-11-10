@@ -934,7 +934,6 @@ fun VideosScreen(
                                             isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
                                             position = positions[item.id],
-                                            modifier = Modifier.animateItem(),
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                     }
@@ -961,7 +960,6 @@ fun VideosScreen(
                                             isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
                                             position = positions[item.id],
-                                            modifier = Modifier.animateItem(),
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                     }
@@ -996,7 +994,6 @@ fun VideosScreen(
                                             isSelected = item.id in selectedItemIds,
                                             format = CardFormat.LANDSCAPE,
                                             position = positions[item.id],
-                                            modifier = Modifier.animateItem(),
                                         )
                                     }
                                 }

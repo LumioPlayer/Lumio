@@ -26,7 +26,7 @@ interface MediaRepository {
     suspend fun deleteMediaItem(id: String)
     suspend fun deleteMediaItemFromDatabaseOnly(id: String)
     suspend fun toggleFavorite(mediaItemId: String)
-    suspend fun rescanMedia()
+    suspend fun rescanMedia(force: Boolean = false)
     suspend fun clearWatchHistory()
     suspend fun removeWatchHistoryItem(mediaItemId: String)
 

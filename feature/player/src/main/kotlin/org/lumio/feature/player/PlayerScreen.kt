@@ -237,6 +237,8 @@ fun PlayerRoute(
     }
 
     var dragStartPosMs by remember { mutableStateOf<Long?>(null) }
+    var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
+    var wasPlayingBeforeScrub by remember { mutableStateOf(false) }
     var activePlayerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -423,6 +425,16 @@ fun PlayerRoute(
                 uiState = uiState,
                 positionStream = viewModel.positionStream,
                 positionProvider = { viewModel.positionStream.value },
+                onCastClick = {
+                    if (uiState.isExternalDisplayConnected) {
+                        viewModel.showSheet(ActiveSheet.SCREENCAST)
+                    } else {
+                        val launched = showGoogleCastDialog(context)
+                        if (!launched) {
+                            viewModel.showSheet(ActiveSheet.SCREENCAST)
+                        }
+                    }
+                },
                 onAction = { action ->
                     when (action) {
                         PlayerAction.Back -> handleBack()
@@ -468,23 +480,41 @@ fun PlayerRoute(
                             viewModel.onVolumeChanged(next)
                         }
                         is PlayerAction.SeekDrag -> {
-                            val startPos = dragStartPosMs ?: viewModel.positionStream.value.inWholeMilliseconds.also { dragStartPosMs = it }
+                            val startPos = dragStartPosMs ?: viewModel.positionStream.value.inWholeMilliseconds.also {
+                                dragStartPosMs = it
+                                wasPlayingBeforeScrub = uiState.isPlaying
+                                if (wasPlayingBeforeScrub) {
+                                    viewModel.pause()
+                                }
+                            }
                             val newPos = (startPos + action.positionMs).coerceIn(0L, uiState.duration.inWholeMilliseconds)
+                            scrubPositionMs = newPos
                             viewModel.onSeekPreview(newPos.milliseconds, action.positionMs, liveFrame = true)
                         }
                         PlayerAction.DragEnd -> {
-                            uiState.seekPreviewPosition?.let { viewModel.seekTo(it, fastSync = false) }
+                            val target = scrubPositionMs?.milliseconds ?: uiState.seekPreviewPosition
+                            target?.let { viewModel.seekTo(it, fastSync = false) }
+                            if (wasPlayingBeforeScrub) {
+                                viewModel.play()
+                                wasPlayingBeforeScrub = false
+                            }
                             viewModel.onBrightnessChanged(null)
                             viewModel.onVolumeChanged(null)
                             viewModel.onSeekPreview(null)
                             dragStartPosMs = null
+                            scrubPositionMs = null
                         }
                         PlayerAction.DragCancel -> {
                             dragStartPosMs?.let { viewModel.seekTo(it.milliseconds, fastSync = false) }
+                            if (wasPlayingBeforeScrub) {
+                                viewModel.play()
+                                wasPlayingBeforeScrub = false
+                            }
                             viewModel.onBrightnessChanged(null)
                             viewModel.onVolumeChanged(null)
                             viewModel.onSeekPreview(null)
                             dragStartPosMs = null
+                            scrubPositionMs = null
                         }
                         PlayerAction.ToggleDebugOverlay -> viewModel.toggleDebugOverlay()
                         PlayerAction.ToggleAudioMode -> viewModel.toggleAudioMode()
@@ -728,6 +758,10 @@ fun PlayerRoute(
                             }
                         }
                     },
+                    onSelectSpeed = { viewModel.showSheet(ActiveSheet.SPEED) },
+                    onSelectSubtitleSettings = { viewModel.showSheet(ActiveSheet.SUBTITLE_STYLES) },
+                    onSelectAudioTracks = { viewModel.showSheet(ActiveSheet.AUDIO_TRACKS) },
+                    onSelectEqualizer = { viewModel.showSheet(ActiveSheet.EQUALIZER) },
                     onDismiss = viewModel::dismissSheet,
                 )
             }
@@ -775,6 +809,7 @@ fun PlayerScreen(
     onAction: (PlayerAction) -> Unit,
     positionStream: kotlinx.coroutines.flow.StateFlow<kotlin.time.Duration>? = null,
     positionProvider: () -> Duration = { uiState.currentPosition },
+    onCastClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1407,6 +1442,7 @@ fun PlayerScreen(
                 uiState = uiState,
                 positionStream = positionStream,
                 positionProvider = positionProvider,
+                onCastClick = onCastClick,
                 onBackClick = { onAction(PlayerAction.Back) },
                 onTogglePlayPause = { onAction(PlayerAction.TogglePlayPause) },
                 onSeekTo = { onAction(PlayerAction.SeekTo(it)) },
@@ -1667,58 +1703,53 @@ fun PlayerScreen(
             uiState.volumePercent?.let { vol ->
                 val isBoost = vol > 1.0f
                 val percentInt = (vol * 100).toInt()
-                val boostColor = Color(0xFFFFB300)
-                val activeColor = if (isBoost) boostColor else LumioTheme.colors.primary
-                val maxVolume = (uiState.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
-                val fillFraction = (vol / maxVolume).coerceIn(0f, 1f)
+                val boostColor = Color(0xFFFFD600)
+                val activeColor = if (isBoost) boostColor else Color.White
+                val maxBoostFactor = ((uiState.volumeBoostLimit - 100f) / 100f).coerceAtLeast(1.0f)
+                val fillFraction = if (isBoost) {
+                    ((vol - 1.0f) / maxBoostFactor).coerceIn(0f, 1f)
+                } else {
+                    vol.coerceIn(0f, 1f)
+                }
 
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color.Black.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                    shadowElevation = 12.dp,
+                Column(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(180.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .width(46.dp)
-                            .height(160.dp)
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Icon(
-                            imageVector = if (vol <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = null,
-                            tint = activeColor,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    Icon(
+                        imageVector = if (vol <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = activeColor,
+                        modifier = Modifier.size(24.dp),
+                    )
 
-                        // Vertical Progress Level Bar
+                    // Vertical Progress Level Bar (Sleek MX Player Style)
+                    Box(
+                        modifier = Modifier
+                            .width(6.dp)
+                            .weight(1f)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color.Black.copy(alpha = 0.50f)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
                         Box(
                             modifier = Modifier
-                                .width(5.dp)
-                                .weight(1f)
-                                .padding(vertical = 8.dp)
-                                .clip(RoundedCornerShape(2.5.dp))
-                                .background(Color.White.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight(fillFraction)
-                                    .clip(RoundedCornerShape(2.5.dp))
-                                    .background(activeColor),
-                            )
-                        }
-
-                        Text(
-                            text = if (isBoost) "$percentInt%" else "$percentInt%",
-                            color = if (isBoost) boostColor else Color.White,
-                            fontWeight = FontWeight.Bold,
-                            style = LumioTheme.typography.labelSmall,
+                                .fillMaxWidth()
+                                .fillMaxHeight(fillFraction)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(activeColor),
                         )
                     }
+
+                    Text(
+                        text = "$percentInt%",
+                        color = activeColor,
+                        fontWeight = FontWeight.Bold,
+                        style = LumioTheme.typography.labelMedium,
+                    )
                 }
             }
         }
@@ -1738,7 +1769,7 @@ fun PlayerScreen(
         ) {
             uiState.brightnessPercent?.let { bright ->
                 val isNightMode = bright < 0f
-                val activeColor = LumioTheme.colors.primary
+                val activeColor = Color.White
                 val fillFraction = if (isNightMode) {
                     ((-bright / 0.50f)).coerceIn(0f, 1f)
                 } else {
@@ -1751,53 +1782,44 @@ fun PlayerScreen(
                     "${(bright * 100).toInt()}%"
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color.Black.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                    shadowElevation = 12.dp,
+                Column(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(180.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .width(46.dp)
-                            .height(160.dp)
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BrightnessMedium,
-                            contentDescription = null,
-                            tint = activeColor,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    Icon(
+                        imageVector = Icons.Default.BrightnessMedium,
+                        contentDescription = null,
+                        tint = activeColor,
+                        modifier = Modifier.size(24.dp),
+                    )
 
-                        // Vertical Progress Level Bar
+                    // Vertical Progress Level Bar (Sleek MX Player Style)
+                    Box(
+                        modifier = Modifier
+                            .width(6.dp)
+                            .weight(1f)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color.Black.copy(alpha = 0.50f)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
                         Box(
                             modifier = Modifier
-                                .width(5.dp)
-                                .weight(1f)
-                                .padding(vertical = 8.dp)
-                                .clip(RoundedCornerShape(2.5.dp))
-                                .background(Color.White.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight(fillFraction)
-                                    .clip(RoundedCornerShape(2.5.dp))
-                                    .background(activeColor),
-                            )
-                        }
-
-                        Text(
-                            text = labelText,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            style = LumioTheme.typography.labelSmall,
+                                .fillMaxWidth()
+                                .fillMaxHeight(fillFraction)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(activeColor),
                         )
                     }
+
+                    Text(
+                        text = labelText,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = LumioTheme.typography.labelMedium,
+                    )
                 }
             }
         }
@@ -1887,30 +1909,32 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center),
         ) {
             uiState.seekPreviewPosition?.let { previewPos ->
+                val deltaMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - positionProvider().inWholeMilliseconds)
+                val sign = if (deltaMs >= 0) "+" else "-"
+                val deltaFormatted = "[$sign${TimeFormatter.formatDuration(kotlin.math.abs(deltaMs))}]"
+                val targetFormatted = TimeFormatter.formatDuration(previewPos.inWholeMilliseconds)
+                val totalFormatted = TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = Color.Black.copy(alpha = 0.88f),
                     border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
                     shadowElevation = 8.dp,
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = TimeFormatter.formatDuration(previewPos.inWholeMilliseconds),
-                            color = Color.White,
-                            style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            text = deltaFormatted,
+                            color = VideoOverlayAccent,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
-                        val diffMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - positionProvider().inWholeMilliseconds)
-                        val diffSec = diffMs / 1000
-                        if (diffSec != 0L) {
-                            Text(
-                                text = "[${if (diffSec > 0) "+" else ""}${diffSec}s]",
-                                color = VideoOverlayAccent,
-                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
+                        Text(
+                            text = "$targetFormatted / $totalFormatted",
+                            color = Color.White,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
                     }
                 }
             }
