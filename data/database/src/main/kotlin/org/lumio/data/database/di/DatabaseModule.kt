@@ -10,14 +10,12 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import org.lumio.data.database.LumioDatabase
-import org.lumio.data.database.dao.BookmarkDao
 import org.lumio.data.database.dao.FavoriteDao
 import org.lumio.data.database.dao.FolderDao
 import org.lumio.data.database.dao.HistoryDao
 import org.lumio.data.database.dao.MediaDao
 import org.lumio.data.database.dao.PlaybackPositionDao
 import org.lumio.data.database.dao.PlaylistDao
-import org.lumio.data.database.dao.ScanLocationDao
 import javax.inject.Singleton
 
 @Module
@@ -78,6 +76,22 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Index uri/path so the `updateLastPlayed` lookup (id OR uri OR path) is an
+            // index lookup instead of a full table scan on every track start.
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_items_uri` ON `media_items` (`uri`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_items_path` ON `media_items` (`path`)")
+        }
+    }
+
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS `bookmarks`")
+            db.execSQL("DROP TABLE IF EXISTS `scan_locations`")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideLumioDatabase(
@@ -87,7 +101,7 @@ object DatabaseModule {
         LumioDatabase::class.java,
         "lumio.db",
     )
-        .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         .fallbackToDestructiveMigrationOnDowngrade()
         .build()
 
@@ -108,12 +122,6 @@ object DatabaseModule {
 
     @Provides
     fun provideFavoriteDao(database: LumioDatabase): FavoriteDao = database.favoriteDao()
-
-    @Provides
-    fun provideBookmarkDao(database: LumioDatabase): BookmarkDao = database.bookmarkDao()
-
-    @Provides
-    fun provideScanLocationDao(database: LumioDatabase): ScanLocationDao = database.scanLocationDao()
 
     @Provides
     fun provideTrashDao(database: LumioDatabase): org.lumio.data.database.dao.TrashDao = database.trashDao()

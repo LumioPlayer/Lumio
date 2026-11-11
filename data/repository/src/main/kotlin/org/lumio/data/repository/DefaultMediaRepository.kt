@@ -3,6 +3,7 @@ package org.lumio.data.repository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -51,6 +52,11 @@ import java.util.UUID
 private const val TAG = "DefaultMediaRepository"
 private const val RESCAN_DEBOUNCE_MS = 10L * 60 * 1000L // 10 minutes
 
+// `watch_history` is a coarse progress log (capped at 500 rows by MediaPruneWorker) with no
+// readers in the hot path. The periodic saver runs every 5s, so record at most one snapshot
+// per item per interval to cut steady-state writes ~6x.
+private const val HISTORY_WRITE_INTERVAL_MS = 30_000L
+
 @Singleton
 class DefaultMediaRepository @Inject constructor(
     private val mediaDao: MediaDao,
@@ -65,7 +71,11 @@ class DefaultMediaRepository @Inject constructor(
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
     private val searchHistoryDao: org.lumio.data.database.dao.SearchHistoryDao? = null,
     @ApplicationContext private val context: Context? = null,
+    private val frameExtractor: org.lumio.data.thumbnail.FrameExtractor? = null,
 ) : MediaRepository {
+
+    // Last time a watch-history snapshot was written, per media item (see HISTORY_WRITE_INTERVAL_MS).
+    private val lastHistoryWriteAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun copyAndRemove(src: File, dest: File): Boolean {
         return try {
@@ -108,6 +118,7 @@ class DefaultMediaRepository @Inject constructor(
 
     private val cachedMediaItems = java.util.concurrent.atomic.AtomicReference<List<MediaItem>>(emptyList())
     private var mediaObserverJob: kotlinx.coroutines.Job? = null
+    private var prewarmJob: kotlinx.coroutines.Job? = null
     @Volatile
     private var lastRescanTimestampMs = 0L
 
@@ -152,11 +163,13 @@ class DefaultMediaRepository @Inject constructor(
         val filtered = items.filterHidden(trashed)
         cachedMediaItems.set(filtered)
         filtered
-    }.shareIn(
-        scope = repositoryScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        replay = 1,
-    )
+    }
+        .distinctUntilChanged()
+        .shareIn(
+            scope = repositoryScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            replay = 1,
+        )
 
     override fun getAllMedia(): Flow<List<MediaItem>> = hotMediaFlow
 
@@ -224,24 +237,34 @@ class DefaultMediaRepository @Inject constructor(
     override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> =
         playbackPositionDao.getAllPositions().map { list ->
             list.associate { it.mediaItemId to it.asExternalModel() }
-        }
+        }.distinctUntilChanged()
 
     override suspend fun savePlaybackPosition(position: PlaybackPosition) = withContext(ioDispatcher) {
+        // NOTE: intentionally does NOT touch `media_items`. Playback progress is high-frequency
+        // (every 5s while playing); writing it into the media table would invalidate the whole
+        // library query (SELECT * FROM media_items) and force every library screen to re-query,
+        // re-map and recompose. `lastPlayedAt`/`playCount` are updated once per track instead
+        // (see MediaRepository.updateLastPlayed, called from the player's media-change hook).
         playbackPositionDao.upsertPosition(position.asEntity())
-        mediaDao.updateLastPlayed(position.mediaItemId, position.updatedAt)
         val completedPct = if (position.durationMs > 0) {
             (position.positionMs.toFloat() / position.durationMs.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
         }
-        historyDao.insertHistory(
-            org.lumio.data.database.entity.WatchHistoryEntity(
-                mediaItemId = position.mediaItemId,
-                playedAt = position.updatedAt,
-                durationWatchedMs = position.positionMs,
-                completedPercentage = completedPct,
-            ),
-        )
+        // Throttle: the saver runs every 5s, but history is a coarse log — one snapshot per
+        // item per interval is enough and avoids a write on every tick.
+        val lastWrite = lastHistoryWriteAt[position.mediaItemId]
+        if (lastWrite == null || position.updatedAt - lastWrite >= HISTORY_WRITE_INTERVAL_MS) {
+            lastHistoryWriteAt[position.mediaItemId] = position.updatedAt
+            historyDao.insertHistory(
+                org.lumio.data.database.entity.WatchHistoryEntity(
+                    mediaItemId = position.mediaItemId,
+                    playedAt = position.updatedAt,
+                    durationWatchedMs = position.positionMs,
+                    completedPercentage = completedPct,
+                ),
+            )
+        }
     }
 
     override suspend fun clearPlaybackPosition(mediaItemId: String) = withContext(ioDispatcher) {
@@ -366,6 +389,46 @@ class DefaultMediaRepository @Inject constructor(
                 staleFolderIds.chunked(500).forEach { chunk ->
                     folderDao.deleteFolders(chunk)
                 }
+            }
+        }
+
+        prewarmVideoThumbnails()
+    }
+
+    private fun prewarmVideoThumbnails() {
+        val extractor = frameExtractor ?: return
+        prewarmJob?.cancel()
+        prewarmJob = repositoryScope.launch {
+            try {
+                val recentItems = mediaDao.getRecentlyAdded(limit = 50).first()
+                val videoExtensions = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "ts", "flv", "m4v", "wmv")
+                for (item in recentItems) {
+                    if (org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive) {
+                        break
+                    }
+                    val targetUriStr = item.uri.ifBlank { item.path }
+                    if (targetUriStr.isBlank()) continue
+
+                    val ext = targetUriStr.substringAfterLast('.', "").lowercase()
+                    val isVideo = item.width != null || item.mimeType.startsWith("video/") || ext in videoExtensions || targetUriStr.contains("/video/")
+                    if (!isVideo) continue
+
+                    val cacheKey = org.lumio.data.thumbnail.ThumbnailCache.buildCacheKey(targetUriStr)
+                    if (thumbnailCache.getFromDisk(cacheKey) == null) {
+                        val parsedUri = if (targetUriStr.startsWith("/")) {
+                            Uri.fromFile(File(targetUriStr))
+                        } else {
+                            Uri.parse(targetUriStr)
+                        }
+                        extractor.extractFrame(parsedUri) { bitmap ->
+                            thumbnailCache.putInMemory(cacheKey, bitmap)
+                            thumbnailCache.saveToDisk(cacheKey, bitmap)
+                        }
+                        delay(25)
+                    }
+                }
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "Thumbnail pre-warming error: ${e.message}")
             }
         }
     }

@@ -14,6 +14,8 @@ import org.lumio.core.model.media.MediaItem
         Index(value = ["title"]),
         Index(value = ["artist"]),
         Index(value = ["album"]),
+        Index(value = ["uri"]),
+        Index(value = ["path"]),
     ],
 )
 data class MediaItemEntity(
