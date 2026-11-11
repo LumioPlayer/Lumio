@@ -1959,7 +1959,7 @@ class PlayerViewModel @Inject constructor(
                 isSeekInFlight = true
                 playbackEngine.seekTo(position, fastSync = true)
                 seekCoalesceJob = viewModelScope.launch {
-                    delay(35L)
+                    delay(60L)
                     isSeekInFlight = false
                     val latest = pendingSeekPosition
                     if (latest != null) {

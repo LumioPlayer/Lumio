@@ -1336,15 +1336,7 @@ class Media3PlaybackEngine @Inject constructor(
                 preScrubVolume = player.volume
                 player.volume = 0f
             }
-            if (activeStage == DecoderPriority.SOFTWARE) {
-                if (timeSinceLastSeek < 60L) {
-                    player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
-                } else {
-                    player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
-                }
-            } else {
-                player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
-            }
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
         } else {
             preScrubVolume?.let { savedVol ->
                 player.volume = savedVol
