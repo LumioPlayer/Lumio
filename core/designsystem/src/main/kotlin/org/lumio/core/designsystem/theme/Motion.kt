@@ -73,7 +73,7 @@ object LumioMotion {
             visibilityThreshold = visibilityThreshold,
         )
 
-    // Navigation transitions (Layered push with subtle parallax and synchronized easing)
+    // Navigation transitions (Layered push with subtle parallax and quick fade exit to prevent bleed)
     fun screenEnter(): EnterTransition =
         slideInHorizontally(
             initialOffsetX = { it },
@@ -84,18 +84,24 @@ object LumioMotion {
         slideOutHorizontally(
             targetOffsetX = { -(it * 0.20f).toInt() },
             animationSpec = tween(DurationStandard, easing = SmoothStandard),
+        ) + fadeOut(
+            animationSpec = tween(120, easing = LinearEasing),
         )
 
     fun screenPopEnter(): EnterTransition =
         slideInHorizontally(
             initialOffsetX = { -(it * 0.20f).toInt() },
             animationSpec = tween(DurationStandard, easing = SmoothStandard),
+        ) + fadeIn(
+            animationSpec = tween(240, easing = SmoothStandard),
         )
 
     fun screenPopExit(): ExitTransition =
         slideOutHorizontally(
             targetOffsetX = { it },
             animationSpec = tween(DurationStandard, easing = SmoothStandard),
+        ) + fadeOut(
+            animationSpec = tween(180, easing = LinearEasing),
         )
 
     // ViewMode Morph Spec (Grid <-> List <-> Detailed)

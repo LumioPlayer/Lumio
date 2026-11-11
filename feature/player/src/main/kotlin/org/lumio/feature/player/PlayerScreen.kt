@@ -898,8 +898,14 @@ fun PlayerScreen(
             lastOrientedMediaId = currentMediaId
             try {
                 if (!isInPip && activity?.isInPictureInPictureMode != true) {
-                    // Respect the user's sensor and system settings without hostile orientation locks
-                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    val targetOrientation = if (effW > effH) {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    } else if (effH > effW) {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                    activity?.requestedOrientation = targetOrientation
                 }
             } catch (_: Throwable) {}
         }

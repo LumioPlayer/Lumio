@@ -19,7 +19,7 @@ fun LumioScreen(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val backgroundColor = if (hasCustomBackdrop) {
-        LumioTheme.colors.background.copy(alpha = 0.94f)
+        androidx.compose.ui.graphics.Color.Transparent
     } else {
         LumioTheme.colors.background
     }
