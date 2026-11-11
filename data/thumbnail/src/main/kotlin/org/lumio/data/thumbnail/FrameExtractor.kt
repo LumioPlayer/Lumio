@@ -6,10 +6,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.lumio.core.common.PlaybackActivityGate
 import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.logging.LumioLog
@@ -29,11 +29,8 @@ class FrameExtractor @Inject constructor(
      * Extracts a representative video frame at approximately 10% into the duration
      * to avoid opening black screens or title slates.
      *
-     * Waiting for the single decode slot is cancellable, so a request that scrolled away while
-     * queued is dropped and never decoded. Once decoding starts it runs to completion and the
-     * resulting frame is passed to [onFrameExtracted] before this returns — the cache write happens
-     * inside that uninterruptible region, so an in-flight decode is persisted even if the surface
-     * requesting it goes away mid-scroll.
+     * Waiting for the single decode slot and frame decoding are cooperatively cancellable,
+     * so requests that scrolled away or during active video playback are dropped immediately.
      */
     suspend fun extractFrame(
         uri: Uri,
@@ -41,33 +38,36 @@ class FrameExtractor @Inject constructor(
         targetHeight: Int = 270,
         onFrameExtracted: suspend (Bitmap) -> Unit = {},
     ): Bitmap? = withContext(ioDispatcher) extraction@{
-        if (org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive) {
+        if (PlaybackActivityGate.isVideoPlaybackActive) {
             LumioLog.d(TAG, "Frame extraction skipped: video playback is active for $uri")
             return@extraction null
         }
         extractionSemaphore.withPermit {
-            withContext(NonCancellable) decode@{
-                if (org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive) {
-                    LumioLog.d(TAG, "Frame extraction gated during lock acquisition: video playback is active for $uri")
-                    return@decode null
-                }
-                val startTime = System.currentTimeMillis()
-                LumioLog.d(TAG, "Frame extraction started for $uri (target: ${targetWidth}x$targetHeight)")
-                val bitmap = decodeFrame(uri, targetWidth, targetHeight, startTime)
-                if (bitmap != null) {
-                    try {
-                        onFrameExtracted(bitmap)
-                    } catch (e: Exception) {
-                        LumioLog.w(TAG, "Failed to persist extracted frame for $uri: ${e.message}")
-                    }
-                }
-                bitmap
+            if (PlaybackActivityGate.isVideoPlaybackActive) {
+                LumioLog.d(TAG, "Frame extraction gated during lock acquisition: video playback is active for $uri")
+                return@extraction null
             }
+            val startTime = System.currentTimeMillis()
+            LumioLog.d(TAG, "Frame extraction started for $uri (target: ${targetWidth}x$targetHeight)")
+            val bitmap = decodeFrame(uri, targetWidth, targetHeight, startTime)
+            if (bitmap != null) {
+                try {
+                    onFrameExtracted(bitmap)
+                } catch (e: Exception) {
+                    LumioLog.w(TAG, "Failed to persist extracted frame for $uri: ${e.message}")
+                }
+            }
+            bitmap
         }
     }
 
     /** Blocking native decode. Callers must already hold [extractionSemaphore]. */
     private fun decodeFrame(uri: Uri, targetWidth: Int, targetHeight: Int, startTime: Long): Bitmap? {
+        if (PlaybackActivityGate.isVideoPlaybackActive) {
+            LumioLog.d(TAG, "Frame extraction aborted: video playback is active for $uri")
+            return null
+        }
+
         if (uri.scheme == "content") {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 try {
@@ -103,6 +103,11 @@ class FrameExtractor @Inject constructor(
             }
         }
 
+        if (PlaybackActivityGate.isVideoPlaybackActive) {
+            LumioLog.d(TAG, "Frame extraction aborted before retriever setup: video playback is active for $uri")
+            return null
+        }
+
         val isVideoFile = isVideo(uri)
         val retriever = MediaMetadataRetriever()
         return try {
@@ -110,6 +115,11 @@ class FrameExtractor @Inject constructor(
                 retriever.setDataSource(uri.path)
             } else {
                 retriever.setDataSource(context, uri)
+            }
+
+            if (PlaybackActivityGate.isVideoPlaybackActive) {
+                LumioLog.d(TAG, "Frame extraction aborted after setDataSource: video playback is active for $uri")
+                return null
             }
 
             if (!isVideoFile) {
@@ -150,6 +160,11 @@ class FrameExtractor @Inject constructor(
                 }
             }
 
+            if (PlaybackActivityGate.isVideoPlaybackActive) {
+                LumioLog.d(TAG, "Frame extraction aborted before video frame decode: video playback is active for $uri")
+                return null
+            }
+
             // Extract video frame at 10% duration
             val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             val durationMs = durationStr?.toLongOrNull() ?: 0L
@@ -157,6 +172,11 @@ class FrameExtractor @Inject constructor(
                 (durationMs / 10) * 1000L // 10% into video
             } else {
                 1_000_000L // 1 second
+            }
+
+            if (PlaybackActivityGate.isVideoPlaybackActive) {
+                LumioLog.d(TAG, "Frame extraction aborted before getScaledFrameAtTime: video playback is active for $uri")
+                return null
             }
 
             val frame = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {

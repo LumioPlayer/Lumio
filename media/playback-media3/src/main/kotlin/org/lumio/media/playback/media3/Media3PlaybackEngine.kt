@@ -83,8 +83,8 @@ private const val ACTION_NOTIFICATION_DISMISSED = "androidx.media3.session.actio
 private const val POSITION_TICK_MS = 200L
 private const val RELEASE_TIMEOUT_MS = 2_000L
 private const val SURFACE_HANDOFF_TIMEOUT_MS = 1_500L
-private const val FIRST_FRAME_WINDOW_MS = 5_000L
-private const val FIRST_FRAME_WINDOWS = 6
+private const val FIRST_FRAME_WINDOW_MS = 1_500L
+private const val FIRST_FRAME_WINDOWS = 3
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
@@ -372,6 +372,7 @@ class Media3PlaybackEngine @Inject constructor(
                 }
             }
         }
+            .forceEnableMediaCodecAsynchronousQueueing()
             .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
             .setAllowedVideoJoiningTimeMs(DefaultRenderersFactory.DEFAULT_ALLOWED_VIDEO_JOINING_TIME_MS)
@@ -392,9 +393,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMatroskaExtractorFlags(0)
-            .setMp4ExtractorFlags(
-                androidx.media3.extractor.mp4.Mp4Extractor.FLAG_READ_SEF_DATA,
-            )
+            .setMp4ExtractorFlags(0)
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
         val upstreamDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(upstreamDataSourceFactory, extractorsFactory)
@@ -1183,6 +1182,8 @@ class Media3PlaybackEngine @Inject constructor(
         queue: List<org.lumio.core.model.media.MediaItem>,
         startPosition: Duration,
     ) = kotlinx.coroutines.withContext(mainDispatcher) {
+        PlaybackActivityGate.isVideoPlaybackActive = !item.isAudio
+        PlaybackActivityGate.isPlaybackActive = true
         loadStartTimeMs = System.currentTimeMillis()
         _currentMedia.value = item
         _isAudioOnlyMode.value = item.isAudio
@@ -1833,7 +1834,7 @@ class Media3PlaybackEngine @Inject constructor(
         if (stageRebuildRequested || desiredStage != activeStage) return true // a switch is already pending
 
         val stage = activeStage
-        if (stage == DecoderPriority.HARDWARE && kind != DecoderFailureKind.TRANSIENT) {
+        if (stage == DecoderPriority.HARDWARE && kind == DecoderFailureKind.UNSUPPORTED) {
             lastVideoFormat?.let { decoderOutcomes.recordHardwareFailure(DecoderOutcomeStore.keyFor(it)) }
         }
 
