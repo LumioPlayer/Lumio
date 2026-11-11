@@ -1,6 +1,7 @@
 package org.lumio.feature.library
 
 import androidx.compose.ui.graphics.Color
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -196,13 +197,13 @@ fun SearchScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-            .statusBarsPadding()
-            .padding(top = 8.dp),
-    ) {
+    LumioScreen(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = 8.dp),
+        ) {
         // Sleek Minimalist Search Bar (M3 Expressive)
         Surface(
             shape = CircleShape,
@@ -612,4 +613,5 @@ fun SearchScreen(
             }
         }
     }
+}
 }
