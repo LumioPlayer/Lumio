@@ -28,21 +28,25 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +79,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.card.MediaDetailedListItem
+import org.lumio.core.designsystem.component.card.MediaListItem
+import org.lumio.core.designsystem.component.chip.LumioPillFilterChip
 import org.lumio.core.designsystem.component.screen.LumioScreen
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
@@ -81,6 +89,9 @@ import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
+import org.lumio.core.designsystem.theme.tactilePressEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.repository.MediaRepository
@@ -202,6 +213,7 @@ fun FavoritesScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
+    var viewMode by rememberSaveable { mutableStateOf("GRID") }
     var selectedFilter by remember { mutableStateOf(FavoriteMediaFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchVisible by remember { mutableStateOf(false) }
@@ -257,6 +269,27 @@ fun FavoritesScreen(
                                 tint = if (isSearchVisible) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                             )
                         }
+
+                        IconButton(
+                            onClick = {
+                                viewMode = when (viewMode) {
+                                    "GRID" -> "LIST"
+                                    "LIST" -> "DETAILED"
+                                    else -> "GRID"
+                                }
+                            },
+                        ) {
+                            val icon = when (viewMode) {
+                                "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                                "DETAILED" -> Icons.Default.ViewStream
+                                else -> Icons.Default.GridView
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = "Toggle View Mode",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
                     }
                 },
             )
@@ -301,55 +334,27 @@ fun FavoritesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
+                    LumioPillFilterChip(
                         selected = selectedFilter == FavoriteMediaFilter.ALL,
                         onClick = { selectedFilter = FavoriteMediaFilter.ALL },
-                        label = { Text("All (${items.size})", style = LumioTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = LumioTheme.colors.primary,
-                            selectedLabelColor = LumioTheme.colors.onPrimary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selectedFilter == FavoriteMediaFilter.ALL,
-                            borderColor = LumioTheme.colors.outlineVariant,
-                            selectedBorderColor = Color.Transparent,
-                        ),
+                        label = "All (${items.size})",
                     )
-                    FilterChip(
+                    LumioPillFilterChip(
                         selected = selectedFilter == FavoriteMediaFilter.VIDEOS,
                         onClick = { selectedFilter = FavoriteMediaFilter.VIDEOS },
-                        label = { Text("Videos ($videoCount)", style = LumioTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = LumioTheme.colors.primary,
-                            selectedLabelColor = LumioTheme.colors.onPrimary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selectedFilter == FavoriteMediaFilter.VIDEOS,
-                            borderColor = LumioTheme.colors.outlineVariant,
-                            selectedBorderColor = Color.Transparent,
-                        ),
+                        label = "Videos ($videoCount)",
                     )
-                    FilterChip(
+                    LumioPillFilterChip(
                         selected = selectedFilter == FavoriteMediaFilter.AUDIO,
                         onClick = { selectedFilter = FavoriteMediaFilter.AUDIO },
-                        label = { Text("Audio ($audioCount)", style = LumioTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = LumioTheme.colors.primary,
-                            selectedLabelColor = LumioTheme.colors.onPrimary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selectedFilter == FavoriteMediaFilter.AUDIO,
-                            borderColor = LumioTheme.colors.outlineVariant,
-                            selectedBorderColor = Color.Transparent,
-                        ),
+                        label = "Audio ($audioCount)",
                     )
                 }
 
                 // Play All & Shuffle Buttons
                 if (filteredItems.isNotEmpty()) {
+                    val playAllInteractionSource = remember { MutableInteractionSource() }
+                    val shuffleInteractionSource = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -365,7 +370,9 @@ fun FavoritesScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .height(44.dp)
+                                .tactilePressEffect(playAllInteractionSource, pressedScale = LumioMotion.ButtonPressScale),
+                            interactionSource = playAllInteractionSource,
                             shape = LumioTheme.customShapes.pill,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = LumioTheme.colors.primary,
@@ -390,7 +397,9 @@ fun FavoritesScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .height(44.dp)
+                                .tactilePressEffect(shuffleInteractionSource, pressedScale = LumioMotion.ButtonPressScale),
+                            interactionSource = shuffleInteractionSource,
                             shape = LumioTheme.customShapes.pill,
                             border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -420,6 +429,68 @@ fun FavoritesScreen(
                         actionLabel = "Clear Filter",
                         onActionClick = { searchQuery = "" },
                     )
+                } else if (viewMode == "LIST") {
+                    LazyColumn(
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = LumioTheme.spacing.space8,
+                            bottom = 16.dp + LumioTheme.miniPlayerPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (selectedItemIds.isNotEmpty()) 80.dp else 0.dp,
+                        ),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(filteredItems, key = { it.id }) { item ->
+                            val isSelected = item.id in selectedItemIds
+                            MediaListItem(
+                                mediaItem = item,
+                                onClick = { clickedItem ->
+                                    if (selectedItemIds.isNotEmpty()) {
+                                        selectedItemIds = if (isSelected) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                    } else {
+                                        onMediaClick(clickedItem)
+                                    }
+                                },
+                                onLongClick = { clickedItem ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedItemIds = if (isSelected) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                },
+                                isSelected = isSelected,
+                                onMoreClick = { onToggleFavorite(item.id) },
+                            )
+                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                        }
+                    }
+                } else if (viewMode == "DETAILED") {
+                    LazyColumn(
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = LumioTheme.spacing.space8,
+                            bottom = 16.dp + LumioTheme.miniPlayerPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (selectedItemIds.isNotEmpty()) 80.dp else 0.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(filteredItems, key = { it.id }) { item ->
+                            val isSelected = item.id in selectedItemIds
+                            MediaDetailedListItem(
+                                mediaItem = item,
+                                onClick = { clickedItem ->
+                                    if (selectedItemIds.isNotEmpty()) {
+                                        selectedItemIds = if (isSelected) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                    } else {
+                                        onMediaClick(clickedItem)
+                                    }
+                                },
+                                onLongClick = { clickedItem ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedItemIds = if (isSelected) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                },
+                                isSelected = isSelected,
+                                onMoreClick = { onToggleFavorite(item.id) },
+                            )
+                        }
+                    }
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(160.dp),

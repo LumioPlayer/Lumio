@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -248,7 +249,8 @@ fun FolderRoute(
 
     val items by viewModel.items.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val positions by viewModel.positions.collectAsStateWithLifecycle()
+    // Read positions per item so a position update recomposes only the affected row.
+    val positions = viewModel.positions.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -316,7 +318,7 @@ fun FolderScreen(
     onDeleteMedia: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    positions: Map<String, PlaybackPosition> = emptyMap(),
+    positions: State<Map<String, PlaybackPosition>>,
     playlists: List<Playlist> = emptyList(),
     onPlayAsAudio: (MediaItem) -> Unit = {},
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
@@ -540,7 +542,7 @@ fun FolderScreen(
                             selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                         },
                         isSelected = item.id in selectedItemIds,
-                        position = positions[item.id] ?: positions[item.path],
+                        position = positions.value[item.id] ?: positions.value[item.path],
                         format = CardFormat.LANDSCAPE,
                         modifier = Modifier.fillMaxWidth(),
                     )

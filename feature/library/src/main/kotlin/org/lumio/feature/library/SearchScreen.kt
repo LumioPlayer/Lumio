@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,7 @@ import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.SearchSkeleton
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.model.playback.PlaybackPosition
 
 private val QUICK_SEARCH_TAGS = listOf(
     "Hi-Res Audio",
@@ -112,6 +114,8 @@ fun SearchRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    // Positions tracked separately from uiState so progress updates don't re-run search scoring.
+    val positions = viewModel.positions.collectAsStateWithLifecycle()
 
     LaunchedEffect(initialQuery, initialFilter) {
         if (initialQuery.isNotBlank() && uiState.query.isBlank()) {
@@ -133,6 +137,7 @@ fun SearchRoute(
     SearchScreen(
         uiState = uiState,
         viewMode = viewMode,
+        positions = positions,
         onQueryChange = viewModel::onQueryChange,
         onFilterSelect = viewModel::onFilterSelect,
         onClearQuery = viewModel::clearQuery,
@@ -158,6 +163,7 @@ fun SearchRoute(
 fun SearchScreen(
     uiState: SearchUiState,
     viewMode: String,
+    positions: State<Map<String, PlaybackPosition>>,
     onQueryChange: (String) -> Unit,
     onFilterSelect: (SearchFilter) -> Unit,
     onClearQuery: () -> Unit,
@@ -574,7 +580,7 @@ fun SearchScreen(
                             MediaListItem(
                                 mediaItem = item,
                                 onClick = onMediaClick,
-                                position = uiState.positions[item.id] ?: uiState.positions[item.path],
+                                position = positions.value[item.id] ?: positions.value[item.path],
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                         }
@@ -597,7 +603,7 @@ fun SearchScreen(
                             MediaCard(
                                 mediaItem = item,
                                 onClick = onMediaClick,
-                                position = uiState.positions[item.id] ?: uiState.positions[item.path],
+                                position = positions.value[item.id] ?: positions.value[item.path],
                                 format = format,
                             )
                         }

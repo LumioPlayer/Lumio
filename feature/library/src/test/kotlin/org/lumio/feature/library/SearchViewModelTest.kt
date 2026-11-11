@@ -7,7 +7,10 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -70,8 +73,20 @@ class SearchViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /**
+     * `uiState` is a cold `stateIn(WhileSubscribed)` flow — its upstream only runs while it has
+     * a collector (matching the other library ViewModels). Tests must therefore actively collect
+     * it for `.value` to advance past the initial state.
+     */
+    private fun TestScope.collectUiState() {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect { }
+        }
+    }
+
     @Test
     fun initialQuery_isDebouncedAndRanksMatchingItems() = runTest(testDispatcher) {
+        collectUiState()
         advanceUntilIdle()
 
         viewModel.onQueryChange("Queen")
@@ -85,6 +100,7 @@ class SearchViewModelTest {
 
     @Test
     fun filter_videos_excludesAudioResults() = runTest(testDispatcher) {
+        collectUiState()
         advanceUntilIdle()
 
         viewModel.onFilterSelect(SearchFilter.VIDEOS)
@@ -99,6 +115,7 @@ class SearchViewModelTest {
 
     @Test
     fun filter_audio_excludesVideoResults() = runTest(testDispatcher) {
+        collectUiState()
         advanceUntilIdle()
 
         viewModel.onFilterSelect(SearchFilter.AUDIO)
@@ -113,6 +130,7 @@ class SearchViewModelTest {
 
     @Test
     fun recentSearches_trackingWorksCorrectly() = runTest(testDispatcher) {
+        collectUiState()
         advanceUntilIdle()
 
         viewModel.saveSearchQuery("Hans Zimmer")
@@ -133,6 +151,7 @@ class SearchViewModelTest {
 
     @Test
     fun clearQuery_immediatelyResetsResults() = runTest(testDispatcher) {
+        collectUiState()
         advanceUntilIdle()
 
         viewModel.onQueryChange("Inception")

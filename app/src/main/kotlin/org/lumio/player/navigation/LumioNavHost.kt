@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -150,6 +151,7 @@ fun LumioApp(
         if (isAudio) {
             playerViewModel.loadMedia(item.id, callerMimeType = if (forceAudio == true) "audio/*" else null)
         } else {
+            playerViewModel.pause()
             sheetState.collapse(coroutineScope)
             org.lumio.player.PlayerActivity.start(context, item.id)
         }
@@ -223,7 +225,11 @@ fun LumioApp(
     val isPlayerScreen = currentRoute?.let { route ->
         route.contains(".Player") || (route.contains("Player") && !route.contains("Playlist"))
     } ?: false
-    val isAudioPlayerExpanded = sheetState.progress.value > 0.5f
+    // Derived so the shell (and the whole NavHost subtree) only re-composes when the sheet
+    // actually crosses the expansion threshold — not on every frame of the sheet animation.
+    val isAudioPlayerExpanded by remember {
+        derivedStateOf { sheetState.progress.value > 0.5f }
+    }
 
     val shouldSuppressMiniPlayer = isPlayerScreen ||
         currentRoute?.contains("Customize") == true ||
@@ -466,6 +472,15 @@ fun LumioApp(
                 HistoryRoute(
                     onMediaClick = { item -> handleMediaClick(item, null) },
                     onBackClick = { navController.popBackStack() },
+                    onExploreMedia = {
+                        navController.navigate(Route.Videos) {
+                            popUpTo(navController.graph.startDestinationId) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
 
@@ -621,6 +636,9 @@ private fun MainTabsScreen(
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,
+            // Keep only the visible tab composed. Pre-composing neighbours meant three whole
+            // library screens (each a grid of thumbnails) ran their thumbnail pipelines at once,
+            // tripling decode work and heap use during scroll.
             beyondViewportPageCount = 0,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
@@ -640,7 +658,6 @@ private fun MainTabsScreen(
                     fromFolders = previousPage == 0,
                     onMediaClick = { item -> onMediaClick(item, false) },
                     onPlayAsAudio = { item -> onMediaClick(item, true) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = null)) },
                     onStreamClick = { navController.navigate(Route.Streams) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
@@ -650,7 +667,6 @@ private fun MainTabsScreen(
                 2 -> AudioRoute(
                     fromFolders = previousPage == 0,
                     onMediaClick = { item -> onMediaClick(item, true) },
-                    onFolderClick = { folder -> navController.navigate(Route.Folder(folder.id, folder.name)) },
                     onSearchClick = { query -> navController.navigate(Route.Search(initialQuery = query ?: "", filter = "AUDIO")) },
                     onStreamClick = { navController.navigate(Route.Streams) },
                     onSettingsClick = { navController.navigate(Route.Settings) },

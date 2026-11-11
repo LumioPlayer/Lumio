@@ -92,32 +92,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.chip.LumioSegmentedControl
-import org.lumio.core.designsystem.component.card.FolderCard
-import org.lumio.core.designsystem.component.card.FolderDetailedListItem
-import org.lumio.core.designsystem.component.card.FolderListItem
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.card.MediaDetailedListItem
 import org.lumio.core.designsystem.component.card.MediaListItem
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
-import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.LumioTheme
-import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.model.playlist.Playlist
@@ -176,32 +173,13 @@ class AudioViewModel @Inject constructor(
     val allSongs: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isAudio } }
         .onEach { _isLoading.value = false }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = initialSongs,
         )
-
-    val audioFolders: StateFlow<List<Folder>> = combine(
-        allSongs,
-        mediaRepository.getFolders(),
-    ) { songs, folders ->
-        val audioFolderPaths = songs.mapNotNull {
-            val path = it.path.ifBlank { it.uri }
-            File(path).parent
-        }.toSet()
-        folders.filter { folder ->
-            folder.path in audioFolderPaths || songs.any { it.path.startsWith(folder.path) }
-        }.map { folder ->
-            val previews = songs.filter { it.folderId == folder.id || it.path.startsWith(folder.path) }
-                .take(3).map { it.uri.ifBlank { it.path } }
-            folder.copy(previewUris = previews)
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
 
     val albums: StateFlow<List<AlbumItem>> = allSongs.map { songs ->
         songs.groupBy { it.album?.takeIf { a -> a.isNotBlank() } ?: "Unknown Album" }
@@ -214,11 +192,14 @@ class AudioViewModel @Inject constructor(
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
 
     val artists: StateFlow<List<ArtistItem>> = allSongs.map { songs ->
         songs.groupBy { it.artist?.takeIf { a -> a.isNotBlank() } ?: "Unknown Artist" }
@@ -230,11 +211,14 @@ class AudioViewModel @Inject constructor(
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.musicViewMode }
@@ -243,19 +227,6 @@ class AudioViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = userDataRepository.getCachedPreferences().library.musicViewMode,
         )
-
-    val hiResCount: StateFlow<Int> = allSongs.map { songs ->
-        songs.count {
-            val ext = it.path.substringAfterLast('.', "").lowercase()
-            val isLosslessExt = ext in setOf("flac", "wav", "alac", "aiff", "dsd")
-            val isHighBitrate = (it.bitrate ?: 0) >= 320000
-            isLosslessExt || isHighBitrate
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = 0,
-    )
 
     fun selectCategory(category: String) {
         _selectedCategory.value = category
@@ -360,7 +331,6 @@ class AudioViewModel @Inject constructor(
 fun AudioRoute(
     fromFolders: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onStreamClick: () -> Unit = {},
@@ -372,7 +342,6 @@ fun AudioRoute(
     val songs by viewModel.allSongs.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
-    val audioFolders by viewModel.audioFolders.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -395,7 +364,6 @@ fun AudioRoute(
         songs = songs,
         albums = albums,
         artists = artists,
-        folders = audioFolders,
         playlists = playlists,
         categories = viewModel.categories,
         selectedCategory = selectedCategory,
@@ -404,7 +372,6 @@ fun AudioRoute(
         onCategorySelect = viewModel::selectCategory,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
-        onFolderClick = onFolderClick,
         onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
         onStreamClick = onStreamClick,
@@ -438,11 +405,10 @@ fun AudioRoute(
     )
 }
 
-@Deprecated("Use AudioRoute instead", ReplaceWith("AudioRoute(onMediaClick, onFolderClick, onSearchClick, onSettingsClick, onMediaDetailsClick, onSelectionModeActiveChanged, modifier, viewModel)"))
+@Deprecated("Use AudioRoute instead", ReplaceWith("AudioRoute(onMediaClick, onSearchClick, onSettingsClick, onMediaDetailsClick, onSelectionModeActiveChanged, modifier, viewModel)"))
 @Composable
 fun MusicRoute(
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
@@ -451,7 +417,6 @@ fun MusicRoute(
     viewModel: AudioViewModel = hiltViewModel(),
 ) = AudioRoute(
     onMediaClick = onMediaClick,
-    onFolderClick = onFolderClick,
     onSearchClick = onSearchClick,
     onSettingsClick = onSettingsClick,
     onMediaDetailsClick = onMediaDetailsClick,
@@ -466,7 +431,6 @@ fun AudioScreen(
     songs: List<MediaItem>,
     albums: List<AlbumItem>,
     artists: List<ArtistItem>,
-    folders: List<Folder>,
     playlists: List<Playlist> = emptyList(),
     categories: List<String>,
     selectedCategory: String,
@@ -475,7 +439,6 @@ fun AudioScreen(
     onCategorySelect: (String) -> Unit,
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onStreamClick: () -> Unit = {},
@@ -509,8 +472,6 @@ fun AudioScreen(
     val albumsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val artistsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val artistsListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val foldersListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val foldersGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val songsListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val songsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val context = LocalContext.current
@@ -573,16 +534,6 @@ fun AudioScreen(
             }
         } else {
             artists
-        }
-    }
-    val displayedFolders = remember(folders, isSearchActive, searchQuery) {
-        if (isSearchActive && searchQuery.isNotBlank()) {
-            val q = searchQuery.trim()
-            folders.filter {
-                it.name.contains(q, ignoreCase = true)
-            }
-        } else {
-            folders
         }
     }
 
@@ -1159,70 +1110,6 @@ fun AudioScreen(
                                     },
                                 )
                                 HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                            }
-                        }
-                    }
-                }
-                "Folders" -> {
-                    if (displayedFolders.isEmpty()) {
-                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No folders matching '$searchQuery'" else "No folders containing audio files found on this device."
-                        EmptyState(
-                            title = "No Audio Folders",
-                            description = emptySub,
-                        )
-                    } else {
-                        when (viewMode) {
-                            "LIST" -> {
-                                LazyColumn(
-                                    state = foldersListState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(displayedFolders, key = { it.id }, contentType = { "folder_item" }) { folder ->
-                                        FolderListItem(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            "DETAILED" -> {
-                                LazyColumn(
-                                    state = foldersListState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_item" }) { folder ->
-                                        FolderDetailedListItem(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            else -> {
-                                LazyVerticalGrid(
-                                    state = foldersGridState,
-                                    columns = GridCells.Adaptive(150.dp),
-                                    contentPadding = PaddingValues(
-                                        start = LumioTheme.spacing.marginMobile,
-                                        end = LumioTheme.spacing.marginMobile,
-                                        top = 8.dp,
-                                        bottom = 168.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
-                                        FolderCard(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                        )
-                                    }
-                                }
                             }
                         }
                     }

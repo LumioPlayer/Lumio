@@ -83,6 +83,7 @@ import java.io.File
 import java.util.Calendar
 import javax.inject.Inject
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 data class HistoryUiState(
     val items: List<MediaItem> = emptyList(),
@@ -115,7 +116,8 @@ class HistoryViewModel @Inject constructor(
             val sameType = listToPlay.filter { if (targetItem.isAudio) it.isAudio else it.isVideo }
             val effectiveTargetIndex = sameType.indexOfFirst { it.id == targetItem.id }.coerceAtLeast(0)
             if (sameType.isNotEmpty()) {
-                playbackEngine.load(sameType[effectiveTargetIndex], sameType, Duration.ZERO)
+                val resumeMs = uiState.value.positions[targetItem.id]?.positionMs ?: 0L
+                playbackEngine.load(sameType[effectiveTargetIndex], sameType, resumeMs.milliseconds)
                 playbackEngine.play()
             }
             onReady()
@@ -146,6 +148,7 @@ class HistoryViewModel @Inject constructor(
 fun HistoryRoute(
     onMediaClick: (MediaItem) -> Unit,
     onBackClick: () -> Unit = {},
+    onExploreMedia: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
@@ -164,6 +167,7 @@ fun HistoryRoute(
         onRemoveHistoryItems = viewModel::removeHistoryItems,
         onClearHistory = viewModel::clearHistory,
         onBackClick = onBackClick,
+        onExploreMedia = onExploreMedia,
         modifier = modifier,
     )
 }
@@ -177,6 +181,7 @@ fun HistoryScreen(
     onRemoveHistoryItems: (Set<String>) -> Unit = {},
     onClearHistory: () -> Unit,
     onBackClick: () -> Unit = {},
+    onExploreMedia: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -233,8 +238,8 @@ fun HistoryScreen(
                 EmptyState(
                     title = "No watch history",
                     description = "Videos and media you watch will appear here with your saved playback positions.",
-                    actionLabel = "Explore Library",
-                    onActionClick = onBackClick,
+                    actionLabel = "Explore Media",
+                    onActionClick = onExploreMedia,
                 )
             } else {
                 if (!isSelectionMode) {

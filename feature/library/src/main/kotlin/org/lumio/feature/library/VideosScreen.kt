@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,11 +77,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -88,22 +92,17 @@ import kotlinx.coroutines.launch
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.chip.LumioPillFilterChip
-import org.lumio.core.designsystem.component.card.FolderCard
-import org.lumio.core.designsystem.component.card.FolderDetailedListItem
-import org.lumio.core.designsystem.component.card.FolderListItem
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.card.MediaDetailedListItem
 import org.lumio.core.designsystem.component.card.MediaListItem
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
-import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.designsystem.theme.LumioMotion
 import androidx.compose.animation.AnimatedContent
-import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.model.playlist.Playlist
@@ -156,6 +155,10 @@ fun shareMediaItems(context: Context, items: List<MediaItem>) {
     } catch (_: Exception) {}
 }
 
+// Compiled once — previously recompiled for every video on every list emission.
+private val SEASON_EPISODE_REGEX = Regex("""s\d{1,2}e\d{1,2}""")
+private val EPISODE_PATTERN_REGEX = Regex("""\d{1,2}x\d{1,2}""")
+
 @HiltViewModel
 class VideosViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
@@ -175,6 +178,8 @@ class VideosViewModel @Inject constructor(
     val allVideos: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isVideo } }
         .onEach { _isLoading.value = false }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -187,27 +192,6 @@ class VideosViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyMap(),
         )
-
-    val videoFolders: StateFlow<List<Folder>> = combine(
-        allVideos,
-        mediaRepository.getFolders(),
-    ) { videos, folders ->
-        val videoFolderPaths = videos.mapNotNull {
-            val path = it.path.ifBlank { it.uri }
-            File(path).parent
-        }.toSet()
-        folders.filter { folder ->
-            folder.path in videoFolderPaths || videos.any { it.path.startsWith(folder.path) }
-        }.map { folder ->
-            val previews = videos.filter { it.folderId == folder.id || it.path.startsWith(folder.path) }
-                .take(3).map { it.uri.ifBlank { it.path } }
-            folder.copy(previewUris = previews)
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.videoViewMode }
@@ -231,19 +215,22 @@ class VideosViewModel @Inject constructor(
             "Shows" -> videos.filter {
                 val title = it.title.lowercase()
                 val path = it.path.lowercase()
-                title.contains(Regex("""s\d{1,2}e\d{1,2}""")) ||
-                    title.contains(Regex("""\d{1,2}x\d{1,2}""")) ||
+                title.contains(SEASON_EPISODE_REGEX) ||
+                    title.contains(EPISODE_PATTERN_REGEX) ||
                     path.contains("/shows/") ||
                     path.contains("/tv/") ||
                     path.contains("/series/")
             }
             else -> videos
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = initialVideos,
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = initialVideos,
+        )
 
     fun selectCategory(category: String) {
         _selectedCategory.value = category
@@ -348,7 +335,6 @@ class VideosViewModel @Inject constructor(
 fun VideosRoute(
     fromFolders: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
@@ -359,8 +345,9 @@ fun VideosRoute(
     viewModel: VideosViewModel = hiltViewModel(),
 ) {
     val videos by viewModel.filteredVideos.collectAsStateWithLifecycle()
-    val videoFolders by viewModel.videoFolders.collectAsStateWithLifecycle()
-    val positions by viewModel.positions.collectAsStateWithLifecycle()
+    // Keep playback positions as a State and read it per item, so a position update
+    // recomposes only the affected row instead of the whole screen.
+    val positions = viewModel.positions.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -381,7 +368,6 @@ fun VideosRoute(
     VideosScreen(
         fromFolders = fromFolders,
         videos = videos,
-        folders = videoFolders,
         positions = positions,
         playlists = playlists,
         categories = viewModel.categories,
@@ -391,7 +377,6 @@ fun VideosRoute(
         onCategorySelect = viewModel::selectCategory,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
-        onFolderClick = onFolderClick,
         onSearchClick = onSearchClick,
         onStreamClick = onStreamClick,
         onSettingsClick = onSettingsClick,
@@ -429,8 +414,7 @@ fun VideosRoute(
 fun VideosScreen(
     fromFolders: Boolean = false,
     videos: List<MediaItem>,
-    folders: List<Folder>,
-    positions: Map<String, PlaybackPosition>,
+    positions: State<Map<String, PlaybackPosition>>,
     playlists: List<Playlist> = emptyList(),
     categories: List<String>,
     selectedCategory: String,
@@ -439,7 +423,6 @@ fun VideosScreen(
     onCategorySelect: (String) -> Unit,
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
     onSearchClick: (String?) -> Unit,
     onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
@@ -506,17 +489,6 @@ fun VideosScreen(
             }
         } else {
             videos
-        }
-    }
-
-    val displayedFolders = remember(folders, isSearchActive, searchQuery) {
-        if (isSearchActive && searchQuery.isNotBlank()) {
-            val q = searchQuery.trim()
-            folders.filter {
-                it.name.contains(q, ignoreCase = true)
-            }
-        } else {
-            folders
         }
     }
 
@@ -640,9 +612,8 @@ fun VideosScreen(
                 shareMediaItems(context, listOf(item))
             },
             onAddToPlaylist = {
-                val target = activeBottomSheetItem
                 activeBottomSheetItem = null
-                playlistTargetItem = target
+                playlistTargetItem = item
             },
             onRename = {
                 activeBottomSheetItem = null
@@ -654,14 +625,12 @@ fun VideosScreen(
                 org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onDelete = {
-                val target = activeBottomSheetItem
                 activeBottomSheetItem = null
-                if (target != null) onDeleteMediaItem(target)
+                onDeleteMediaItem(item)
             },
             onDetails = {
-                val target = activeBottomSheetItem
                 activeBottomSheetItem = null
-                if (target != null) onMediaDetailsClick(target)
+                onMediaDetailsClick(item)
             },
         )
     }
@@ -822,83 +791,8 @@ fun VideosScreen(
             },
             label = "videoCategoryContent",
         ) { category ->
-            val isFoldersTab = category == "Folders"
-
-            if (isLoading && displayedVideos.isEmpty() && displayedFolders.isEmpty()) {
-                if (isFoldersTab) {
-                    FoldersSkeleton(viewMode = viewMode)
-                } else {
-                    MediaListItemSkeleton()
-                }
-            } else if (isFoldersTab) {
-                if (displayedFolders.isEmpty()) {
-                    val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No folders matching '$searchQuery'" else "No folders containing video files found on this device."
-                    EmptyState(
-                        title = "No Video Folders",
-                        description = emptySubtitle,
-                    )
-                } else {
-                    AnimatedContent(
-                        targetState = viewMode,
-                        transitionSpec = { LumioMotion.viewModeTransitionSpec },
-                        label = "videoFoldersViewMode",
-                    ) { mode ->
-                        when (mode) {
-                            "LIST" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(displayedFolders, key = { it.id }, contentType = { "folder_list_item" }) { folder ->
-                                        FolderListItem(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                            modifier = Modifier.animateItem(),
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            "DETAILED" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(displayedFolders, key = { it.id }, contentType = { "folder_detailed_list_item" }) { folder ->
-                                        FolderDetailedListItem(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                            modifier = Modifier.animateItem(),
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            else -> {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(150.dp),
-                                    contentPadding = PaddingValues(
-                                        start = LumioTheme.spacing.marginMobile,
-                                        end = LumioTheme.spacing.marginMobile,
-                                        top = 8.dp,
-                                        bottom = 168.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(displayedFolders, key = { it.id }, contentType = { "folder_card" }) { folder ->
-                                        FolderCard(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                            modifier = Modifier.animateItem(),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if (isLoading && displayedVideos.isEmpty()) {
+                MediaListItemSkeleton()
             } else {
                 if (displayedVideos.isEmpty()) {
                     val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos matching '$category' found on this device."
@@ -933,7 +827,7 @@ fun VideosScreen(
                                             },
                                             isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
-                                            position = positions[item.id],
+                                            position = positions.value[item.id],
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                     }
@@ -959,7 +853,7 @@ fun VideosScreen(
                                             },
                                             isSelected = item.id in selectedItemIds,
                                             onMoreClick = { activeBottomSheetItem = item },
-                                            position = positions[item.id],
+                                            position = positions.value[item.id],
                                         )
                                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
                                     }
@@ -991,9 +885,10 @@ fun VideosScreen(
                                             onLongClick = { longClickedItem ->
                                                 selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
                                             },
+                                            onMoreClick = { activeBottomSheetItem = item },
                                             isSelected = item.id in selectedItemIds,
                                             format = CardFormat.LANDSCAPE,
-                                            position = positions[item.id],
+                                            position = positions.value[item.id],
                                         )
                                     }
                                 }

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.lumio.core.model.playback.PlaybackPosition
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -141,6 +142,13 @@ class ProfileViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),
+        )
+
+    val playbackPositions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
         )
 
     init {
@@ -229,11 +237,13 @@ fun ProfileRoute(
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val stats by viewModel.libraryStats.collectAsStateWithLifecycle()
     val recentHistory by viewModel.recentWatchHistory.collectAsStateWithLifecycle()
+    val playbackPositions by viewModel.playbackPositions.collectAsStateWithLifecycle()
 
     ProfileScreen(
         preferences = prefs,
         stats = stats,
         recentHistory = recentHistory,
+        playbackPositions = playbackPositions,
         onUpdateProfile = viewModel::updateProfile,
         onSetCoverImageUri = viewModel::setCoverImageUri,
         onSetAvatarFrameId = viewModel::setAvatarFrameId,
@@ -261,6 +271,7 @@ fun ProfileScreen(
     preferences: UserPreferences,
     stats: LibraryStats = LibraryStats(),
     recentHistory: List<MediaItem> = emptyList(),
+    playbackPositions: Map<String, PlaybackPosition> = emptyMap(),
     onUpdateProfile: (username: String, avatarId: String, customAvatarUri: String?) -> Unit,
     onSetCoverImageUri: (String?) -> Unit = {},
     onSetAvatarFrameId: (String) -> Unit = {},
@@ -370,6 +381,7 @@ fun ProfileScreen(
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = onPlayStream,
+                                    position = playbackPositions[item.id],
                                     format = CardFormat.LANDSCAPE,
                                     modifier = Modifier.width(170.dp),
                                 )
