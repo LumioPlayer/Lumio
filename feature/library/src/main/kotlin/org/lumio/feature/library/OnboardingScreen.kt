@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,7 +101,7 @@ fun OnboardingScreen(
         onCompleteOnboarding()
     }
 
-    val pagerState = rememberPagerState(pageCount = { 3 })
+    val pagerState = rememberPagerState(pageCount = { 4 })
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -133,7 +136,7 @@ fun OnboardingScreen(
                     )
                 }
 
-                if (pagerState.currentPage < 2) {
+                if (pagerState.currentPage < 3) {
                     TextButton(
                         onClick = {
                             viewModel.completeOnboarding(currentTheme)
@@ -161,9 +164,10 @@ fun OnboardingScreen(
                     .fillMaxWidth(),
             ) { pageIndex ->
                 when (pageIndex) {
-                    0 -> OnboardingSovereigntyPage()
-                    1 -> OnboardingFidelityPage()
-                    2 -> OnboardingOwnershipPage()
+                    0 -> OnboardingWelcomePage()
+                    1 -> OnboardingVideoPage()
+                    2 -> OnboardingAudioPage()
+                    3 -> OnboardingStudioPage()
                 }
             }
 
@@ -180,7 +184,7 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(bottom = 28.dp),
                 ) {
-                    repeat(3) { index ->
+                    repeat(4) { index ->
                         val isSelected = pagerState.currentPage == index
                         val barWidth by animateDpAsState(
                             targetValue = if (isSelected) 36.dp else 12.dp,
@@ -205,7 +209,7 @@ fun OnboardingScreen(
                     }
                 }
 
-                val isLastPage = pagerState.currentPage == 2
+                val isLastPage = pagerState.currentPage == 3
                 Button(
                     onClick = {
                         if (!isLastPage) {
@@ -255,7 +259,7 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun OnboardingSovereigntyPage(
+private fun OnboardingWelcomePage(
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -266,8 +270,18 @@ private fun OnboardingSovereigntyPage(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
+        Image(
+            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_1),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .padding(bottom = 16.dp),
+            contentScale = ContentScale.Fit,
+        )
+
         Text(
-            text = "01 / SOVEREIGNTY",
+            text = "01 / WELCOME",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
@@ -279,7 +293,7 @@ private fun OnboardingSovereigntyPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "YOUR MEDIA.\nUNTOUCHED.",
+            text = "MEET LUMIO.\nYOUR MEDIA.",
             style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.8).sp,
@@ -314,7 +328,7 @@ private fun OnboardingSovereigntyPage(
 }
 
 @Composable
-private fun OnboardingFidelityPage(
+private fun OnboardingVideoPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -325,8 +339,18 @@ private fun OnboardingFidelityPage(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
+        Image(
+            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_2),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .padding(bottom = 16.dp),
+            contentScale = ContentScale.Fit,
+        )
+
         Text(
-            text = "02 / FIDELITY",
+            text = "02 / VIDEO",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
@@ -338,7 +362,7 @@ private fun OnboardingFidelityPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "RAW SILICON.\nPURE FIDELITY.",
+            text = "CINEMA FIDELITY.\nRAW SILICON.",
             style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.8).sp,
@@ -351,7 +375,7 @@ private fun OnboardingFidelityPage(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Direct MediaCodec hardware pipeline for 4K HDR. Native C++ LibASS engine rendering pixel-perfect styled anime subtitles without burning or transcoding. Lossless studio sound at full dynamic range.",
+            text = "Direct MediaCodec hardware pipeline for 4K HDR. Native C++ LibASS engine for styled subtitles, smooth scrubbing with zero obstruction, and seamless Picture-in-Picture.",
             style = LumioTheme.typography.bodyLarge.copy(
                 lineHeight = 28.sp,
                 fontSize = 17.sp,
@@ -362,7 +386,7 @@ private fun OnboardingFidelityPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "HARDWARE ACCELERATION • NATIVE LIBASS • LOSSLESS AUDIO",
+            text = "HARDWARE ACCELERATION • NATIVE LIBASS • PIP",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
@@ -373,7 +397,7 @@ private fun OnboardingFidelityPage(
 }
 
 @Composable
-private fun OnboardingOwnershipPage(
+private fun OnboardingAudioPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -384,8 +408,18 @@ private fun OnboardingOwnershipPage(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
+        Image(
+            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_3),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .padding(bottom = 16.dp),
+            contentScale = ContentScale.Fit,
+        )
+
         Text(
-            text = "03 / OWNERSHIP",
+            text = "03 / AUDIO",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
@@ -397,7 +431,7 @@ private fun OnboardingOwnershipPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "THE PLAYER\nYOU OWN.",
+            text = "HI-FI SOUND.\nIMMERSIVE MUSIC.",
             style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.8).sp,
@@ -410,7 +444,7 @@ private fun OnboardingOwnershipPage(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Index and play your personal library in milliseconds. Zero cloud lock-in. Minimalist aesthetics designed for clarity, tactile speed, and total media freedom.",
+            text = "High-fidelity local audio player with background playback, synchronized real-time lyrics, gapless queue management, and lossless studio sound at full dynamic range.",
             style = LumioTheme.typography.bodyLarge.copy(
                 lineHeight = 28.sp,
                 fontSize = 17.sp,
@@ -421,7 +455,76 @@ private fun OnboardingOwnershipPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "INSTANT INDEXING • ZERO BLOAT • PURE SOVEREIGNTY",
+            text = "SYNCED LYRICS • BACKGROUND PLAYBACK • LOSSLESS AUDIO",
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+            ),
+            color = Color.White.copy(alpha = 0.45f),
+        )
+    }
+}
+
+@Composable
+private fun OnboardingStudioPage(
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Image(
+            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_4),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .padding(bottom = 16.dp),
+            contentScale = ContentScale.Fit,
+        )
+
+        Text(
+            text = "04 / STUDIO",
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.5.sp,
+                fontSize = 11.sp,
+            ),
+            color = Color.White.copy(alpha = 0.45f),
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Text(
+            text = "MAKE IT YOURS.\nCUSTOM STYLE.",
+            style = LumioTheme.typography.displayMedium.copy(
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.8).sp,
+                lineHeight = 48.sp,
+                fontSize = 44.sp,
+            ),
+            color = Color.White,
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Text(
+            text = "Personalize your media experience with dynamic themes, custom accent colors, intuitive gesture tuning, and tactile controls designed for speed and clarity.",
+            style = LumioTheme.typography.bodyLarge.copy(
+                lineHeight = 28.sp,
+                fontSize = 17.sp,
+            ),
+            color = Color.White.copy(alpha = 0.7f),
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Text(
+            text = "DYNAMIC THEMES • CUSTOM ACCENTS • GESTURE TUNING",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
