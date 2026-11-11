@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -204,12 +205,12 @@ fun PlayerRoute(
         it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId
     } ?: false
 
-    val isAudio = if (uiState.forceAudioMode) {
-        true
+    val isAudio = if (initialIsAudio == false) {
+        false
     } else if (initialIsAudio == true) {
         true
-    } else if (initialIsAudio == false) {
-        false
+    } else if (uiState.forceAudioMode) {
+        true
     } else if (uiState.mediaItem != null) {
         uiState.mediaItem?.isAudio == true
     } else if (mediaItemId.hasVideoExtension) {
@@ -1901,39 +1902,71 @@ fun PlayerScreen(
             }
         }
 
-        // Horizontal Seek Drag HUD (shown only during gesture swipes when controls are hidden)
+        // Layer 3.5: Integrated Bottom Scrubber (100% Unobstructed Video Center)
+        val isScrubActive = uiState.seekPreviewPosition != null && uiState.seekPreviewDeltaMs != null && !isInPip
         AnimatedVisibility(
-            visible = uiState.seekPreviewPosition != null && uiState.seekPreviewDeltaMs != null && !uiState.isControlsVisible && !isInPip,
-            enter = fadeIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = 0.92f),
-            exit = fadeOut(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + scaleOut(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), targetScale = 0.92f),
-            modifier = Modifier.align(Alignment.Center),
+            visible = isScrubActive,
+            enter = fadeIn(tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + slideInVertically(tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + slideOutVertically(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp, start = 24.dp, end = 24.dp),
         ) {
             uiState.seekPreviewPosition?.let { previewPos ->
                 val deltaMs = uiState.seekPreviewDeltaMs ?: (previewPos.inWholeMilliseconds - positionProvider().inWholeMilliseconds)
                 val sign = if (deltaMs >= 0) "+" else "-"
-                val deltaFormatted = "[$sign${TimeFormatter.formatDuration(kotlin.math.abs(deltaMs))}]"
+                val deltaStr = "$sign${TimeFormatter.formatDuration(kotlin.math.abs(deltaMs))}"
                 val targetFormatted = TimeFormatter.formatDuration(previewPos.inWholeMilliseconds)
                 val totalFormatted = TimeFormatter.formatDuration(uiState.duration.inWholeMilliseconds)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.88f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
-                    shadowElevation = 8.dp,
+                val durationMs = uiState.duration.inWholeMilliseconds.coerceAtLeast(1L)
+                val progressFraction = (previewPos.inWholeMilliseconds.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // Time indicator pill anchored directly above the seek bar
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Black.copy(alpha = 0.85f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.20f)),
+                        shadowElevation = 6.dp,
                     ) {
-                        Text(
-                            text = deltaFormatted,
-                            color = VideoOverlayAccent,
-                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = "$targetFormatted / $totalFormatted",
-                            color = Color.White,
-                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = deltaStr,
+                                color = VideoOverlayAccent,
+                                style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = "[$targetFormatted / $totalFormatted]",
+                                color = Color.White,
+                                style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+
+                    // Progress track
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.30f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressFraction)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(VideoOverlayAccent),
                         )
                     }
                 }
@@ -2015,116 +2048,7 @@ fun PlayerScreen(
     }
 }
 
-@Deprecated(
-    message = "Use PlayerScreen(uiState, onAction, modifier) with PlayerAction instead",
-    replaceWith = ReplaceWith("PlayerScreen(uiState = uiState, onAction = { /* handle action */ }, modifier = modifier)"),
-)
-@Composable
-fun PlayerScreen(
-    uiState: PlayerUiState,
-    onBackClick: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSeekTo: (kotlin.time.Duration) -> Unit,
-    onSeekBy: (kotlin.time.Duration) -> Unit,
-    onSeekToFast: (kotlin.time.Duration, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
-    onSeekByFast: (kotlin.time.Duration, Boolean) -> Unit = { delta, _ -> onSeekBy(delta) },
-    onPlayNext: () -> Unit = {},
-    onPlayPrevious: () -> Unit = {},
-    onToggleLock: () -> Unit,
-    onShowSheet: (ActiveSheet) -> Unit,
-    onDismissSheet: () -> Unit = {},
-    onSelectAudioTrack: (String) -> Unit = {},
-    onSelectSubtitleTrack: (String?) -> Unit = {},
-    onSetSpeed: (Float) -> Unit,
-    onSetResizeMode: (VideoResizeMode) -> Unit = {},
-    onSetSleepTimer: (Int?) -> Unit = {},
-    onAttachVideoOutput: (Any) -> Unit,
-    onDetachVideoOutput: () -> Unit,
-    onSingleTap: () -> Unit,
-    onBrightnessDrag: (Float) -> Unit,
-    onVolumeDrag: (Float) -> Unit,
-    onSeekDrag: (Long) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit = {},
-    onToggleDebugOverlay: () -> Unit = {},
-    onToggleAudioMode: () -> Unit = {},
-    onDeleteClick: () -> Unit = {},
-    onToggleABRepeat: () -> Unit = {},
-    onResumePlayback: () -> Unit = {},
-    onStartOver: () -> Unit = {},
-    onEnterPip: () -> Unit = {},
-    onPipModeChanged: (Boolean) -> Unit = {},
-    onStepFrame: (Int) -> Unit = {},
-    onTakeScreenshot: () -> Unit = {},
-    onRecordGif: () -> Unit = {},
-    onToggleMute: () -> Unit = {},
-    onSeekToPreviousSubtitleCue: () -> Unit = {},
-    onSeekToNextSubtitleCue: () -> Unit = {},
-    onAdjustAudioDelay: (Long) -> Unit = {},
-    onResetAudioDelay: () -> Unit = {},
-    onCycleDecoderPriority: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    PlayerScreen(
-        uiState = uiState,
-        onAction = { action ->
-            when (action) {
-                PlayerAction.Back -> onBackClick()
-                PlayerAction.TogglePlayPause -> onTogglePlayPause()
-                is PlayerAction.SeekTo -> onSeekTo(action.position)
-                is PlayerAction.SeekBy -> onSeekBy(action.delta)
-                is PlayerAction.SeekByFast -> onSeekByFast(action.delta, action.fast)
-                PlayerAction.PlayNext -> onPlayNext()
-                PlayerAction.PlayPrevious -> onPlayPrevious()
-                PlayerAction.ToggleLock -> onToggleLock()
-                is PlayerAction.ShowSheet -> onShowSheet(action.sheet)
-                is PlayerAction.SetSpeed -> onSetSpeed(action.speed)
-                is PlayerAction.AttachVideoOutput -> onAttachVideoOutput(action.surface)
-                PlayerAction.DetachVideoOutput -> onDetachVideoOutput()
-                PlayerAction.SingleTap -> onSingleTap()
-                is PlayerAction.BrightnessDrag -> onBrightnessDrag(action.delta)
-                is PlayerAction.VolumeDrag -> onVolumeDrag(action.delta)
-                is PlayerAction.SeekDrag -> onSeekDrag(action.positionMs)
-                PlayerAction.DragEnd -> onDragEnd()
-                PlayerAction.DragCancel -> onDragCancel()
-                PlayerAction.ToggleDebugOverlay -> onToggleDebugOverlay()
-                PlayerAction.ToggleAudioMode -> onToggleAudioMode()
-                PlayerAction.DeleteClick -> onDeleteClick()
-                PlayerAction.ToggleABRepeat -> onToggleABRepeat()
-                PlayerAction.ResumePlayback -> onResumePlayback()
-                PlayerAction.StartOver -> onStartOver()
-                PlayerAction.EnterPip -> onEnterPip()
-                is PlayerAction.PipModeChanged -> onPipModeChanged(action.inPip)
-                is PlayerAction.StepFrame -> onStepFrame(action.frames)
-                PlayerAction.TakeScreenshot -> onTakeScreenshot()
-                PlayerAction.RecordGif -> onRecordGif()
-                PlayerAction.ToggleMute -> onToggleMute()
-                PlayerAction.SeekToPreviousSubtitleCue -> onSeekToPreviousSubtitleCue()
-                PlayerAction.SeekToNextSubtitleCue -> onSeekToNextSubtitleCue()
-                is PlayerAction.SelectResizeMode -> onSetResizeMode(action.mode)
-                PlayerAction.CycleResizeMode -> Unit
-                PlayerAction.ToggleRemainingTime -> Unit
-                is PlayerAction.SeekPreview -> Unit
-                is PlayerAction.SelectSubtitleTrack -> onSelectSubtitleTrack(action.trackId)
-                is PlayerAction.SelectAudioOutputDevice -> Unit
-                is PlayerAction.SetSleepTimer -> onSetSleepTimer(action.minutes)
-                is PlayerAction.SelectAudioTrack -> onSelectAudioTrack(action.trackId)
-                is PlayerAction.AdjustAudioDelay -> onAdjustAudioDelay(action.deltaMs)
-                PlayerAction.ResetAudioDelay -> onResetAudioDelay()
-                PlayerAction.CycleDecoderPriority -> onCycleDecoderPriority()
-                is PlayerAction.SetMenuOpen -> Unit
-                PlayerAction.ToggleSubtitles -> Unit
-                PlayerAction.ResetControlsHide -> Unit
-                is PlayerAction.SetActiveSyncMode -> Unit
-                is PlayerAction.AdjustActiveSync -> Unit
-                PlayerAction.ResetActiveSync -> Unit
-                PlayerAction.StartCasting -> Unit
-                PlayerAction.StopCasting -> Unit
-            }
-        },
-        modifier = modifier,
-    )
-}
+
 
 @Composable
 private fun AudioPlaybackSurface(

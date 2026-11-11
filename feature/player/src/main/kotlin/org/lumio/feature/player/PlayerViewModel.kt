@@ -185,7 +185,11 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackEngine.bufferedPosition.collect { buf ->
-                _uiState.update { it.copy(bufferedPosition = buf) }
+                // Only the debug HUD reads this. The engine ticks it every 200ms; pushing each
+                // tick into `uiState` re-composed the whole player for a value nothing else uses.
+                if (_uiState.value.debugOverlayEnabled) {
+                    _uiState.update { it.copy(bufferedPosition = buf) }
+                }
             }
         }
 
@@ -285,6 +289,9 @@ class PlayerViewModel @Inject constructor(
                         _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
                         if (prevItem?.id != item.id) {
                             _uiState.update { it.copy(abRepeatStart = null, abRepeatEnd = null) }
+                            // Record "last played" once per track (covers auto-advance / next),
+                            // instead of the old every-5s write that invalidated the whole library.
+                            mediaRepository.updateLastPlayed(item.id)
                             if (!item.isAudio) {
                                 autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
                             }
@@ -484,7 +491,18 @@ class PlayerViewModel @Inject constructor(
         callerMimeType: String? = null,
     ) {
         currentTargetMediaId = mediaItemId
-        _uiState.update { it.copy(error = null) }
+        val isVideoHint = callerMimeType?.startsWith("video/") == true ||
+            mediaItemId.endsWith(".mp4", ignoreCase = true) ||
+            mediaItemId.endsWith(".mkv", ignoreCase = true) ||
+            mediaItemId.endsWith(".webm", ignoreCase = true) ||
+            mediaItemId.endsWith(".avi", ignoreCase = true) ||
+            mediaItemId.endsWith(".mov", ignoreCase = true)
+        _uiState.update {
+            it.copy(
+                error = null,
+                forceAudioMode = if (isVideoHint) false else it.forceAudioMode,
+            )
+        }
         loadMediaJob?.cancel()
         loadMediaJob = viewModelScope.launch {
             org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
@@ -518,7 +536,12 @@ class PlayerViewModel @Inject constructor(
             if (activeQueueIdx >= 0 && activeQueue.isNotEmpty()) {
                 val targetItem = activeQueue[activeQueueIdx]
                 currentMediaItem = targetItem
-                _uiState.update { it.copy(mediaItem = targetItem) }
+                _uiState.update {
+                    it.copy(
+                        mediaItem = targetItem,
+                        forceAudioMode = if (targetItem.isAudio) it.forceAudioMode else false,
+                    )
+                }
                 loadLyricsFor(targetItem)
                 mediaRepository.updateLastPlayed(targetItem.id)
                 val prefs = userDataRepository.userPreferences.first()
@@ -1906,27 +1929,46 @@ class PlayerViewModel @Inject constructor(
         equalizerController?.setVirtualizer(strength)
     }
 
-    private var liveSeekJob: kotlinx.coroutines.Job? = null
-    private var lastLiveSeekTimeMs: Long = 0L
+    private var isSeekInFlight = false
+    private var pendingSeekPosition: Duration? = null
+    private var seekCoalesceJob: kotlinx.coroutines.Job? = null
 
     fun onSeekPreview(position: Duration?, deltaMs: Long? = null, liveFrame: Boolean = false) {
-        _uiState.update { it.copy(seekPreviewPosition = position, seekPreviewDeltaMs = deltaMs) }
         if (position == null) {
-            liveSeekJob?.cancel()
+            seekCoalesceJob?.cancel()
+            seekCoalesceJob = null
+            pendingSeekPosition = null
+            isSeekInFlight = false
+            _uiState.update { it.copy(seekPreviewPosition = null, seekPreviewDeltaMs = null) }
             return
         }
+
+        _uiState.update {
+            it.copy(
+                seekPreviewPosition = position,
+                seekPreviewDeltaMs = deltaMs,
+                isControlsVisible = if (deltaMs != null) false else it.isControlsVisible,
+            )
+        }
+        if (deltaMs != null) {
+            cancelControlsHide()
+        }
+
         if (liveFrame) {
-            val now = System.currentTimeMillis()
-            if (now - lastLiveSeekTimeMs > 50L) {
-                lastLiveSeekTimeMs = now
-                playbackEngine.seekTo(position, fastSync = false)
-            } else {
-                liveSeekJob?.cancel()
-                liveSeekJob = viewModelScope.launch {
-                    delay(50L)
-                    lastLiveSeekTimeMs = System.currentTimeMillis()
-                    playbackEngine.seekTo(position, fastSync = false)
+            if (!isSeekInFlight) {
+                isSeekInFlight = true
+                playbackEngine.seekTo(position, fastSync = true)
+                seekCoalesceJob = viewModelScope.launch {
+                    delay(35L)
+                    isSeekInFlight = false
+                    val latest = pendingSeekPosition
+                    if (latest != null) {
+                        pendingSeekPosition = null
+                        onSeekPreview(latest, deltaMs, liveFrame = true)
+                    }
                 }
+            } else {
+                pendingSeekPosition = position
             }
         }
     }
@@ -2051,10 +2093,11 @@ class PlayerViewModel @Inject constructor(
                         subtitleDelayMs = subDelay,
                         updatedAt = System.currentTimeMillis(),
                     )
+                    // Saved under the item's canonical id only. Every read path
+                    // (getPlaybackPosition) resolves the MediaItem first and queries by
+                    // `item.id`, so the extra by-path copy was redundant and doubled the
+                    // write cost on every save.
                     mediaRepository.savePlaybackPosition(playbackPos)
-                    if (item.path.isNotBlank() && item.path != item.id) {
-                        mediaRepository.savePlaybackPosition(playbackPos.copy(mediaItemId = item.path))
-                    }
                 }
             } catch (t: Throwable) {
                 android.util.Log.w("PlayerViewModel", "Failed to save playback position: ${t.message}")

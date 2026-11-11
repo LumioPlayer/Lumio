@@ -86,6 +86,7 @@ class PlayerActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
+        org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = true
 
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -186,10 +187,15 @@ class PlayerActivity : FragmentActivity() {
             activeSuppressResumePrompt = suppressResumePrompt
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
-                val bringToFront = Intent(this, PlayerActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                finish()
+                val fullscreenIntent = Intent(this, PlayerActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_MEDIA_ID, newMediaId)
+                    putExtra(EXTRA_START_OVER, startOver)
+                    putExtra(EXTRA_SUPPRESS_RESUME_PROMPT, suppressResumePrompt)
                 }
-                startActivity(bringToFront)
+                startActivity(fullscreenIntent)
+                return
             }
 
             playerViewModel.loadMedia(
@@ -339,13 +345,21 @@ class PlayerActivity : FragmentActivity() {
         playerViewModel.saveCurrentPositionImmediately()
     }
 
+    override fun onStart() {
+        super.onStart()
+        org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = true
+    }
+
     override fun onStop() {
         super.onStop()
+        org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = false
         playerViewModel.saveCurrentPositionImmediately()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = false
+        org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = false
         try {
             unregisterReceiver(pipReceiver)
         } catch (_: Exception) {}
@@ -369,6 +383,7 @@ class PlayerActivity : FragmentActivity() {
             suppressResumePrompt: Boolean = false,
         ) {
             org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
+            org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = true
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_MEDIA_ID, mediaItemId)

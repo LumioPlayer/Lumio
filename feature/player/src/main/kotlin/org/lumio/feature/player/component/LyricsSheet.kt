@@ -47,6 +47,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,16 +96,25 @@ fun LyricsSheet(
     val lines = lyrics?.lines ?: emptyList()
     val isSynced = lyrics?.isSynchronized == true && lines.isNotEmpty()
 
-    val livePosition by (positionStream?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) })
+    // The position stream ticks every ~200ms. Read it lazily inside a derived value so the sheet
+    // only re-composes when the *active lyric line* changes, not on every tick (previously the
+    // header and the whole lyrics list re-ran on each position update).
+    val positionState: State<Duration?> = positionStream?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) }
+    val currentLyricIndex = uiState.currentLyricIndex
 
-    val activeIndex = remember(isSynced, livePosition, uiState.currentLyricIndex, lines) {
-        if (!isSynced || lines.isEmpty()) {
-            -1
-        } else if (livePosition != null) {
-            val posMs = livePosition!!.inWholeMilliseconds
-            lines.indexOfLast { it.timestampMs <= posMs }
-        } else {
-            uiState.currentLyricIndex
+    val activeIndex by remember(isSynced, lines, currentLyricIndex) {
+        derivedStateOf {
+            if (!isSynced || lines.isEmpty()) {
+                -1
+            } else {
+                val pos = positionState.value
+                if (pos != null) {
+                    lines.indexOfLast { it.timestampMs <= pos.inWholeMilliseconds }
+                } else {
+                    currentLyricIndex
+                }
+            }
         }
     }
 

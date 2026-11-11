@@ -200,8 +200,10 @@ fun PlaybackControls(
         }
     }
 
+    val isScrubbing = uiState.seekPreviewPosition != null && uiState.seekPreviewDeltaMs != null
+
     AnimatedVisibility(
-        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode,
+        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode && !isScrubbing,
         enter = fadeIn(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         exit = fadeOut(tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         modifier = modifier.fillMaxSize(),

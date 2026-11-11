@@ -76,6 +76,18 @@ import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.feature.player.util.rememberArtworkPalette
 
+// Static wave silhouette (compiled once). Used to render the animated progress waveform.
+private val QUEUE_WAVE_HEIGHTS = listOf(
+    0.35f, 0.50f, 0.40f, 0.65f, 0.85f, 0.70f, 0.45f, 0.60f,
+    0.80f, 1.00f, 0.75f, 0.50f, 0.65f, 0.90f, 0.80f, 0.55f,
+    0.40f, 0.60f, 0.75f, 0.95f, 0.85f, 0.60f, 0.45f, 0.70f,
+    0.90f, 0.80f, 0.50f, 0.40f, 0.65f, 0.85f, 1.00f, 0.75f,
+    0.50f, 0.35f, 0.55f, 0.75f, 0.90f, 0.70f, 0.45f, 0.60f,
+    0.80f, 0.95f, 0.70f, 0.50f, 0.40f, 0.65f, 0.85f, 0.75f,
+    0.55f, 0.40f, 0.60f, 0.80f, 1.00f, 0.85f, 0.65f, 0.45f,
+    0.55f, 0.75f, 0.60f, 0.40f,
+)
+
 @Composable
 fun MiniPlayingEqualizer(modifier: Modifier = Modifier) {
     val infiniteTransition = rememberInfiniteTransition(label = "miniEq")
@@ -279,32 +291,7 @@ fun QueueSheet(
                             val actualProgress = (effectivePosition.inWholeMilliseconds.toFloat() / duration.inWholeMilliseconds.toFloat()).coerceIn(0f, 1f)
                             val displayProgress = if (isDraggingProgress) dragProgressFraction else actualProgress
 
-                            val baseWaveHeights = remember {
-                                listOf(
-                                    0.35f, 0.50f, 0.40f, 0.65f, 0.85f, 0.70f, 0.45f, 0.60f,
-                                    0.80f, 1.00f, 0.75f, 0.50f, 0.65f, 0.90f, 0.80f, 0.55f,
-                                    0.40f, 0.60f, 0.75f, 0.95f, 0.85f, 0.60f, 0.45f, 0.70f,
-                                    0.90f, 0.80f, 0.50f, 0.40f, 0.65f, 0.85f, 1.00f, 0.75f,
-                                    0.50f, 0.35f, 0.55f, 0.75f, 0.90f, 0.70f, 0.45f, 0.60f,
-                                    0.80f, 0.95f, 0.70f, 0.50f, 0.40f, 0.65f, 0.85f, 0.75f,
-                                    0.55f, 0.40f, 0.60f, 0.80f, 1.00f, 0.85f, 0.65f, 0.45f,
-                                    0.55f, 0.75f, 0.60f, 0.40f,
-                                )
-                            }
-                            val wavePhase by if (isPlaying) {
-                                val transition = rememberInfiniteTransition(label = "waveTransition")
-                                transition.animateFloat(
-                                    initialValue = 0f,
-                                    targetValue = (2 * Math.PI).toFloat(),
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(1200, easing = LinearEasing),
-                                        repeatMode = RepeatMode.Restart,
-                                    ),
-                                    label = "wavePhase",
-                                )
-                            } else {
-                                remember { mutableFloatStateOf(0f) }
-                            }
+                            val baseWaveHeights = QUEUE_WAVE_HEIGHTS
 
                             Spacer(modifier = Modifier.height(10.dp))
 
@@ -354,36 +341,12 @@ fun QueueSheet(
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Row(
+                                    QueueWaveform(
+                                        isPlaying = isPlaying,
+                                        progress = displayProgress,
+                                        heights = baseWaveHeights,
                                         modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        val barCount = baseWaveHeights.size
-                                        for (i in 0 until barCount) {
-                                            val barFraction = i.toFloat() / barCount
-                                            val isPlayed = barFraction <= displayProgress
-                                            val oscillation = if (isPlaying) {
-                                                kotlin.math.sin(wavePhase - i * 0.30f).toFloat() * 0.18f
-                                            } else 0f
-                                            val normalizedH = (baseWaveHeights[i] + oscillation).coerceIn(0.20f, 1.0f)
-                                            val barHeightDp = (normalizedH * 22).dp
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(2.dp)
-                                                    .height(barHeightDp)
-                                                    .clip(RoundedCornerShape(1.dp))
-                                                    .background(
-                                                        if (isPlayed) {
-                                                            LumioTheme.colors.primary
-                                                        } else {
-                                                            LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)
-                                                        },
-                                                    ),
-                                            )
-                                        }
-                                    }
+                                    )
                                 }
 
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -643,4 +606,67 @@ fun QueueSheet(
         }
     }
 }
+}
+
+/**
+ * Animated equalizer bars for the queue's progress scrubber.
+ *
+ * This owns the [rememberInfiniteTransition] so the per-frame phase read only invalidates these
+ * bars. Previously the animation state was read in [QueueSheet]'s scope, which re-composed the
+ * entire sheet — including the "Up Next" list — on every animation frame.
+ */
+@Composable
+private fun QueueWaveform(
+    isPlaying: Boolean,
+    progress: Float,
+    heights: List<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val wavePhase by if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "waveTransition")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wavePhase",
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val barCount = heights.size
+        for (i in 0 until barCount) {
+            val barFraction = i.toFloat() / barCount
+            val isPlayed = barFraction <= progress
+            val oscillation = if (isPlaying) {
+                kotlin.math.sin(wavePhase - i * 0.30f).toFloat() * 0.18f
+            } else {
+                0f
+            }
+            val normalizedH = (heights[i] + oscillation).coerceIn(0.20f, 1.0f)
+            val barHeightDp = (normalizedH * 22).dp
+
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(barHeightDp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(
+                        if (isPlayed) {
+                            LumioTheme.colors.primary
+                        } else {
+                            LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)
+                        },
+                    ),
+            )
+        }
+    }
 }
