@@ -1,7 +1,7 @@
 package org.lumio.core.designsystem.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 
@@ -134,7 +134,9 @@ data class LumioColorPalette(
     val scrim: Color,
 )
 
-val LocalLumioColors = staticCompositionLocalOf {
+// Dynamic local: the palette changes with user appearance settings, so only the composables
+// that actually read it should invalidate (a static local would re-compose the whole subtree).
+val LocalLumioColors = compositionLocalOf {
     LumioDarkColorPalette
 }
 

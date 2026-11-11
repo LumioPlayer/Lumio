@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -63,7 +65,7 @@ import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.tactilePressEffect
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
-import org.lumio.core.platform.util.TimeFormatter
+import org.lumio.core.common.util.TimeFormatter
 import java.io.File
 
 private fun coil.request.ImageRequest.Builder.videoFrameMillis(frameMillis: Long) =
@@ -100,6 +102,7 @@ fun MediaCard(
     mediaItem: MediaItem,
     onClick: (MediaItem) -> Unit,
     onLongClick: ((MediaItem) -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     position: PlaybackPosition? = null,
     format: CardFormat = CardFormat.LANDSCAPE,
@@ -164,7 +167,11 @@ fun MediaCard(
                 val imageRequest = remember(effectiveModel) {
                     coil.request.ImageRequest.Builder(context)
                         .data(effectiveModel)
-                        .crossfade(true)
+                        // Screen-independent decode target shared with every other surface, so the
+                        // grid never holds an oversized bitmap in Coil's memory cache.
+                        .size(480, 270)
+                        .allowRgb565(true)
+                        .crossfade(false)
                         .build()
                 }
                 AsyncImage(
@@ -219,24 +226,46 @@ fun MediaCard(
                     if (mediaItem.isHdr) "HDR" else mediaItem.formattedResolution
                 } else null
             }
-            if (resolutionBadge != null && !isSelected) {
-                Surface(
-                    shape = RoundedCornerShape(3.dp),
-                    color = Color.Black.copy(alpha = 0.75f),
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
-                ) {
-                    Text(
-                        text = resolutionBadge,
-                        style = LumioTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.sp,
-                        ),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (resolutionBadge != null && !isSelected) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = Color.Black.copy(alpha = 0.75f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                    ) {
+                        Text(
+                            text = resolutionBadge,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                if (onMoreClick != null && !isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.60f))
+                            .clickable(onClick = onMoreClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More options",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
 

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -85,13 +86,13 @@ private val LightColorScheme = androidx.compose.material3.lightColorScheme(
     onErrorContainer = Color(0xFF410002),
 )
 
-val LocalLumioFolderColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
-val LocalLumioCardGlassmorphism = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
-val LocalLumioPureBlackOled = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
-val LocalLumioHasCustomBackdrop = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { false }
-val LocalLumioTimeDisplayMode = androidx.compose.runtime.staticCompositionLocalOf { TimeDisplayMode.ELAPSED_TOTAL }
-val LocalLumioScrubberStyle = androidx.compose.runtime.staticCompositionLocalOf { ScrubberStyle.CAPSULE }
-val LocalLumioShowTechnicalBadges = androidx.compose.runtime.staticCompositionLocalOf<Boolean> { true }
+val LocalLumioFolderColor = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+val LocalLumioCardGlassmorphism = androidx.compose.runtime.compositionLocalOf<Boolean> { false }
+val LocalLumioPureBlackOled = androidx.compose.runtime.compositionLocalOf<Boolean> { false }
+val LocalLumioHasCustomBackdrop = androidx.compose.runtime.compositionLocalOf<Boolean> { false }
+val LocalLumioTimeDisplayMode = androidx.compose.runtime.compositionLocalOf { TimeDisplayMode.ELAPSED_TOTAL }
+val LocalLumioScrubberStyle = androidx.compose.runtime.compositionLocalOf { ScrubberStyle.CAPSULE }
+val LocalLumioShowTechnicalBadges = androidx.compose.runtime.compositionLocalOf<Boolean> { true }
 val LocalMiniPlayerPadding = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.Dp> { 0.dp }
 
 fun ensureReadableAccent(color: Color, isDark: Boolean): Color {
@@ -138,98 +139,113 @@ fun LumioTheme(
     val context = LocalContext.current
     val isDark = themeMode == ThemeMode.Dark
 
-    val safeAccentColor = customAccentColor?.let { ensureReadableAccent(it, isDark) }
-
-    val rawColorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        isDark -> DarkColorScheme
-        else -> LightColorScheme
+    // Every one of these derivations used to be recomputed on every recomposition of the theme
+    // wrapper (which sits at the root, so that is every frame in practice). Memoize them on
+    // their actual inputs instead: they only change when a theme setting changes.
+    val safeAccentColor = remember(customAccentColor, isDark) {
+        customAccentColor?.let { ensureReadableAccent(it, isDark) }
     }
 
-    val colorScheme = if (safeAccentColor != null && !dynamicColor) {
-        val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
-        rawColorScheme.copy(
-            primary = safeAccentColor,
-            onPrimary = dynamicOnPrimary,
-            primaryContainer = safeAccentColor.copy(alpha = 0.22f),
-            onPrimaryContainer = safeAccentColor,
-        )
-    } else {
-        rawColorScheme
+    val rawColorScheme = remember(dynamicColor, isDark, context) {
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            isDark -> DarkColorScheme
+            else -> LightColorScheme
+        }
+    }
+
+    val colorScheme = remember(rawColorScheme, safeAccentColor, dynamicColor) {
+        if (safeAccentColor != null && !dynamicColor) {
+            val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
+            rawColorScheme.copy(
+                primary = safeAccentColor,
+                onPrimary = dynamicOnPrimary,
+                primaryContainer = safeAccentColor.copy(alpha = 0.22f),
+                onPrimaryContainer = safeAccentColor,
+            )
+        } else {
+            rawColorScheme
+        }
     }
 
     val isDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val basePalette = if (isDark) LumioDarkColorPalette else LumioLightColorPalette
 
-    val lumioPalette = if (isDynamic) {
-        basePalette.copy(
-            background = colorScheme.background,
-            surface = colorScheme.surface,
-            surfaceContainerLowest = colorScheme.surfaceContainerLowest,
-            surfaceContainerLow = colorScheme.surfaceContainerLow,
-            surfaceContainer = colorScheme.surfaceContainer,
-            surfaceContainerHigh = colorScheme.surfaceContainerHigh,
-            surfaceContainerHighest = colorScheme.surfaceContainerHighest,
-            onSurface = colorScheme.onSurface,
-            onSurfaceVariant = colorScheme.onSurfaceVariant,
-            primary = colorScheme.primary,
-            onPrimary = colorScheme.onPrimary,
-            primaryContainer = colorScheme.primaryContainer,
-            onPrimaryContainer = colorScheme.onPrimaryContainer,
-            secondary = colorScheme.secondary,
-            tertiary = colorScheme.tertiary,
-            error = colorScheme.error,
-            onError = colorScheme.onError,
-            outline = colorScheme.outline,
-            outlineVariant = colorScheme.outlineVariant,
-            accent = colorScheme.primary,
-            scrim = colorScheme.scrim,
-        )
-    } else if (safeAccentColor != null) {
-        val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
-        basePalette.copy(
-            primary = safeAccentColor,
-            onPrimary = dynamicOnPrimary,
-            accent = safeAccentColor,
-            primaryContainer = safeAccentColor.copy(alpha = 0.18f),
-            onPrimaryContainer = safeAccentColor,
-        )
-    } else {
-        basePalette
+    val lumioPalette = remember(isDynamic, basePalette, colorScheme, safeAccentColor) {
+        if (isDynamic) {
+            basePalette.copy(
+                background = colorScheme.background,
+                surface = colorScheme.surface,
+                surfaceContainerLowest = colorScheme.surfaceContainerLowest,
+                surfaceContainerLow = colorScheme.surfaceContainerLow,
+                surfaceContainer = colorScheme.surfaceContainer,
+                surfaceContainerHigh = colorScheme.surfaceContainerHigh,
+                surfaceContainerHighest = colorScheme.surfaceContainerHighest,
+                onSurface = colorScheme.onSurface,
+                onSurfaceVariant = colorScheme.onSurfaceVariant,
+                primary = colorScheme.primary,
+                onPrimary = colorScheme.onPrimary,
+                primaryContainer = colorScheme.primaryContainer,
+                onPrimaryContainer = colorScheme.onPrimaryContainer,
+                secondary = colorScheme.secondary,
+                tertiary = colorScheme.tertiary,
+                error = colorScheme.error,
+                onError = colorScheme.onError,
+                outline = colorScheme.outline,
+                outlineVariant = colorScheme.outlineVariant,
+                accent = colorScheme.primary,
+                scrim = colorScheme.scrim,
+            )
+        } else if (safeAccentColor != null) {
+            val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
+            basePalette.copy(
+                primary = safeAccentColor,
+                onPrimary = dynamicOnPrimary,
+                accent = safeAccentColor,
+                primaryContainer = safeAccentColor.copy(alpha = 0.18f),
+                onPrimaryContainer = safeAccentColor,
+            )
+        } else {
+            basePalette
+        }
     }
 
-    val oledAdjustedPalette = if (isDark && pureBlackOled) {
-        lumioPalette.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF080808),
-            surfaceContainer = Color(0xFF111111),
-            surfaceContainerHigh = Color(0xFF181818),
-            surfaceContainerHighest = Color(0xFF222222),
-            scrim = Color.Black,
-        )
-    } else {
-        lumioPalette
+    val oledAdjustedPalette = remember(isDark, pureBlackOled, lumioPalette) {
+        if (isDark && pureBlackOled) {
+            lumioPalette.copy(
+                background = Color.Black,
+                surface = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF080808),
+                surfaceContainer = Color(0xFF111111),
+                surfaceContainerHigh = Color(0xFF181818),
+                surfaceContainerHighest = Color(0xFF222222),
+                scrim = Color.Black,
+            )
+        } else {
+            lumioPalette
+        }
     }
 
-    val finalPalette = if (cardGlassmorphism) {
-        oledAdjustedPalette.copy(
-            surfaceContainerLowest = oledAdjustedPalette.surfaceContainerLowest.copy(alpha = 0.80f),
-            surfaceContainerLow = oledAdjustedPalette.surfaceContainerLow.copy(alpha = 0.82f),
-            surfaceContainer = oledAdjustedPalette.surfaceContainer.copy(alpha = 0.84f),
-            surfaceContainerHigh = oledAdjustedPalette.surfaceContainerHigh.copy(alpha = 0.88f),
-            surfaceContainerHighest = oledAdjustedPalette.surfaceContainerHighest.copy(alpha = 0.90f),
-        )
-    } else {
-        oledAdjustedPalette
+    val finalPalette = remember(cardGlassmorphism, oledAdjustedPalette) {
+        if (cardGlassmorphism) {
+            oledAdjustedPalette.copy(
+                surfaceContainerLowest = oledAdjustedPalette.surfaceContainerLowest.copy(alpha = 0.80f),
+                surfaceContainerLow = oledAdjustedPalette.surfaceContainerLow.copy(alpha = 0.82f),
+                surfaceContainer = oledAdjustedPalette.surfaceContainer.copy(alpha = 0.84f),
+                surfaceContainerHigh = oledAdjustedPalette.surfaceContainerHigh.copy(alpha = 0.88f),
+                surfaceContainerHighest = oledAdjustedPalette.surfaceContainerHighest.copy(alpha = 0.90f),
+            )
+        } else {
+            oledAdjustedPalette
+        }
     }
 
-    val spacing = LumioSpacing()
-    val customShapes = LumioCustomShapes()
-    val customTypography = LumioCustomTypography()
+    val spacing = remember { LumioSpacing() }
+    val customShapes = remember { LumioCustomShapes() }
+    val customTypography = remember { LumioCustomTypography() }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

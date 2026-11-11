@@ -140,8 +140,19 @@ fun MediaListItem(
 
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
                 if (model != null) {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    // Tiny, RGB_565 row request. The frame itself is extracted once and shared
+                    // with the grid, so this only bounds the row's retained memory.
+                    val request = remember(model, mediaItem.isVideo) {
+                        coil.request.ImageRequest.Builder(context)
+                            .data(model)
+                            .size(if (mediaItem.isVideo) 176 else 124)
+                            .allowRgb565(true)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = model,
+                        model = request,
                         contentDescription = mediaItem.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -362,8 +373,19 @@ fun MediaDetailedListItem(
 
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
                 if (model != null) {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    // Tiny, RGB_565 row request. The frame itself is extracted once and shared
+                    // with the grid, so this only bounds the row's retained memory.
+                    val request = remember(model, mediaItem.isVideo) {
+                        coil.request.ImageRequest.Builder(context)
+                            .data(model)
+                            .size(if (mediaItem.isVideo) 176 else 124)
+                            .allowRgb565(true)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = model,
+                        model = request,
                         contentDescription = mediaItem.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
