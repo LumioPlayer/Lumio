@@ -49,7 +49,7 @@ internal class DecoderOutcomeStore(
 
     companion object {
         const val FILE_NAME = "lumio_decoder_outcomes"
-        const val TTL_MS = 10L * 60 * 1000L // 10 minutes session TTL
+        const val TTL_MS = 30_000L // 30 seconds transient penalty
         private const val FINGERPRINT_KEY = "__fingerprint"
 
         fun keyFor(format: Format): String = keyFor(

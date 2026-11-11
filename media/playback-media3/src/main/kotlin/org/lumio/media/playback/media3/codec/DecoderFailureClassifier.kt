@@ -44,8 +44,32 @@ internal object DecoderFailureClassifier {
         return null
     }
 
-    private fun isTransientCodecError(throwable: Throwable): Boolean =
-        throwable is MediaCodec.CodecException && throwable.isTransient
+    private fun isTransientCodecError(throwable: Throwable): Boolean {
+        if (throwable is MediaCodec.CodecException) {
+            if (throwable.isTransient) return true
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
+                throwable.errorCode == MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE
+            ) {
+                return true
+            }
+            if (throwable.diagnosticInfo?.contains("INSUFFICIENT_RESOURCE", ignoreCase = true) == true) {
+                return true
+            }
+        }
+        val msg = throwable.message.orEmpty()
+        if (msg.contains("ERROR_INSUFFICIENT_RESOURCE", ignoreCase = true) ||
+            msg.contains("insufficient resource", ignoreCase = true) ||
+            msg.contains("resource exhaustion", ignoreCase = true) ||
+            (msg.contains("surface", ignoreCase = true) && msg.contains("invalid", ignoreCase = true))
+        ) {
+            return true
+        }
+        if (throwable is MediaCodecRenderer.DecoderInitializationException) {
+            val diag = throwable.diagnosticInfo.orEmpty()
+            if (diag.contains("INSUFFICIENT_RESOURCE", ignoreCase = true)) return true
+        }
+        return false
+    }
 
     private fun isDecoderThrowable(throwable: Throwable): Boolean =
         throwable is MediaCodecRenderer.DecoderInitializationException ||

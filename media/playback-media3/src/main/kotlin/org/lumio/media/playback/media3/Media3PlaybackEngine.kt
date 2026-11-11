@@ -247,6 +247,15 @@ class Media3PlaybackEngine @Inject constructor(
     private var pendingSelectedAudioTrackId: String? = null
     private var pendingSelectedSubtitleTrackId: String? = null
 
+    private val defaultAudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .setUsage(C.USAGE_MEDIA)
+        .build()
+
+    private var isBypassingAudioFocus = false
+    private var preScrubVolume: Float? = null
+    private var lastSeekTimestampMs: Long = 0L
+
     val mediaSession: androidx.media3.session.MediaSession?
         get() {
             if (_player == null) {
@@ -379,11 +388,6 @@ class Media3PlaybackEngine @Inject constructor(
             .setBackBuffer(/* backBufferDurationMs = */ 10_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
-        val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .setUsage(C.USAGE_MEDIA)
-            .build()
-
         val defaultExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(true)
@@ -402,7 +406,7 @@ class Media3PlaybackEngine @Inject constructor(
             .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(currentTrackSelector)
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setSeekParameters(SeekParameters.DEFAULT)
@@ -704,6 +708,10 @@ class Media3PlaybackEngine @Inject constructor(
                 _currentIndex.value = newIndex
                 val newItem = q[newIndex]
                 _currentMedia.value = newItem
+                // Keep the gate accurate when playback rolls onto the next queue item (e.g. a
+                // mixed queue moving video -> audio) without a play()/pause() round-trip.
+                PlaybackActivityGate.isVideoPlaybackActive =
+                    player.isPlaying && !isAudioOnlyMode.value && !newItem.isAudio
                 if (newItem.durationMs > 0L) {
                     _duration.value = newItem.durationMs.milliseconds
                 } else if (player.duration > 0L) {
@@ -1267,6 +1275,10 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun play() {
         PlaybackActivityGate.isPlaybackActive = true
+        // Video extraction yields to the player; audio playback leaves the video decoders free,
+        // so library thumbnails keep being produced while music plays.
+        PlaybackActivityGate.isVideoPlaybackActive =
+            !isAudioOnlyMode.value && _currentMedia.value?.isAudio == false
         registerNoisyReceiver()
         ensurePlaybackServiceStarted()
         if (!isNewMediaLoadedWithPosition && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
@@ -1276,13 +1288,37 @@ class Media3PlaybackEngine @Inject constructor(
             player.prepare()
         }
         isNewMediaLoadedWithPosition = false
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val isInCall = audioManager?.mode == AudioManager.MODE_IN_CALL ||
+            audioManager?.mode == AudioManager.MODE_IN_COMMUNICATION
+
+        if (isInCall) {
+            isBypassingAudioFocus = true
+            player.setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ false)
+        } else if (isBypassingAudioFocus) {
+            isBypassingAudioFocus = false
+            player.setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ true)
+        }
+
         player.play()
+
+        if (player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+            isBypassingAudioFocus = true
+            player.setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ false)
+            player.play()
+        }
     }
 
     override fun pause() {
         PlaybackActivityGate.isPlaybackActive = false
+        PlaybackActivityGate.isVideoPlaybackActive = false
         unregisterNoisyReceiver()
         player.pause()
+        if (isBypassingAudioFocus) {
+            isBypassingAudioFocus = false
+            player.setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ true)
+        }
     }
 
     override fun seekTo(position: Duration) {
@@ -1290,13 +1326,35 @@ class Media3PlaybackEngine @Inject constructor(
     }
 
     override fun seekTo(position: Duration, fastSync: Boolean) {
-        if (fastSync) {
-            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        val isVideo = !_isAudioOnlyMode.value && _currentMedia.value?.isAudio == false
+        val now = System.currentTimeMillis()
+        val timeSinceLastSeek = now - lastSeekTimestampMs
+        lastSeekTimestampMs = now
+
+        if (fastSync && isVideo) {
+            if (preScrubVolume == null) {
+                preScrubVolume = player.volume
+                player.volume = 0f
+            }
+            if (activeStage == DecoderPriority.SOFTWARE) {
+                if (timeSinceLastSeek < 60L) {
+                    player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+                } else {
+                    player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
+                }
+            } else {
+                player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
+            }
         } else {
+            preScrubVolume?.let { savedVol ->
+                player.volume = savedVol
+                preScrubVolume = null
+            }
             player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
         }
+
         isSeeking = true
-        lastSeekTimestamp = System.currentTimeMillis()
+        lastSeekTimestamp = now
         _position.value = position
         val wasPlaying = player.playWhenReady
         if (player.playbackState == Player.STATE_ENDED ||
@@ -1499,11 +1557,22 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun stop() {
         PlaybackActivityGate.isPlaybackActive = false
+        PlaybackActivityGate.isVideoPlaybackActive = false
         unregisterNoisyReceiver()
         detachVideoOutput()
         loadJob?.cancel()
         loadJob = null
         isNewMediaLoadedWithPosition = false
+        preScrubVolume?.let { savedVol ->
+            player.volume = savedVol
+            preScrubVolume = null
+        }
+        if (isBypassingAudioFocus) {
+            isBypassingAudioFocus = false
+            try {
+                player.setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ true)
+            } catch (_: Exception) {}
+        }
         player.stop()
         player.clearMediaItems()
         _state.value = PlaybackState.Idle
@@ -1920,6 +1989,7 @@ class Media3PlaybackEngine @Inject constructor(
 
     override fun release() {
         PlaybackActivityGate.isPlaybackActive = false
+        PlaybackActivityGate.isVideoPlaybackActive = false
         unregisterNoisyReceiver()
         firstFrameWatchdogJob?.cancel()
         firstFrameWatchdogJob = null
