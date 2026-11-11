@@ -8,4 +8,12 @@ package org.lumio.core.common
 object PlaybackActivityGate {
     @Volatile
     var isPlaybackActive: Boolean = false
+
+    /**
+     * True only while a video (not audio-only) item is actively playing. Thumbnail extraction
+     * yields to the player for this flag only, so browsing the video library while music plays
+     * still produces thumbnails instead of coming up empty.
+     */
+    @Volatile
+    var isVideoPlaybackActive: Boolean = false
 }

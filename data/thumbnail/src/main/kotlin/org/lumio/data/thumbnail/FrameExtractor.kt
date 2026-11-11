@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -27,20 +28,47 @@ class FrameExtractor @Inject constructor(
     /**
      * Extracts a representative video frame at approximately 10% into the duration
      * to avoid opening black screens or title slates.
+     *
+     * Waiting for the single decode slot is cancellable, so a request that scrolled away while
+     * queued is dropped and never decoded. Once decoding starts it runs to completion and the
+     * resulting frame is passed to [onFrameExtracted] before this returns — the cache write happens
+     * inside that uninterruptible region, so an in-flight decode is persisted even if the surface
+     * requesting it goes away mid-scroll.
      */
-    suspend fun extractFrame(uri: Uri, targetWidth: Int = 480, targetHeight: Int = 270): Bitmap? = withContext(ioDispatcher) {
-        if (org.lumio.core.common.PlaybackActivityGate.isPlaybackActive) {
-            LumioLog.d(TAG, "Frame extraction skipped: PlaybackActivityGate.isPlaybackActive is true for $uri")
-            return@withContext null
+    suspend fun extractFrame(
+        uri: Uri,
+        targetWidth: Int = 480,
+        targetHeight: Int = 270,
+        onFrameExtracted: suspend (Bitmap) -> Unit = {},
+    ): Bitmap? = withContext(ioDispatcher) extraction@{
+        if (org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive) {
+            LumioLog.d(TAG, "Frame extraction skipped: video playback is active for $uri")
+            return@extraction null
         }
-        val startTime = System.currentTimeMillis()
-        LumioLog.d(TAG, "Frame extraction started for $uri (target: ${targetWidth}x$targetHeight)")
         extractionSemaphore.withPermit {
-            if (org.lumio.core.common.PlaybackActivityGate.isPlaybackActive) {
-                LumioLog.d(TAG, "Frame extraction gated during lock acquisition: playback is active for $uri")
-                return@withPermit null
+            withContext(NonCancellable) decode@{
+                if (org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive) {
+                    LumioLog.d(TAG, "Frame extraction gated during lock acquisition: video playback is active for $uri")
+                    return@decode null
+                }
+                val startTime = System.currentTimeMillis()
+                LumioLog.d(TAG, "Frame extraction started for $uri (target: ${targetWidth}x$targetHeight)")
+                val bitmap = decodeFrame(uri, targetWidth, targetHeight, startTime)
+                if (bitmap != null) {
+                    try {
+                        onFrameExtracted(bitmap)
+                    } catch (e: Exception) {
+                        LumioLog.w(TAG, "Failed to persist extracted frame for $uri: ${e.message}")
+                    }
+                }
+                bitmap
             }
-            // 1. Try modern ContentResolver loadThumbnail for API 29+
+        }
+    }
+
+    /** Blocking native decode. Callers must already hold [extractionSemaphore]. */
+    private fun decodeFrame(uri: Uri, targetWidth: Int, targetHeight: Int, startTime: Long): Bitmap? {
+        if (uri.scheme == "content") {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 try {
                     val bitmap = context.contentResolver.loadThumbnail(
@@ -50,21 +78,41 @@ class FrameExtractor @Inject constructor(
                     )
                     val duration = System.currentTimeMillis() - startTime
                     LumioLog.d(TAG, "Frame extracted via ContentResolver in ${duration}ms for $uri")
-                    return@withPermit bitmap
-                } catch (e: Exception) {
+                    return toRgb565(bitmap)
+                } catch (_: Exception) {
                     // Fallback to retriever below
                 }
+            } else {
+                val mediaStoreId = uri.lastPathSegment?.toLongOrNull()
+                if (mediaStoreId != null) {
+                    try {
+                        @Suppress("DEPRECATION")
+                        val bitmap = android.provider.MediaStore.Video.Thumbnails.getThumbnail(
+                            context.contentResolver,
+                            mediaStoreId,
+                            android.provider.MediaStore.Video.Thumbnails.MINI_KIND,
+                            null,
+                        )
+                        if (bitmap != null) {
+                            val duration = System.currentTimeMillis() - startTime
+                            LumioLog.d(TAG, "Frame extracted via MediaStore.Video.Thumbnails in ${duration}ms for $uri")
+                            return toRgb565(bitmap)
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        val isVideoFile = isVideo(uri)
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (uri.scheme == "file" || uri.scheme == null) {
+                retriever.setDataSource(uri.path)
+            } else {
+                retriever.setDataSource(context, uri)
             }
 
-            // 2. MediaMetadataRetriever fallback for older OS, raw files, or audio embedded artwork
-            val retriever = MediaMetadataRetriever()
-            try {
-                if (uri.scheme == "file" || uri.scheme == null) {
-                    retriever.setDataSource(uri.path)
-                } else {
-                    retriever.setDataSource(context, uri)
-                }
-
+            if (!isVideoFile) {
                 // Check for embedded album art (Audio tracks, ID3 tags)
                 val embeddedPicture = retriever.embeddedPicture
                 if (embeddedPicture != null) {
@@ -81,59 +129,80 @@ class FrameExtractor @Inject constructor(
                     if (bitmap != null) {
                         val duration = System.currentTimeMillis() - startTime
                         LumioLog.d(TAG, "Embedded artwork extracted in ${duration}ms for $uri")
-                        return@withPermit bitmap
+                        return toRgb565(bitmap)
                     }
                 }
 
-                // 3. Check for local folder cover sidecar art (cover.jpg, folder.jpg, albumart.png)
+                // Check for local folder cover sidecar art (cover.jpg, folder.jpg, albumart.png)
                 val sidecarBitmap = findSidecarArtwork(uri, targetWidth, targetHeight)
                 if (sidecarBitmap != null) {
                     val duration = System.currentTimeMillis() - startTime
                     LumioLog.d(TAG, "Sidecar artwork extracted in ${duration}ms for $uri")
-                    return@withPermit sidecarBitmap
+                    return toRgb565(sidecarBitmap)
                 }
 
-                // 4. Check MediaStore album art URI if available
+                // Check MediaStore album art URI if available
                 val mediaStoreArt = findMediaStoreAlbumArt(uri, targetWidth, targetHeight)
                 if (mediaStoreArt != null) {
                     val duration = System.currentTimeMillis() - startTime
                     LumioLog.d(TAG, "MediaStore album art extracted in ${duration}ms for $uri")
-                    return@withPermit mediaStoreArt
-                }
-
-                // Extract video frame at 10% duration
-                val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                val durationMs = durationStr?.toLongOrNull() ?: 0L
-                val targetTimeUs = if (durationMs > 10_000L) {
-                    (durationMs / 10) * 1000L // 10% into video
-                } else {
-                    1_000_000L // 1 second
-                }
-
-                val frame = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                    retriever.getScaledFrameAtTime(
-                        targetTimeUs,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        targetWidth,
-                        targetHeight,
-                    )
-                } else {
-                    retriever.getFrameAtTime(targetTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                }
-                val duration = System.currentTimeMillis() - startTime
-                LumioLog.d(TAG, "Video frame extracted via MediaMetadataRetriever in ${duration}ms for $uri (success=${frame != null})")
-                frame
-            } catch (e: Exception) {
-                val duration = System.currentTimeMillis() - startTime
-                LumioLog.w(TAG, "Frame extraction failed after ${duration}ms for $uri: ${e.message}")
-                null
-            } finally {
-                try {
-                    retriever.release()
-                } catch (e: Exception) {
-                    // Ignored
+                    return toRgb565(mediaStoreArt)
                 }
             }
+
+            // Extract video frame at 10% duration
+            val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            val durationMs = durationStr?.toLongOrNull() ?: 0L
+            val targetTimeUs = if (durationMs > 10_000L) {
+                (durationMs / 10) * 1000L // 10% into video
+            } else {
+                1_000_000L // 1 second
+            }
+
+            val frame = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    targetTimeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    targetWidth,
+                    targetHeight,
+                )
+            } else {
+                retriever.getFrameAtTime(targetTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+            val duration = System.currentTimeMillis() - startTime
+            LumioLog.d(TAG, "Video frame extracted via MediaMetadataRetriever in ${duration}ms for $uri (success=${frame != null})")
+            toRgb565(frame)
+        } catch (e: Exception) {
+            val duration = System.currentTimeMillis() - startTime
+            LumioLog.w(TAG, "Frame extraction failed after ${duration}ms for $uri: ${e.message}")
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                // Ignored
+            }
+        }
+    }
+
+    /**
+     * Thumbnails are only ever shown at small sizes, so re-encode extracted frames as RGB_565
+     * (half the heap of ARGB_8888) before caching. Colour fidelity matters far less here than
+     * keeping the grid's bitmap working set — and therefore GC pressure — small.
+     */
+    private fun toRgb565(bitmap: Bitmap?): Bitmap? {
+        val bmp = bitmap ?: return null
+        if (bmp.config == Bitmap.Config.RGB_565) return bmp
+        return try {
+            val converted = bmp.copy(Bitmap.Config.RGB_565, false)
+            if (converted != null && converted !== bmp) {
+                bmp.recycle()
+                converted
+            } else {
+                bmp
+            }
+        } catch (_: Exception) {
+            bmp
         }
     }
 
@@ -230,6 +299,19 @@ class FrameExtractor @Inject constructor(
         }
     }
 
+    private fun isVideo(uri: Uri): Boolean {
+        val pathOrSegment = uri.lastPathSegment ?: uri.path.orEmpty()
+        val ext = pathOrSegment.substringAfterLast('.', "").lowercase()
+        if (ext in VIDEO_EXTENSIONS) return true
+        if (uri.scheme == "content") {
+            val uriStr = uri.toString()
+            if (uriStr.contains("/video/") || uriStr.contains("video")) return true
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            if (mime?.startsWith("video/") == true) return true
+        }
+        return false
+    }
+
     private fun decodeSampledBitmapFromFile(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
         return try {
             val options = android.graphics.BitmapFactory.Options().apply {
@@ -245,5 +327,11 @@ class FrameExtractor @Inject constructor(
         } catch (e: Exception) {
             null
         }
+    }
+
+    companion object {
+        private val VIDEO_EXTENSIONS = setOf(
+            "mp4", "mkv", "webm", "avi", "mov", "3gp", "ts", "flv", "m4v", "wmv",
+        )
     }
 }

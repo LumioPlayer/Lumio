@@ -7,6 +7,11 @@ import android.net.Uri
 import android.util.LruCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
@@ -14,6 +19,8 @@ import org.lumio.core.logging.LumioLog
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,51 +41,122 @@ class ThumbnailCache @Inject constructor(
         }
     }
 
+    // Bounded negative cache: remembers items whose extraction recently failed so a scrolling
+    // grid does not re-attempt the decoder for a frame it cannot produce. Entries expire so a
+    // transient failure is retried later.
+    private val failureCache = object : LruCache<String, Long>(FAILURE_CACHE_SIZE) {}
+
+    /**
+     * Durable, bounded thumbnail store in `filesDir` (survives OS cache sweeps).
+     */
     private val diskCacheDir by lazy {
-        File(context.cacheDir, "lumio_thumbnails").apply {
+        File(context.filesDir, THUMBNAIL_DIR_NAME).apply {
             if (!exists()) mkdirs()
         }
+    }
+
+    private val pruneStarted = AtomicBoolean(false)
+
+    private val singleFlightScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val inFlightExtractions = ConcurrentHashMap<String, Deferred<Bitmap?>>()
+
+    /**
+     * Coalesces concurrent extraction requests for [key]. If an extraction is already in flight,
+     * callers await the active [Deferred] instead of decoding duplicate frames.
+     */
+    fun extractSingleFlight(key: String, block: suspend () -> Bitmap?): Deferred<Bitmap?> {
+        return inFlightExtractions.compute(key) { _, existing ->
+            if (existing != null && existing.isActive) {
+                existing
+            } else {
+                singleFlightScope.async {
+                    try {
+                        block()
+                    } finally {
+                        inFlightExtractions.remove(key)
+                    }
+                }
+            }
+        }!!
     }
 
     fun getFromMemory(key: String): Bitmap? = memoryCache.get(key)
 
     fun putInMemory(key: String, bitmap: Bitmap) {
+        failureCache.remove(key)
         memoryCache.put(key, bitmap)
     }
 
-    suspend fun getFromDisk(key: String): Bitmap? = withContext(ioDispatcher) {
-        val file = File(diskCacheDir, "$key.webp")
-        if (file.exists() && file.length() > 0) {
-            try {
-                val opts = BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                BitmapFactory.decodeFile(file.absolutePath, opts)
-            } catch (e: Exception) {
-                LumioLog.w(TAG, "Failed to decode disk thumbnail: ${file.path}")
-                null
-            }
-        } else {
-            null
+    /** True while [markFailure] has been recorded for [key] and its TTL has not elapsed. */
+    fun isKnownFailure(key: String): Boolean {
+        val at = failureCache.get(key) ?: return false
+        if (System.currentTimeMillis() - at > FAILURE_TTL_MS) {
+            failureCache.remove(key)
+            return false
         }
+        return true
     }
 
-    suspend fun saveToDisk(key: String, bitmap: Bitmap) = withContext(ioDispatcher) {
-        val file = File(diskCacheDir, "$key.webp")
+    /** Records that extraction for [key] failed, suppressing retries for [FAILURE_TTL_MS]. */
+    fun markFailure(key: String) {
+        failureCache.put(key, System.currentTimeMillis())
+    }
+
+    suspend fun getFromDisk(key: String): Bitmap? = withContext(ioDispatcher) {
+        pruneOnce()
+        val file = File(diskCacheDir, "$key.jpg")
+        if (!file.exists() || file.length() <= 0L) return@withContext null
+
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val bitmap = try {
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        } catch (e: Exception) {
+            null
+        }
+        if (bitmap == null) {
+            LumioLog.w(TAG, "Dropping undecodable disk thumbnail: ${file.name}")
+            file.delete()
+            return@withContext null
+        }
+        // LRU is by last use, so a freshly served thumbnail becomes the most-recently-used entry.
+        file.setLastModified(System.currentTimeMillis())
+        bitmap
+    }
+
+    /**
+     * Persists [bitmap] under [key] using fast SIMD-accelerated JPEG compression.
+     * The write is atomic (temp file + rename) and protected by [NonCancellable].
+     */
+    suspend fun saveToDisk(key: String, bitmap: Bitmap) = withContext(ioDispatcher + NonCancellable) {
+        pruneOnce()
+        val target = File(diskCacheDir, "$key.jpg")
+        val tmp = File(diskCacheDir, "$key.jpg.tmp")
         try {
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.WEBP, 80, out)
+            FileOutputStream(tmp).use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)) {
+                    throw IllegalStateException("JPEG compression returned false")
+                }
+                out.flush()
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
             }
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to save disk thumbnail for $key: ${e.message}")
+            tmp.delete()
         }
     }
 
     suspend fun remove(key: String) = withContext(ioDispatcher) {
+        failureCache.remove(key)
         memoryCache.remove(key)
         memoryCache.remove("media_$key")
-        File(diskCacheDir, "$key.webp").takeIf { it.exists() }?.delete()
-        File(diskCacheDir, "media_$key.webp").takeIf { it.exists() }?.delete()
+        File(diskCacheDir, "$key.jpg").takeIf { it.exists() }?.delete()
+        File(diskCacheDir, "media_$key.jpg").takeIf { it.exists() }?.delete()
     }
 
     suspend fun removeForMedia(id: String, uri: String? = null, path: String? = null) = withContext(ioDispatcher) {
@@ -94,9 +172,47 @@ class ThumbnailCache @Inject constructor(
     suspend fun clearDiskCache() = withContext(ioDispatcher) {
         diskCacheDir.listFiles()?.forEach { it.delete() }
         memoryCache.evictAll()
+        failureCache.evictAll()
+    }
+
+    /**
+     * Trims the on-disk store to [maxBytes], evicting the least-recently-used entries first.
+     */
+    suspend fun pruneDiskCache(maxBytes: Long = MAX_DISK_BYTES) = withContext(ioDispatcher) {
+        pruneStarted.set(true)
+        pruneDiskCacheLocked(maxBytes)
+    }
+
+    private fun pruneOnce() {
+        if (!pruneStarted.compareAndSet(false, true)) return
+        runCatching {
+            pruneDiskCacheLocked()
+        }
+    }
+
+    private fun pruneDiskCacheLocked(maxBytes: Long = MAX_DISK_BYTES) {
+        val files = diskCacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") } ?: return
+        var total = 0L
+        for (file in files) total += file.length()
+        if (total <= maxBytes) return
+
+        // Hysteresis: trim to 90% of budget
+        val budget = (maxBytes * 9) / 10
+        var current = total
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (current <= budget) break
+            val length = file.length()
+            if (file.delete()) current -= length
+        }
+        LumioLog.i(TAG, "Pruned thumbnail disk cache: $total -> $current bytes")
     }
 
     companion object {
+        private const val FAILURE_TTL_MS = 60_000L
+        private const val FAILURE_CACHE_SIZE = 512
+        private const val THUMBNAIL_DIR_NAME = "thumbnails"
+        private const val MAX_DISK_BYTES = 100L * 1024 * 1024
+
         fun buildCacheKey(uri: Uri): String {
             val lastSegment = uri.lastPathSegment
             return if (!lastSegment.isNullOrBlank() && lastSegment.all { it.isDigit() }) {
