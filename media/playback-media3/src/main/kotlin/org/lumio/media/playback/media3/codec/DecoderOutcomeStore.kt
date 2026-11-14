@@ -35,7 +35,8 @@ internal class DecoderOutcomeStore(
         return false
     }
 
-    fun recordHardwareFailure(key: String) {
+    fun recordHardwareFailure(key: String, hasSurface: Boolean = true, positionMs: Long = 0L) {
+        if (!hasSurface || positionMs > 0L) return
         failedTimestamps[key] = clock()
     }
 

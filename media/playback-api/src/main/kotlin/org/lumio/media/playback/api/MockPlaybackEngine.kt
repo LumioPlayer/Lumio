@@ -191,6 +191,12 @@ class MockPlaybackEngine : PlaybackEngine {
         mutableQueue.value = mutableQueue.value + item
     }
 
+    override fun updateQueue(items: List<org.lumio.core.model.media.MediaItem>, currentItem: org.lumio.core.model.media.MediaItem) {
+        val targetIdx = items.indexOfFirst { it.id == currentItem.id }.coerceAtLeast(0)
+        mutableQueue.value = items
+        mutableCurrentIndex.value = targetIdx
+    }
+
     override fun playNext(item: org.lumio.core.model.media.MediaItem) {
         val q = mutableQueue.value.toMutableList()
         val currentIdx = mutableCurrentIndex.value

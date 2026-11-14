@@ -83,7 +83,7 @@ private const val ACTION_NOTIFICATION_DISMISSED = "androidx.media3.session.actio
 private const val POSITION_TICK_MS = 200L
 private const val RELEASE_TIMEOUT_MS = 2_000L
 private const val SURFACE_HANDOFF_TIMEOUT_MS = 1_500L
-private const val FIRST_FRAME_WINDOW_MS = 1_500L
+private const val FIRST_FRAME_WINDOW_MS = 2_500L
 private const val FIRST_FRAME_WINDOWS = 3
 
 @OptIn(UnstableApi::class)
@@ -372,7 +372,6 @@ class Media3PlaybackEngine @Inject constructor(
                 }
             }
         }
-            .forceEnableMediaCodecAsynchronousQueueing()
             .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
             .setAllowedVideoJoiningTimeMs(DefaultRenderersFactory.DEFAULT_ALLOWED_VIDEO_JOINING_TIME_MS)
@@ -380,18 +379,18 @@ class Media3PlaybackEngine @Inject constructor(
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 10_000,
-                /* maxBufferMs = */ 30_000,
+                /* minBufferMs = */ 2_500,
+                /* maxBufferMs = */ 8_000,
                 /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000,
             )
             .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(/* backBufferDurationMs = */ 10_000, /* retainBackBufferFromKeyframe = */ true)
+            .setBackBuffer(/* backBufferDurationMs = */ 2_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
         val defaultExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(false)
             .setMatroskaExtractorFlags(0)
             .setMp4ExtractorFlags(0)
         val extractorsFactory = org.lumio.media.playback.media3.extractor.LumioExtractorsFactory(context, defaultExtractorsFactory)
@@ -688,6 +687,8 @@ class Media3PlaybackEngine @Inject constructor(
                     seekTo(Duration.ZERO)
                     play()
                 } else if (_isShuffleEnabled.value || _repeatMode.value == org.lumio.media.playback.api.RepeatMode.ALL || player.repeatMode == Player.REPEAT_MODE_ALL) {
+                    playNext()
+                } else if (_currentIndex.value < _queue.value.lastIndex) {
                     playNext()
                 }
             }
@@ -1233,6 +1234,8 @@ class Media3PlaybackEngine @Inject constructor(
         if (uriToUse.contains(".mkv", ignoreCase = true)) {
             clusterIndexJob?.cancel()
             clusterIndexJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                delay(3000L)
+                if (!isActive) return@launch
                 org.lumio.media.playback.media3.extractor.FastClusterIndexer.index(
                     context,
                     android.net.Uri.parse(uriToUse)
@@ -1537,6 +1540,19 @@ class Media3PlaybackEngine @Inject constructor(
         } catch (_: Exception) {}
     }
 
+    override fun updateQueue(items: List<org.lumio.core.model.media.MediaItem>, currentItem: org.lumio.core.model.media.MediaItem) {
+        val targetIdx = items.indexOfFirst { it.id == currentItem.id }.coerceAtLeast(0)
+        _queue.value = items
+        _currentIndex.value = targetIdx
+        try {
+            val subsequentItems = items.drop(targetIdx + 1)
+            if (subsequentItems.isNotEmpty() && player.mediaItemCount <= 1) {
+                val exoItems = subsequentItems.map { buildExoMediaItem(it) }
+                player.addMediaItems(exoItems)
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun playNext(item: org.lumio.core.model.media.MediaItem) {
         val q = _queue.value.toMutableList()
         val currentIdx = _currentIndex.value
@@ -1810,11 +1826,14 @@ class Media3PlaybackEngine @Inject constructor(
 
         activeStage = desiredStage
         _videoSurfaceGeneration.update { it + 1 }
+        currentVideoOutput = null
 
         val newPlayer = createPlayer().also { _player = it }
         _mediaSession?.player = createSessionPlayer(newPlayer)
 
-        output?.let { attachVideoOutput(it) }
+        if (output != null && output !is PlayerView) {
+            attachVideoOutput(output)
+        }
 
         if (currentItem != null) {
             loadInternal(currentItem, currentQueue, currentPos)
@@ -1835,7 +1854,16 @@ class Media3PlaybackEngine @Inject constructor(
 
         val stage = activeStage
         if (stage == DecoderPriority.HARDWARE && kind == DecoderFailureKind.UNSUPPORTED) {
-            lastVideoFormat?.let { decoderOutcomes.recordHardwareFailure(DecoderOutcomeStore.keyFor(it)) }
+            val output = currentVideoOutput
+            val hasValidSurface = output != null && (output !is android.view.View || (output.width > 0 && output.height > 0))
+            val currentPos = _player?.currentPosition ?: 0L
+            lastVideoFormat?.let {
+                decoderOutcomes.recordHardwareFailure(
+                    DecoderOutcomeStore.keyFor(it),
+                    hasSurface = hasValidSurface,
+                    positionMs = currentPos,
+                )
+            }
         }
 
         val decision = DecoderFallbackPolicy.decide(
@@ -1937,18 +1965,32 @@ class Media3PlaybackEngine @Inject constructor(
                 if (firstFrameRendered || generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
                     return@launch
                 }
-                val hasOutput = currentVideoOutput != null
                 val state = current.playbackState
                 val pwr = current.playWhenReady
                 val pos = current.currentPosition
                 val buffered = current.totalBufferedDuration
+                val output = currentVideoOutput
+                val hasOutput = output != null
+
+                if (pos > 0L) {
+                    LumioLog.d(TAG, "First-frame watchdog disarmed: playback actively progressing at ${pos}ms")
+                    return@launch
+                }
+
+                val isViewLayoutPending = output is android.view.View && (output.width == 0 || output.height == 0)
+                if (isViewLayoutPending) {
+                    LumioLog.d(TAG, "First-frame watchdog skipped: surface layout pending")
+                    return@launch
+                }
+
                 LumioLog.d(
                     TAG,
-                    "First-frame watchdog tick #${tick + 1}: state=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput",
+                    "First-frame watchdog tick #${tick + 1}/$FIRST_FRAME_WINDOWS: state=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput",
                 )
-                val isStalled = (state == Player.STATE_READY || state == Player.STATE_BUFFERING) &&
-                    pwr && hasOutput
-                if (isStalled) {
+                // Only consider a stall when the player is STATE_READY, playWhenReady is true, video output is attached,
+                // and position is 0ms after the full timeout. STATE_BUFFERING is normal loading/syncing and never stalled.
+                val isReadyStall = state == Player.STATE_READY && pwr && hasOutput && pos == 0L
+                if (tick == FIRST_FRAME_WINDOWS - 1 && isReadyStall) {
                     LumioLog.w(
                         TAG,
                         "Watchdog: Decoder stalled on stage $stage after ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! " +

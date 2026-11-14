@@ -73,6 +73,7 @@ interface PlaybackEngine {
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {}
     fun removeQueueItem(index: Int) {}
     fun addToQueue(item: MediaItem) {}
+    fun updateQueue(items: List<MediaItem>, currentItem: MediaItem) {}
     fun playNext(item: MediaItem) {}
     fun stop()
 

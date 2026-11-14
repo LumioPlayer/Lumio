@@ -648,9 +648,10 @@ class PlayerViewModel @Inject constructor(
             }
             _uiState.update { it.copy(resizeMode = initialMode, playbackSpeed = initialSpeed, zoomResetTrigger = it.zoomResetTrigger + 1L) }
 
-            val allMedia = mediaRepository.getAllMedia().first()
-            val item = mediaRepository.getMediaItem(mediaItemId).first()
-                ?: allMedia.firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId }
+            val cachedMedia = mediaRepository.getCachedMedia()
+            val item = cachedMedia.firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId }
+                ?: mediaRepository.getMediaItem(mediaItemId).first()
+                ?: if (cachedMedia.isEmpty()) mediaRepository.getAllMedia().first().firstOrNull { it.id == mediaItemId || it.path == mediaItemId || it.uri == mediaItemId } else null
 
             val isDirectPath = mediaItemId.startsWith("/")
             val isDirectUri = mediaItemId.startsWith("content://") ||
@@ -708,6 +709,15 @@ class PlayerViewModel @Inject constructor(
                     _uiState.update { it.copy(resumePromptPositionMs = null) }
                 }
 
+                _uiState.update {
+                    it.copy(
+                        mediaItem = item,
+                        currentPosition = startPos,
+                        forceAudioMode = if (item.isAudio) it.forceAudioMode else false,
+                    )
+                }
+
+                val allMedia = mediaRepository.getCachedMedia().ifEmpty { mediaRepository.getAllMedia().first() }
                 val folderItems = if (item.folderId.isNotBlank()) {
                     mediaRepository.getMediaByFolder(item.folderId).first()
                 } else {
@@ -766,9 +776,14 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
                 loadLyricsFor(item)
-                if (!item.isAudio) {
-                    autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
+
+                // Subtitle discovery is launched concurrently without blocking playback start
+                viewModelScope.launch(ioDispatcher) {
+                    if (!item.isAudio) {
+                        autoDetectExternalSubtitles(item.path.ifBlank { item.uri })
+                    }
                 }
+
                 playbackEngine.load(item, queueToLoad, startPos)
                 playbackEngine.play()
                 if (castPlaybackManager?.isCastConnected?.value == true) {
@@ -861,13 +876,15 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
                 loadLyricsFor(directItem)
-                if (!directItem.isAudio) {
-                    if (resolved != null && resolved.potentialSubtitlePaths.isNotEmpty()) {
-                        resolved.potentialSubtitlePaths.forEach { subPath ->
-                            autoDetectExternalSubtitles(subPath)
+                viewModelScope.launch(ioDispatcher) {
+                    if (!directItem.isAudio) {
+                        if (resolved != null && resolved.potentialSubtitlePaths.isNotEmpty()) {
+                            resolved.potentialSubtitlePaths.forEach { subPath ->
+                                autoDetectExternalSubtitles(subPath)
+                            }
+                        } else {
+                            autoDetectExternalSubtitles(directItem.path.ifBlank { directItem.uri })
                         }
-                    } else {
-                        autoDetectExternalSubtitles(directItem.path.ifBlank { directItem.uri })
                     }
                 }
                 playbackEngine.load(directItem, directQueue, startPos)
@@ -1886,7 +1903,11 @@ class PlayerViewModel @Inject constructor(
     fun setSystemVolume(fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
         _uiState.update { it.copy(systemVolume = clamped, currentVolume = clamped, isMuted = clamped <= 0.001f) }
-        volumeController?.setVolume(clamped)
+        if (_uiState.value.isCastingMedia) {
+            castPlaybackManager?.setVolume(clamped)
+        } else {
+            volumeController?.setVolume(clamped)
+        }
     }
 
     fun toggleMute() {
