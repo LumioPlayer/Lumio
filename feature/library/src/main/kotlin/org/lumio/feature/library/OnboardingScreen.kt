@@ -101,7 +101,7 @@ fun OnboardingScreen(
         onCompleteOnboarding()
     }
 
-    val pagerState = rememberPagerState(pageCount = { 4 })
+    val pagerState = rememberPagerState(pageCount = { 3 })
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -136,7 +136,7 @@ fun OnboardingScreen(
                     )
                 }
 
-                if (pagerState.currentPage < 3) {
+                if (pagerState.currentPage < 2) {
                     TextButton(
                         onClick = {
                             viewModel.completeOnboarding(currentTheme)
@@ -164,10 +164,9 @@ fun OnboardingScreen(
                     .fillMaxWidth(),
             ) { pageIndex ->
                 when (pageIndex) {
-                    0 -> OnboardingWelcomePage()
-                    1 -> OnboardingVideoPage()
-                    2 -> OnboardingAudioPage()
-                    3 -> OnboardingStudioPage()
+                    0 -> OnboardingPlaybackPage()
+                    1 -> OnboardingControlPage()
+                    2 -> OnboardingPrivacyPage()
                 }
             }
 
@@ -184,7 +183,7 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(bottom = 28.dp),
                 ) {
-                    repeat(4) { index ->
+                    repeat(3) { index ->
                         val isSelected = pagerState.currentPage == index
                         val barWidth by animateDpAsState(
                             targetValue = if (isSelected) 36.dp else 12.dp,
@@ -209,7 +208,7 @@ fun OnboardingScreen(
                     }
                 }
 
-                val isLastPage = pagerState.currentPage == 3
+                val isLastPage = pagerState.currentPage == 2
                 Button(
                     onClick = {
                         if (!isLastPage) {
@@ -236,8 +235,8 @@ fun OnboardingScreen(
                 ) {
                     val buttonText = when {
                         !isLastPage -> "Continue"
-                        !hasPermission -> "Grant Storage Access"
-                        else -> "Enter Lumio"
+                        !hasPermission -> "Allow Media Access"
+                        else -> "Start Watching"
                     }
                     Text(
                         text = buttonText,
@@ -259,76 +258,7 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun OnboardingWelcomePage(
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Image(
-            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_1),
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp)
-                .padding(bottom = 16.dp),
-            contentScale = ContentScale.Fit,
-        )
-
-        Text(
-            text = "01 / WELCOME",
-            style = LumioTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
-                fontSize = 11.sp,
-            ),
-            color = Color.White.copy(alpha = 0.45f),
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text(
-            text = "MEET LUMIO.\nYOUR MEDIA.",
-            style = LumioTheme.typography.displayMedium.copy(
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1.8).sp,
-                lineHeight = 48.sp,
-                fontSize = 44.sp,
-            ),
-            color = Color.White,
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "No accounts. No recommendation feeds. No telemetry watching what you watch. What lives on your hardware is sovereign, confidential, and exclusively yours.",
-            style = LumioTheme.typography.bodyLarge.copy(
-                lineHeight = 28.sp,
-                fontSize = 17.sp,
-            ),
-            color = Color.White.copy(alpha = 0.7f),
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text(
-            text = "100% OFFLINE • ZERO TELEMETRY • ZERO ADS",
-            style = LumioTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp,
-            ),
-            color = Color.White.copy(alpha = 0.45f),
-        )
-    }
-}
-
-@Composable
-private fun OnboardingVideoPage(
+private fun OnboardingPlaybackPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -350,7 +280,7 @@ private fun OnboardingVideoPage(
         )
 
         Text(
-            text = "02 / VIDEO",
+            text = "01 / PLAYBACK",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
@@ -362,7 +292,7 @@ private fun OnboardingVideoPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "CINEMA FIDELITY.\nRAW SILICON.",
+            text = "PLAYS EVERYTHING.\nZERO ADS.",
             style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.8).sp,
@@ -375,7 +305,7 @@ private fun OnboardingVideoPage(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Direct MediaCodec hardware pipeline for 4K HDR. Native C++ LibASS engine for styled subtitles, smooth scrubbing with zero obstruction, and seamless Picture-in-Picture.",
+            text = "Any format, 4K HDR, and crystal-clear subtitles without popups or interruptions.",
             style = LumioTheme.typography.bodyLarge.copy(
                 lineHeight = 28.sp,
                 fontSize = 17.sp,
@@ -386,7 +316,7 @@ private fun OnboardingVideoPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "HARDWARE ACCELERATION • NATIVE LIBASS • PIP",
+            text = "4K HDR • SUBTITLES • ZERO ADS",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
@@ -397,7 +327,7 @@ private fun OnboardingVideoPage(
 }
 
 @Composable
-private fun OnboardingAudioPage(
+private fun OnboardingControlPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -419,7 +349,7 @@ private fun OnboardingAudioPage(
         )
 
         Text(
-            text = "03 / AUDIO",
+            text = "02 / CONTROL",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
@@ -431,7 +361,7 @@ private fun OnboardingAudioPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "HI-FI SOUND.\nIMMERSIVE MUSIC.",
+            text = "EFFORTLESS\nCONTROL.",
             style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.8).sp,
@@ -444,7 +374,7 @@ private fun OnboardingAudioPage(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "High-fidelity local audio player with background playback, synchronized real-time lyrics, gapless queue management, and lossless studio sound at full dynamic range.",
+            text = "Fluid swipe gestures, background music playback, and synchronized live lyrics.",
             style = LumioTheme.typography.bodyLarge.copy(
                 lineHeight = 28.sp,
                 fontSize = 17.sp,
@@ -455,7 +385,7 @@ private fun OnboardingAudioPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "SYNCED LYRICS • BACKGROUND PLAYBACK • LOSSLESS AUDIO",
+            text = "GESTURES • SYNCED LYRICS • BACKGROUND PLAY",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
@@ -466,7 +396,7 @@ private fun OnboardingAudioPage(
 }
 
 @Composable
-private fun OnboardingStudioPage(
+private fun OnboardingPrivacyPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -478,7 +408,7 @@ private fun OnboardingStudioPage(
         horizontalAlignment = Alignment.Start,
     ) {
         Image(
-            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_4),
+            painter = painterResource(org.lumio.core.designsystem.R.drawable.img_onboarding_1),
             contentDescription = null,
             modifier = Modifier
                 .fillMaxWidth()
@@ -488,7 +418,7 @@ private fun OnboardingStudioPage(
         )
 
         Text(
-            text = "04 / STUDIO",
+            text = "03 / PRIVACY",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
@@ -500,7 +430,7 @@ private fun OnboardingStudioPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "MAKE IT YOURS.\nCUSTOM STYLE.",
+            text = "YOUR MEDIA.\nYOUR RULES.",
             style = LumioTheme.typography.displayMedium.copy(
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.8).sp,
@@ -513,7 +443,7 @@ private fun OnboardingStudioPage(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Personalize your media experience with dynamic themes, custom accent colors, intuitive gesture tuning, and tactile controls designed for speed and clarity.",
+            text = "Everything stays on your hardware. Allow media access to load your personal library.",
             style = LumioTheme.typography.bodyLarge.copy(
                 lineHeight = 28.sp,
                 fontSize = 17.sp,
@@ -524,7 +454,7 @@ private fun OnboardingStudioPage(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "DYNAMIC THEMES • CUSTOM ACCENTS • GESTURE TUNING",
+            text = "100% OFFLINE • ZERO TRACKING • PRIVATE",
             style = LumioTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,

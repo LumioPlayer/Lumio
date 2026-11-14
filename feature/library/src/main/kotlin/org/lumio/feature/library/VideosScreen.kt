@@ -46,8 +46,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewStream
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,7 +89,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.card.CardFormat
-import org.lumio.core.designsystem.component.chip.LumioPillFilterChip
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.card.MediaDetailedListItem
 import org.lumio.core.designsystem.component.card.MediaListItem
@@ -155,10 +152,6 @@ fun shareMediaItems(context: Context, items: List<MediaItem>) {
     } catch (_: Exception) {}
 }
 
-// Compiled once — previously recompiled for every video on every list emission.
-private val SEASON_EPISODE_REGEX = Regex("""s\d{1,2}e\d{1,2}""")
-private val EPISODE_PATTERN_REGEX = Regex("""\d{1,2}x\d{1,2}""")
-
 @HiltViewModel
 class VideosViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
@@ -169,11 +162,6 @@ class VideosViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(initialVideos.isEmpty())
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
-    private val _selectedCategory = MutableStateFlow("All")
-    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
-
-    val categories = listOf("All", "Movies", "Shows", "Shorts")
 
     val allVideos: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isVideo } }
@@ -200,41 +188,6 @@ class VideosViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = userDataRepository.getCachedPreferences().library.videoViewMode,
         )
-
-    val filteredVideos: StateFlow<List<MediaItem>> = combine(
-        allVideos,
-        _selectedCategory,
-    ) { videos, category ->
-        when (category) {
-            "Movies" -> videos.filter { it.durationMs >= 40 * 60 * 1000L }
-            "Shorts" -> videos.filter {
-                val isShortDuration = it.durationMs in 1L..(120 * 1000L)
-                val isVertical = (it.height ?: 0) > (it.width ?: 0) && (it.height ?: 0) > 0
-                isShortDuration || isVertical
-            }
-            "Shows" -> videos.filter {
-                val title = it.title.lowercase()
-                val path = it.path.lowercase()
-                title.contains(SEASON_EPISODE_REGEX) ||
-                    title.contains(EPISODE_PATTERN_REGEX) ||
-                    path.contains("/shows/") ||
-                    path.contains("/tv/") ||
-                    path.contains("/series/")
-            }
-            else -> videos
-        }
-    }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = initialVideos,
-        )
-
-    fun selectCategory(category: String) {
-        _selectedCategory.value = category
-    }
 
     fun setViewMode(mode: String) {
         viewModelScope.launch {
@@ -344,11 +297,10 @@ fun VideosRoute(
     modifier: Modifier = Modifier,
     viewModel: VideosViewModel = hiltViewModel(),
 ) {
-    val videos by viewModel.filteredVideos.collectAsStateWithLifecycle()
+    val videos by viewModel.allVideos.collectAsStateWithLifecycle()
     // Keep playback positions as a State and read it per item, so a position update
     // recomposes only the affected row instead of the whole screen.
     val positions = viewModel.positions.collectAsStateWithLifecycle()
-    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -370,11 +322,8 @@ fun VideosRoute(
         videos = videos,
         positions = positions,
         playlists = playlists,
-        categories = viewModel.categories,
-        selectedCategory = selectedCategory,
         viewMode = viewMode,
         isLoading = isLoading,
-        onCategorySelect = viewModel::selectCategory,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
         onSearchClick = onSearchClick,
@@ -416,11 +365,8 @@ fun VideosScreen(
     videos: List<MediaItem>,
     positions: State<Map<String, PlaybackPosition>>,
     playlists: List<Playlist> = emptyList(),
-    categories: List<String>,
-    selectedCategory: String,
     viewMode: String,
     isLoading: Boolean,
-    onCategorySelect: (String) -> Unit,
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
     onSearchClick: (String?) -> Unit,
@@ -721,23 +667,6 @@ fun VideosScreen(
             )
         }
 
-        // Category Filter Chips (YouTube style pills)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
-            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
-        ) {
-            categories.forEach { category ->
-                LumioPillFilterChip(
-                    selected = category == selectedCategory,
-                    onClick = { onCategorySelect(category) },
-                    label = category,
-                )
-            }
-        }
-
         // Search in All Media Library Bridge Banner (VLC style)
         if (isSearchActive && searchQuery.isNotBlank()) {
             Surface(
@@ -782,117 +711,99 @@ fun VideosScreen(
             }
         }
 
-        AnimatedContent(
-            targetState = selectedCategory,
-            transitionSpec = {
-                val fromIndex = categories.indexOf(initialState).let { if (it >= 0) it else 0 }
-                val toIndex = categories.indexOf(targetState).let { if (it >= 0) it else 0 }
-                LumioMotion.subTabTransitionSpec(toIndex >= fromIndex)
-            },
-            label = "videoCategoryContent",
-        ) { category ->
-            if (isLoading && displayedVideos.isEmpty()) {
-                MediaListItemSkeleton()
-            } else {
-                if (displayedVideos.isEmpty()) {
-                    val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos matching '$category' found on this device."
-                    EmptyState(
-                        title = "No $category Videos",
-                        description = emptySubtitle,
-                    )
-                } else {
-                    AnimatedContent(
-                        targetState = viewMode,
-                        transitionSpec = { LumioMotion.viewModeTransitionSpec },
-                        label = "videoItemsViewMode",
-                    ) { mode ->
-                        when (mode) {
-                            "LIST" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
-                                        MediaListItem(
-                                            mediaItem = item,
-                                            onClick = { clickedItem ->
-                                                if (selectedItemIds.isNotEmpty()) {
-                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                                } else {
-                                                    onMediaClick(clickedItem)
-                                                }
-                                            },
-                                            onLongClick = { longClickedItem ->
-                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                            },
-                                            isSelected = item.id in selectedItemIds,
-                                            onMoreClick = { activeBottomSheetItem = item },
-                                            position = positions.value[item.id],
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+        if (isLoading && displayedVideos.isEmpty()) {
+            MediaListItemSkeleton()
+        } else if (displayedVideos.isEmpty()) {
+            val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos found on this device."
+            EmptyState(
+                title = "No Videos",
+                description = emptySubtitle,
+            )
+        } else {
+            when (viewMode) {
+                "LIST" -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 168.dp),
+                    ) {
+                        items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
+                            MediaListItem(
+                                mediaItem = item,
+                                onClick = { clickedItem ->
+                                    if (selectedItemIds.isNotEmpty()) {
+                                        selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                    } else {
+                                        onMediaClick(clickedItem)
                                     }
-                                }
-                            }
-                            "DETAILED" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
-                                        MediaDetailedListItem(
-                                            mediaItem = item,
-                                            onClick = { clickedItem ->
-                                                if (selectedItemIds.isNotEmpty()) {
-                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                                } else {
-                                                    onMediaClick(clickedItem)
-                                                }
-                                            },
-                                            onLongClick = { longClickedItem ->
-                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                            },
-                                            isSelected = item.id in selectedItemIds,
-                                            onMoreClick = { activeBottomSheetItem = item },
-                                            position = positions.value[item.id],
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                },
+                                onLongClick = { longClickedItem ->
+                                    selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                },
+                                isSelected = item.id in selectedItemIds,
+                                onMoreClick = { activeBottomSheetItem = item },
+                                position = positions.value[item.id],
+                            )
+                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                        }
+                    }
+                }
+                "DETAILED" -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 168.dp),
+                    ) {
+                        items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
+                            MediaDetailedListItem(
+                                mediaItem = item,
+                                onClick = { clickedItem ->
+                                    if (selectedItemIds.isNotEmpty()) {
+                                        selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                    } else {
+                                        onMediaClick(clickedItem)
                                     }
-                                }
-                            }
-                            else -> {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(160.dp),
-                                    contentPadding = PaddingValues(
-                                        start = LumioTheme.spacing.marginMobile,
-                                        end = LumioTheme.spacing.marginMobile,
-                                        top = 8.dp,
-                                        bottom = 168.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
-                                        MediaCard(
-                                            mediaItem = item,
-                                            onClick = { clickedItem ->
-                                                if (selectedItemIds.isNotEmpty()) {
-                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                                } else {
-                                                    onMediaClick(clickedItem)
-                                                }
-                                            },
-                                            onLongClick = { longClickedItem ->
-                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                            },
-                                            onMoreClick = { activeBottomSheetItem = item },
-                                            isSelected = item.id in selectedItemIds,
-                                            format = CardFormat.LANDSCAPE,
-                                            position = positions.value[item.id],
-                                        )
+                                },
+                                onLongClick = { longClickedItem ->
+                                    selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                },
+                                isSelected = item.id in selectedItemIds,
+                                onMoreClick = { activeBottomSheetItem = item },
+                                position = positions.value[item.id],
+                            )
+                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                        }
+                    }
+                }
+                else -> {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(160.dp),
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = 8.dp,
+                            bottom = 168.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
+                            MediaCard(
+                                mediaItem = item,
+                                onClick = { clickedItem ->
+                                    if (selectedItemIds.isNotEmpty()) {
+                                        selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                    } else {
+                                        onMediaClick(clickedItem)
                                     }
-                                }
-                            }
+                                },
+                                onLongClick = { longClickedItem ->
+                                    selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                },
+                                onMoreClick = { activeBottomSheetItem = item },
+                                isSelected = item.id in selectedItemIds,
+                                format = CardFormat.LANDSCAPE,
+                                position = positions.value[item.id],
+                            )
                         }
                     }
                 }
