@@ -41,10 +41,14 @@ data class ScanProgress(
 @Singleton
 class MediaStoreScanner @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val metadataExtractor: MetadataExtractor,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
-    private val failedMetadataUris = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    @Suppress("UNUSED_PARAMETER")
+    constructor(
+        context: Context,
+        metadataExtractor: MetadataExtractor?,
+        ioDispatcher: CoroutineDispatcher,
+    ) : this(context, ioDispatcher)
 
     fun scanMedia(): Flow<ScanProgress> = flow {
         val rawVideos = queryMediaStoreVideos()
@@ -75,21 +79,6 @@ class MediaStoreScanner @Inject constructor(
                 val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, raw.mediaStoreId)
                 val uriStr = contentUri.toString()
                 val pathStr = raw.path ?: ""
-                val isExisting = uriStr in existingIdLookup || (pathStr.isNotBlank() && pathStr in existingIdLookup)
-                val metadata = if (!isExisting && uriStr !in failedMetadataUris && (raw.durationMs <= 0 || raw.width == null)) {
-                    try {
-                        val extracted = metadataExtractor.extract(contentUri)
-                        if (extracted.durationMs <= 0L) {
-                            failedMetadataUris.add(uriStr)
-                        }
-                        extracted
-                    } catch (e: Exception) {
-                        failedMetadataUris.add(uriStr)
-                        ExtractedMetadata()
-                    }
-                } else {
-                    ExtractedMetadata()
-                }
 
                 val itemId = existingIdLookup[uriStr]
                     ?: (if (pathStr.isNotBlank()) existingIdLookup[pathStr] else null)
@@ -99,16 +88,16 @@ class MediaStoreScanner @Inject constructor(
                 val item = MediaItemEntity(
                     id = itemId,
                     title = raw.title,
-                    durationMs = if (metadata.durationMs > 0) metadata.durationMs else raw.durationMs,
+                    durationMs = raw.durationMs,
                     sizeBytes = raw.sizeBytes,
-                    width = metadata.width ?: raw.width,
-                    height = metadata.height ?: raw.height,
-                    container = metadata.container ?: raw.mimeType,
-                    videoCodec = metadata.videoCodec,
-                    audioCodec = metadata.audioCodec,
-                    hdrFormat = metadata.hdrFormat,
-                    frameRate = metadata.frameRate,
-                    bitrate = metadata.bitrate ?: raw.bitrate,
+                    width = raw.width,
+                    height = raw.height,
+                    container = raw.mimeType,
+                    videoCodec = null,
+                    audioCodec = null,
+                    hdrFormat = null,
+                    frameRate = null,
+                    bitrate = raw.bitrate,
                     addedAt = raw.addedAt,
                     modifiedAt = raw.modifiedAt,
                     lastPlayedAt = null,

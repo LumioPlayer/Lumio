@@ -345,18 +345,32 @@ class DefaultMediaRepository @Inject constructor(
         val result = mediaStoreScanner.performFullScan(existingLookup)
         val mergedItems = result.items.map { item ->
             val existing = existingMap[item.id]
-            if (existing != null && (existing.lastPlayedAt != null || existing.playCount > 0)) {
+            if (existing != null) {
                 item.copy(
-                    lastPlayedAt = existing.lastPlayedAt,
-                    playCount = existing.playCount,
+                    durationMs = if (item.durationMs <= 0L && existing.durationMs > 0L) existing.durationMs else item.durationMs,
+                    width = item.width ?: existing.width,
+                    height = item.height ?: existing.height,
+                    videoCodec = existing.videoCodec ?: item.videoCodec,
+                    audioCodec = existing.audioCodec ?: item.audioCodec,
+                    hdrFormat = existing.hdrFormat ?: item.hdrFormat,
+                    frameRate = existing.frameRate ?: item.frameRate,
+                    bitrate = item.bitrate ?: existing.bitrate,
+                    lastPlayedAt = existing.lastPlayedAt ?: item.lastPlayedAt,
+                    playCount = if (existing.playCount > 0) existing.playCount else item.playCount,
                 )
             } else {
                 item
             }
         }
-        mediaDao.upsertMediaItems(mergedItems)
-        mediaDao.upsertMediaFiles(result.files)
-        folderDao.upsertFolders(result.folders)
+        mergedItems.chunked(500).forEach { chunk ->
+            mediaDao.upsertMediaItems(chunk)
+        }
+        result.files.chunked(500).forEach { chunk ->
+            mediaDao.upsertMediaFiles(chunk)
+        }
+        result.folders.chunked(500).forEach { chunk ->
+            folderDao.upsertFolders(chunk)
+        }
 
         // Prune deleted items safely avoiding SQLite 999 parameter limit & guarding against accidental cascade deletion
         val scannedItemIds = result.items.map { it.id }.toSet()
