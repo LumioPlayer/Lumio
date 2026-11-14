@@ -49,6 +49,8 @@ class LumioApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .components {
+                add(org.lumio.data.thumbnail.coil.AudioCoverArtFetcher.Factory(thumbnailCache))
+                add(org.lumio.data.thumbnail.coil.AudioCoverArtFetcher.StringFactory(thumbnailCache))
                 add(VideoThumbnailFetcher.Factory(thumbnailCache, frameExtractor))
                 add(VideoThumbnailFetcher.StringFactory(thumbnailCache, frameExtractor))
             }

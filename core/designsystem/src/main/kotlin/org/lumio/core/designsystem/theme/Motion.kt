@@ -23,7 +23,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
@@ -142,20 +145,28 @@ object LumioMotion {
 
 /**
  * Modifier that applies high-fidelity physical compression feedback on press.
+ * Runs as a standard composable modifier with draw-phase layer transforms,
+ * avoiding non-skippable ComposedModifier wrapper overhead.
  */
+@Composable
 fun Modifier.tactilePressEffect(
     interactionSource: InteractionSource,
     pressedScale: Float = LumioMotion.CardPressScale,
     label: String = "tactilePressScale",
-): Modifier = composed {
+): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1.0f,
-        animationSpec = LumioMotion.springPress(),
-        label = label,
-    )
-    this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+    val scale = remember { Animatable(1f) }
+
+    LaunchedEffect(isPressed) {
+        if (isPressed) {
+            scale.animateTo(pressedScale, LumioMotion.springPress())
+        } else if (scale.value != 1f) {
+            scale.animateTo(1f, LumioMotion.springPress())
+        }
+    }
+
+    return this.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
     }
 }

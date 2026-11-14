@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -67,6 +68,20 @@ import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.common.util.TimeFormatter
 import java.io.File
+
+private val ScrimBrush = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    0.50f to Color.Transparent,
+    0.78f to Color(0x66000000),
+    1.0f to Color(0xCC000000),
+)
+
+private val GlassmorphismBorderBrush = Brush.linearGradient(
+    listOf(
+        Color.White.copy(alpha = 0.32f),
+        Color.White.copy(alpha = 0.08f),
+    ),
+)
 
 private fun coil.request.ImageRequest.Builder.videoFrameMillis(frameMillis: Long) =
     setParameter("coil#video_frame_millis", frameMillis, frameMillis.toString())
@@ -139,15 +154,7 @@ fun MediaCard(
                         )
                     } else if (LumioTheme.cardGlassmorphism) {
                         Modifier.border(
-                            BorderStroke(
-                                1.dp,
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.32f),
-                                        Color.White.copy(alpha = 0.08f),
-                                    ),
-                                ),
-                            ),
+                            BorderStroke(1.dp, GlassmorphismBorderBrush),
                             shape = LumioTheme.customShapes.mediaCard,
                         )
                     } else {
@@ -186,14 +193,7 @@ fun MediaCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.50f to Color.Transparent,
-                            0.78f to Color(0x66000000),
-                            1.0f to Color(0xCC000000),
-                        ),
-                    ),
+                    .background(ScrimBrush),
             )
 
             val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {

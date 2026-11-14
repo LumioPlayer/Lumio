@@ -58,26 +58,79 @@ class ThumbnailCache @Inject constructor(
     private val pruneStarted = AtomicBoolean(false)
 
     private val singleFlightScope = CoroutineScope(SupervisorJob() + ioDispatcher)
-    private val inFlightExtractions = ConcurrentHashMap<String, Deferred<Bitmap?>>()
+    private val inFlightExtractions = ConcurrentHashMap<String, SingleFlightEntry>()
+
+    private class SingleFlightEntry(
+        val job: Deferred<Bitmap?>,
+        val callers: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger(0),
+    )
 
     /**
      * Coalesces concurrent extraction requests for [key]. If an extraction is already in flight,
      * callers await the active [Deferred] instead of decoding duplicate frames.
+     * When all callers cancel their await calls, the underlying extraction job is cooperatively
+     * cancelled to prevent off-screen decodes from starving CPU and decoder resources.
      */
     fun extractSingleFlight(key: String, block: suspend () -> Bitmap?): Deferred<Bitmap?> {
-        return inFlightExtractions.compute(key) { _, existing ->
-            if (existing != null && existing.isActive) {
+        val entry = inFlightExtractions.compute(key) { _, existing ->
+            if (existing != null && existing.job.isActive) {
                 existing
             } else {
-                singleFlightScope.async {
+                val job = singleFlightScope.async {
                     try {
                         block()
                     } finally {
                         inFlightExtractions.remove(key)
                     }
                 }
+                SingleFlightEntry(job)
             }
         }!!
+
+        return SingleFlightDeferred(key, entry.job, entry.callers) { cancelledKey ->
+            entry.job.cancel(kotlinx.coroutines.CancellationException("All callers cancelled for key: $cancelledKey"))
+            inFlightExtractions.remove(cancelledKey)
+        }
+    }
+
+    private class SingleFlightDeferred(
+        private val cacheKey: String,
+        private val delegate: Deferred<Bitmap?>,
+        private val callers: java.util.concurrent.atomic.AtomicInteger,
+        private val onCancelFlight: (String) -> Unit,
+    ) : Deferred<Bitmap?> by delegate {
+
+        override suspend fun await(): Bitmap? {
+            callers.incrementAndGet()
+            val disposed = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun releaseCaller(isCancellation: Boolean) {
+                if (disposed.compareAndSet(false, true)) {
+                    val remaining = callers.decrementAndGet()
+                    if (isCancellation && remaining <= 0) {
+                        onCancelFlight(cacheKey)
+                    }
+                }
+            }
+
+            val callerJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+            val handle = callerJob?.invokeOnCompletion { cause ->
+                if (cause != null) {
+                    releaseCaller(isCancellation = true)
+                }
+            }
+
+            return try {
+                val result = delegate.await()
+                releaseCaller(isCancellation = false)
+                result
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                releaseCaller(isCancellation = true)
+                throw e
+            } finally {
+                handle?.dispose()
+                releaseCaller(isCancellation = false)
+            }
+        }
     }
 
     fun getFromMemory(key: String): Bitmap? = memoryCache.get(key)

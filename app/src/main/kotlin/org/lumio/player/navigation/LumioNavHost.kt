@@ -1,5 +1,6 @@
 package org.lumio.player.navigation
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -17,8 +18,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +59,7 @@ import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.logo.LumioLogo
 import org.lumio.core.designsystem.component.navigation.LumioBottomNavigation
 import org.lumio.core.designsystem.component.navigation.LumioNavDestination
+import org.lumio.core.designsystem.component.navigation.LumioNavigationRail
 import org.lumio.core.designsystem.component.player.LumioMiniPlayer
 import org.lumio.core.designsystem.theme.LocalMiniPlayerPadding
 import org.lumio.core.designsystem.theme.LumioMotion
@@ -151,7 +156,6 @@ fun LumioApp(
         if (isAudio) {
             playerViewModel.loadMedia(item.id, callerMimeType = if (forceAudio == true) "audio/*" else null)
         } else {
-            playerViewModel.pause()
             sheetState.collapse(coroutineScope)
             org.lumio.player.PlayerActivity.start(context, item.id)
         }
@@ -620,19 +624,18 @@ private fun MainTabsScreen(
         }
     }
 
+    val configuration = LocalConfiguration.current
+    val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     val isImeVisible = WindowInsets.isImeVisible
-    val showBottomBar = !isImeVisible && !isSelectionModeActive
-    val hasAnyBottomBar = !isImeVisible
+    val showBottomBar = !isImeVisible && !isSelectionModeActive && !isWideScreen
+    val hasAnyBottomBar = !isImeVisible && !isWideScreen
 
     LaunchedEffect(hasAnyBottomBar) {
         onBottomBarVisibilityChanged(hasAnyBottomBar)
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(rootBgColor),
-    ) {
+    val pagerContent: @Composable () -> Unit = {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,
@@ -684,16 +687,16 @@ private fun MainTabsScreen(
                 )
             }
         }
+    }
 
-        AnimatedVisibility(
-            visible = showBottomBar,
-            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
-            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
-            modifier = Modifier.align(Alignment.BottomCenter),
+    if (isWideScreen) {
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .background(rootBgColor),
         ) {
-            val currentTab = tabs[pagerState.currentPage]
-            LumioBottomNavigation(
-                currentDestination = currentTab,
+            LumioNavigationRail(
+                currentDestination = tabs[pagerState.currentPage],
                 onNavigateToDestination = { destination ->
                     val targetIndex = tabs.indexOf(destination)
                     if (targetIndex >= 0) {
@@ -706,6 +709,45 @@ private fun MainTabsScreen(
                 profileAvatarId = userPreferences.profile.avatarId,
                 profileCustomAvatarUri = userPreferences.profile.customAvatarUri,
             )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                pagerContent()
+            }
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(rootBgColor),
+        ) {
+            pagerContent()
+
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+                exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val currentTab = tabs[pagerState.currentPage]
+                LumioBottomNavigation(
+                    currentDestination = currentTab,
+                    onNavigateToDestination = { destination ->
+                        val targetIndex = tabs.indexOf(destination)
+                        if (targetIndex >= 0) {
+                            previousPage = pagerState.currentPage
+                            coroutineScope.launch {
+                                pagerState.scrollToPage(targetIndex)
+                            }
+                        }
+                    },
+                    profileAvatarId = userPreferences.profile.avatarId,
+                    profileCustomAvatarUri = userPreferences.profile.customAvatarUri,
+                )
+            }
         }
     }
 }

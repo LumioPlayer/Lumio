@@ -13,4 +13,5 @@ data class Folder(
     val totalSizeBytes: Long = 0L,
     val previewUris: List<String> = emptyList(),
     val isAudioOnly: Boolean = false,
+    val lastModified: Long = 0L,
 )

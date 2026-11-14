@@ -23,13 +23,13 @@ class FrameExtractor @Inject constructor(
     @ApplicationContext private val context: Context,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
-    private val extractionSemaphore = Semaphore(permits = 1)
+    private val extractionSemaphore = Semaphore(permits = 3)
 
     /**
      * Extracts a representative video frame at approximately 10% into the duration
      * to avoid opening black screens or title slates.
      *
-     * Waiting for the single decode slot and frame decoding are cooperatively cancellable,
+     * Waiting for the decode slot and frame decoding are cooperatively cancellable,
      * so requests that scrolled away or during active video playback are dropped immediately.
      */
     suspend fun extractFrame(
@@ -38,10 +38,17 @@ class FrameExtractor @Inject constructor(
         targetHeight: Int = 270,
         onFrameExtracted: suspend (Bitmap) -> Unit = {},
     ): Bitmap? = withContext(ioDispatcher) extraction@{
+        val uriStr = uri.toString()
+        if (uriStr.contains("/audio/") || (uri.scheme == "content" && uri.authority == "media" && uri.path?.contains("/audio/") == true)) {
+            return@extraction null
+        }
         if (PlaybackActivityGate.isVideoPlaybackActive) {
             LumioLog.d(TAG, "Frame extraction skipped: video playback is active for $uri")
             return@extraction null
         }
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        } catch (_: Exception) {}
         extractionSemaphore.withPermit {
             if (PlaybackActivityGate.isVideoPlaybackActive) {
                 LumioLog.d(TAG, "Frame extraction gated during lock acquisition: video playback is active for $uri")
@@ -63,6 +70,10 @@ class FrameExtractor @Inject constructor(
 
     /** Blocking native decode. Callers must already hold [extractionSemaphore]. */
     private fun decodeFrame(uri: Uri, targetWidth: Int, targetHeight: Int, startTime: Long): Bitmap? {
+        val uriStr = uri.toString()
+        if (uriStr.contains("/audio/") || (uri.scheme == "content" && uri.authority == "media" && uri.path?.contains("/audio/") == true)) {
+            return null
+        }
         if (PlaybackActivityGate.isVideoPlaybackActive) {
             LumioLog.d(TAG, "Frame extraction aborted: video playback is active for $uri")
             return null
@@ -100,6 +111,37 @@ class FrameExtractor @Inject constructor(
                         }
                     } catch (_: Exception) {}
                 }
+            }
+        } else if (uri.path != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val filePath = uri.path
+            if (filePath != null) {
+                try {
+                    val projection = arrayOf(android.provider.MediaStore.Video.Media._ID)
+                    val cursor = context.contentResolver.query(
+                        android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        projection,
+                        "${android.provider.MediaStore.Video.Media.DATA} = ?",
+                        arrayOf(filePath),
+                        null,
+                    )
+                    cursor?.use {
+                        if (it.moveToFirst()) {
+                            val id = it.getLong(0)
+                            val resolvedContentUri = android.content.ContentUris.withAppendedId(
+                                android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                id,
+                            )
+                            val bitmap = context.contentResolver.loadThumbnail(
+                                resolvedContentUri,
+                                android.util.Size(targetWidth, targetHeight),
+                                null,
+                            )
+                            val duration = System.currentTimeMillis() - startTime
+                            LumioLog.d(TAG, "Frame resolved via MediaStore path query in ${duration}ms for $uri")
+                            return toRgb565(bitmap)
+                        }
+                    }
+                } catch (_: Exception) {}
             }
         }
 

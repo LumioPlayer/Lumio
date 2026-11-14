@@ -368,9 +368,14 @@ class FoldersViewModel @Inject constructor(
                     val subfolderMap = mutableMapOf<String, Folder>()
                     for (item in cachedMedia) {
                         val itemPath = item.path.ifBlank { item.uri }
-                        val parentFile = if (itemPath.startsWith("/")) File(itemPath).parentFile else null
-                        val subfolderPath = parentFile?.absolutePath ?: item.folderId.ifBlank { "Media" }
-                        val subfolderName = parentFile?.name ?: item.folderName.ifBlank { "Media" }
+                        val slashIdx = if (itemPath.startsWith("/")) itemPath.lastIndexOf('/') else -1
+                        val subfolderPath = if (slashIdx > 0) itemPath.substring(0, slashIdx) else item.folderId.ifBlank { "Media" }
+                        val subfolderName = if (slashIdx > 0) {
+                            val prevSlash = itemPath.lastIndexOf('/', slashIdx - 1)
+                            if (prevSlash != -1) itemPath.substring(prevSlash + 1, slashIdx) else subfolderPath
+                        } else {
+                            item.folderName.ifBlank { "Media" }
+                        }
                         val existing = subfolderMap[subfolderPath]
                         val itemArt = item.uri.ifBlank { item.path }
                         if (existing == null) {
@@ -383,6 +388,7 @@ class FoldersViewModel @Inject constructor(
                                 totalSizeBytes = item.sizeBytes,
                                 previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
                                 isAudioOnly = item.isAudio,
+                                lastModified = item.modifiedAt.coerceAtLeast(item.addedAt),
                             )
                         } else {
                             val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -395,6 +401,7 @@ class FoldersViewModel @Inject constructor(
                                 totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                 previewUris = updatedPreviews,
                                 isAudioOnly = existing.isAudioOnly && item.isAudio,
+                                lastModified = maxOf(existing.lastModified, item.modifiedAt.coerceAtLeast(item.addedAt)),
                             )
                         }
                     }
@@ -429,6 +436,7 @@ class FoldersViewModel @Inject constructor(
                                         totalSizeBytes = item.sizeBytes,
                                         previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
                                         isAudioOnly = item.isAudio,
+                                        lastModified = item.modifiedAt.coerceAtLeast(item.addedAt),
                                     )
                                 } else {
                                     val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -441,6 +449,7 @@ class FoldersViewModel @Inject constructor(
                                         totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                         previewUris = updatedPreviews,
                                         isAudioOnly = existing.isAudioOnly && item.isAudio,
+                                        lastModified = maxOf(existing.lastModified, item.modifiedAt.coerceAtLeast(item.addedAt)),
                                     )
                                 }
                             }
@@ -463,7 +472,8 @@ class FoldersViewModel @Inject constructor(
                 if (mode == FolderDisplayMode.MEDIA_FOLDERS) {
                     for (item in cachedMedia) {
                         val itemPath = item.path.ifBlank { item.uri }
-                        val parentPath = if (itemPath.startsWith("/")) File(itemPath).parentFile?.absolutePath else null
+                        val slashIdx = if (itemPath.startsWith("/")) itemPath.lastIndexOf('/') else -1
+                        val parentPath = if (slashIdx > 0) itemPath.substring(0, slashIdx) else null
                         if (parentPath == normalizedCurrent || item.folderId == normalizedCurrent || (parentPath == null && itemPath.startsWith(normalizedCurrent))) {
                             filesInCurrentDir.add(item)
                         }
@@ -489,6 +499,7 @@ class FoldersViewModel @Inject constructor(
                                         totalSizeBytes = item.sizeBytes,
                                         previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
                                         isAudioOnly = item.isAudio,
+                                        lastModified = item.modifiedAt.coerceAtLeast(item.addedAt),
                                     )
                                 } else {
                                     val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -501,6 +512,7 @@ class FoldersViewModel @Inject constructor(
                                         totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                         previewUris = updatedPreviews,
                                         isAudioOnly = existing.isAudioOnly && item.isAudio,
+                                        lastModified = maxOf(existing.lastModified, item.modifiedAt.coerceAtLeast(item.addedAt)),
                                     )
                                 }
                             } else if (rel.isNotEmpty()) {
@@ -549,7 +561,7 @@ class FoldersViewModel @Inject constructor(
                 }
 
                 combine(
-                    mediaRepository.getAllMedia(),
+                    allMedia,
                     sortOrder,
                 ) { rawMedia, sort ->
                     withContext(Dispatchers.IO) {
@@ -566,9 +578,14 @@ class FoldersViewModel @Inject constructor(
                             // MX Player style: Show all folders that directly contain media files as independent entries
                             for (item in allMedia) {
                                 val itemPath = item.path.ifBlank { item.uri }
-                                val parentFile = if (itemPath.startsWith("/")) File(itemPath).parentFile else null
-                                val subfolderPath = parentFile?.absolutePath ?: item.folderId.ifBlank { "Media" }
-                                val subfolderName = parentFile?.name ?: item.folderName.ifBlank { "Media" }
+                                val slashIdx = if (itemPath.startsWith("/")) itemPath.lastIndexOf('/') else -1
+                                val subfolderPath = if (slashIdx > 0) itemPath.substring(0, slashIdx) else item.folderId.ifBlank { "Media" }
+                                val subfolderName = if (slashIdx > 0) {
+                                    val prevSlash = itemPath.lastIndexOf('/', slashIdx - 1)
+                                    if (prevSlash != -1) itemPath.substring(prevSlash + 1, slashIdx) else subfolderPath
+                                } else {
+                                    item.folderName.ifBlank { "Media" }
+                                }
                                 val existing = subfolderMap[subfolderPath]
                                 val itemArt = item.uri.ifBlank { item.path }
                                 if (existing == null) {
@@ -581,6 +598,7 @@ class FoldersViewModel @Inject constructor(
                                         totalSizeBytes = item.sizeBytes,
                                         previewUris = if (itemArt.isNotBlank()) listOf(itemArt) else emptyList(),
                                         isAudioOnly = item.isAudio,
+                                        lastModified = item.modifiedAt.coerceAtLeast(item.addedAt),
                                     )
                                 } else {
                                     val updatedPreviews = if (existing.previewUris.size < 3 && itemArt.isNotBlank() && itemArt !in existing.previewUris) {
@@ -593,6 +611,7 @@ class FoldersViewModel @Inject constructor(
                                         totalSizeBytes = existing.totalSizeBytes + item.sizeBytes,
                                         previewUris = updatedPreviews,
                                         isAudioOnly = existing.isAudioOnly && item.isAudio,
+                                        lastModified = maxOf(existing.lastModified, item.modifiedAt.coerceAtLeast(item.addedAt)),
                                     )
                                 }
                             }
@@ -600,7 +619,8 @@ class FoldersViewModel @Inject constructor(
                             // Inside a selected Media Folder: directly show all media files belonging to it.
                             for (item in allMedia) {
                                 val itemPath = item.path.ifBlank { item.uri }
-                                val parentPath = if (itemPath.startsWith("/")) File(itemPath).parentFile?.absolutePath else null
+                                val slashIdx = if (itemPath.startsWith("/")) itemPath.lastIndexOf('/') else -1
+                                val parentPath = if (slashIdx > 0) itemPath.substring(0, slashIdx) else null
                                 if (parentPath == normalizedCurrent || item.folderId == normalizedCurrent || (parentPath == null && itemPath.startsWith(normalizedCurrent))) {
                                     filesInCurrentDir.add(item)
                                 }
@@ -653,7 +673,7 @@ class FoldersViewModel @Inject constructor(
                         val sortedFolders = when (sort) {
                             FolderSortOrder.NAME_ASC -> activeFolders.sortedBy { it.name.lowercase() }
                             FolderSortOrder.NAME_DESC -> activeFolders.sortedByDescending { it.name.lowercase() }
-                            FolderSortOrder.DATE_DESC -> activeFolders.sortedByDescending { File(it.path).lastModified() }
+                            FolderSortOrder.DATE_DESC -> activeFolders.sortedByDescending { it.lastModified }
                             FolderSortOrder.SIZE_DESC -> activeFolders.sortedByDescending { it.totalSizeBytes }
                             FolderSortOrder.TYPE -> activeFolders.sortedBy { it.name.lowercase() }
                         }

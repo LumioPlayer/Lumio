@@ -37,7 +37,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.designsystem.theme.LumioMotion
@@ -132,13 +135,17 @@ fun MediaListItem(
             modifier = if (mediaItem.isVideo) Modifier.size(width = 68.dp, height = 42.dp) else Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MediaArtworkPlaceholder(
-                    mediaItem = mediaItem,
-                    modifier = Modifier.fillMaxSize(),
-                    isCompact = true,
-                )
-
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                var isImageLoaded by remember(model) { mutableStateOf(false) }
+
+                if (!isImageLoaded) {
+                    MediaArtworkPlaceholder(
+                        mediaItem = mediaItem,
+                        modifier = Modifier.fillMaxSize(),
+                        isCompact = true,
+                    )
+                }
+
                 if (model != null) {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     // Tiny, RGB_565 row request. The frame itself is extracted once and shared
@@ -156,6 +163,9 @@ fun MediaListItem(
                         contentDescription = mediaItem.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                        onState = { state ->
+                            isImageLoaded = state is AsyncImagePainter.State.Success
+                        },
                     )
                 }
 
@@ -365,13 +375,17 @@ fun MediaDetailedListItem(
             modifier = if (mediaItem.isVideo) Modifier.size(width = 88.dp, height = 52.dp) else Modifier.size(62.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MediaArtworkPlaceholder(
-                    mediaItem = mediaItem,
-                    modifier = Modifier.fillMaxSize(),
-                    isCompact = true,
-                )
-
                 val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+                var isImageLoaded by remember(model) { mutableStateOf(false) }
+
+                if (!isImageLoaded) {
+                    MediaArtworkPlaceholder(
+                        mediaItem = mediaItem,
+                        modifier = Modifier.fillMaxSize(),
+                        isCompact = true,
+                    )
+                }
+
                 if (model != null) {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     // Tiny, RGB_565 row request. The frame itself is extracted once and shared
@@ -389,6 +403,9 @@ fun MediaDetailedListItem(
                         contentDescription = mediaItem.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                        onState = { state ->
+                            isImageLoaded = state is AsyncImagePainter.State.Success
+                        },
                     )
                 }
 

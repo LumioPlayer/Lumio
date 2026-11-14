@@ -179,24 +179,20 @@ class PlayerActivity : FragmentActivity() {
         setIntent(intent)
         val newMediaId = intent.getStringExtra(EXTRA_MEDIA_ID)
         if (!newMediaId.isNullOrBlank()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
+                val expandIntent = Intent(this, PlayerActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                startActivity(expandIntent)
+                playerViewModel.setPipMode(false)
+            }
+
             val startOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
             val suppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
 
             activeMediaItemId = newMediaId
             activeStartOver = startOver
             activeSuppressResumePrompt = suppressResumePrompt
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
-                finish()
-                val fullscreenIntent = Intent(this, PlayerActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra(EXTRA_MEDIA_ID, newMediaId)
-                    putExtra(EXTRA_START_OVER, startOver)
-                    putExtra(EXTRA_SUPPRESS_RESUME_PROMPT, suppressResumePrompt)
-                }
-                startActivity(fullscreenIntent)
-                return
-            }
 
             playerViewModel.loadMedia(
                 mediaItemId = newMediaId,
@@ -209,6 +205,11 @@ class PlayerActivity : FragmentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            activePipActivity = java.lang.ref.WeakReference(this)
+        } else if (activePipActivity?.get() == this) {
+            activePipActivity = null
+        }
         playerViewModel.setPipMode(isInPictureInPictureMode)
     }
 
@@ -358,6 +359,9 @@ class PlayerActivity : FragmentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (activePipActivity?.get() == this) {
+            activePipActivity = null
+        }
         org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = false
         org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = false
         try {
@@ -366,6 +370,8 @@ class PlayerActivity : FragmentActivity() {
     }
 
     companion object {
+        private var activePipActivity: java.lang.ref.WeakReference<PlayerActivity>? = null
+
         const val EXTRA_MEDIA_ID = "extra_media_id"
         const val EXTRA_IS_EXTERNAL = "extra_is_external"
         const val EXTRA_START_OVER = "extra_start_over"
@@ -382,6 +388,11 @@ class PlayerActivity : FragmentActivity() {
             startOver: Boolean = false,
             suppressResumePrompt: Boolean = false,
         ) {
+            val pipAct = activePipActivity?.get()
+            if (pipAct != null && !pipAct.isFinishing) {
+                pipAct.finish()
+                activePipActivity = null
+            }
             org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
             org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = true
             val intent = Intent(context, PlayerActivity::class.java).apply {
