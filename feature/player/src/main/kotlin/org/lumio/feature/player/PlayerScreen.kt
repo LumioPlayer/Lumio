@@ -77,7 +77,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -550,6 +554,7 @@ fun PlayerRoute(
                         PlayerAction.ResetActiveSync -> viewModel.resetActiveSync()
                         PlayerAction.StartCasting -> viewModel.startCastingCurrentMedia()
                         PlayerAction.StopCasting -> viewModel.stopCasting()
+                        is PlayerAction.SetVolume -> viewModel.setSystemVolume(action.fraction)
                     }
                 },
             )
@@ -1122,31 +1127,156 @@ fun PlayerScreen(
                             .background(Color.Black),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier.padding(24.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isCastingMedia) Icons.Default.CastConnected else Icons.Default.Tv,
+                        val artworkUri = uiState.mediaItem?.path?.ifBlank { uiState.mediaItem?.uri } ?: uiState.mediaItem?.uri ?: ""
+                        if (artworkUri.isNotBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(artworkUri)
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = null,
-                                tint = LumioTheme.colors.primary,
-                                modifier = Modifier.size(64.dp),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .alpha(0.22f)
+                                    .blur(32.dp),
                             )
-                            Text(
-                                text = if (uiState.isCastingMedia) {
-                                    "Casting to ${uiState.castDeviceName ?: "TV"}"
-                                } else {
-                                    "Playing on ${uiState.externalDisplayName ?: "External Display"}"
-                                },
-                                style = LumioTheme.typography.titleMedium,
-                                color = Color.White,
-                            )
-                            Text(
-                                text = "Use this device as a companion remote control",
-                                style = LumioTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.7f),
-                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.65f),
+                                            Color.Black.copy(alpha = 0.88f),
+                                        ),
+                                    ),
+                                ),
+                        )
+
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.88f),
+                            ),
+                            border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
+                            modifier = Modifier
+                                .padding(horizontal = 24.dp)
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                modifier = Modifier.padding(24.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(100.dp),
+                                    color = LumioTheme.colors.primary.copy(alpha = 0.15f),
+                                    border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.35f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.isCastingMedia) Icons.Default.CastConnected else Icons.Default.Tv,
+                                            contentDescription = null,
+                                            tint = LumioTheme.colors.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = if (uiState.isCastingMedia) {
+                                                "Casting to ${uiState.castDeviceName ?: "TV"}"
+                                            } else {
+                                                "Playing on ${uiState.externalDisplayName ?: "External Display"}"
+                                            },
+                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LumioTheme.colors.primary,
+                                        )
+                                    }
+                                }
+
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = uiState.mediaItem?.title ?: "Now Playing",
+                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Companion Remote Control",
+                                        style = LumioTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.6f),
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.isMuted || uiState.systemVolume <= 0.01f) {
+                                            Icons.AutoMirrored.Filled.VolumeOff
+                                        } else {
+                                            Icons.AutoMirrored.Filled.VolumeUp
+                                        },
+                                        contentDescription = "Remote Volume",
+                                        tint = Color.White.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Slider(
+                                        value = uiState.systemVolume,
+                                        onValueChange = { onAction(PlayerAction.SetVolume(it)) },
+                                        valueRange = 0f..1f,
+                                        modifier = Modifier.weight(1f),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = LumioTheme.colors.primary,
+                                            activeTrackColor = LumioTheme.colors.primary,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                        ),
+                                    )
+                                    Text(
+                                        text = "${(uiState.systemVolume * 100).toInt()}%",
+                                        style = LumioTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.7f),
+                                    )
+                                }
+
+                                if (uiState.isCastingMedia) {
+                                    Button(
+                                        onClick = { onAction(PlayerAction.StopCasting) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = LumioTheme.colors.primary,
+                                            contentColor = Color.Black,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(44.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Watch on Phone",
+                                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1165,7 +1295,15 @@ fun PlayerScreen(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                     )
                                     activePlayerView = this
-                                    onAction(PlayerAction.AttachVideoOutput(this))
+                                    if (isAttachedToWindow) {
+                                        onAction(PlayerAction.AttachVideoOutput(this))
+                                    } else {
+                                        post {
+                                            if (activePlayerView == this) {
+                                                onAction(PlayerAction.AttachVideoOutput(this))
+                                            }
+                                        }
+                                    }
                                 }
                             },
                             update = { playerView ->
@@ -1215,8 +1353,8 @@ fun PlayerScreen(
                             onRelease = { playerView ->
                                 if (activePlayerView == playerView) {
                                     activePlayerView = null
+                                    playerView.player = null
                                 }
-                                playerView.player = null
                             },
                             modifier = scaledVideoModifier,
                         )

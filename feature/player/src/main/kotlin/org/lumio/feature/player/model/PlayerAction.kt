@@ -56,4 +56,5 @@ sealed interface PlayerAction {
     data object ResetActiveSync : PlayerAction
     data object StartCasting : PlayerAction
     data object StopCasting : PlayerAction
+    data class SetVolume(val fraction: Float) : PlayerAction
 }

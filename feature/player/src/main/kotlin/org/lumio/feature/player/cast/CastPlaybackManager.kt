@@ -282,6 +282,12 @@ class CastPlaybackManager @Inject constructor(
         remoteMediaClient?.seek(positionMs)
     }
 
+    fun setVolume(volume: Float) {
+        try {
+            currentCastSession?.setVolume(volume.toDouble().coerceIn(0.0, 1.0))
+        } catch (_: Throwable) {}
+    }
+
     private fun acquireLocks() {
         try {
             val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager

@@ -1,5 +1,6 @@
 package org.lumio.feature.player.component
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -275,6 +277,7 @@ fun LumioAudioPlayer(
     }
 
     val configuration = LocalConfiguration.current
+    val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val density = LocalDensity.current
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
 
@@ -417,18 +420,7 @@ fun LumioAudioPlayer(
                 }
             }
 
-            // 2. Central Player Content (Flexible, non-crowded hierarchy)
-            val scrollState = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(scrollState, enabled = !isDraggingVolume),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Spacer(modifier = Modifier.height(14.dp))
-
+            val albumArtCard: @Composable (Modifier) -> Unit = { sizeModifier ->
                 // 2A. Coordinated Album Art Card with Ambient Glow & Floating Side Volume Bar
                 Box(
                     modifier = Modifier
@@ -443,10 +435,7 @@ fun LumioAudioPlayer(
 
                     // Artwork Container with Ambient Glow & Gesture Zone
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.85f)
-                            .widthIn(max = 330.dp)
-                            .aspectRatio(1f)
+                        modifier = sizeModifier
                             .pointerInput(Unit) {
                                 detectDragGestures(
                                     onDragStart = {
@@ -579,6 +568,36 @@ fun LumioAudioPlayer(
                                     }
                                 }
 
+                                if (uiState.isCastingMedia || uiState.isCastConnected) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = 12.dp)
+                                            .clip(LumioTheme.customShapes.pill),
+                                        color = Color.Black.copy(alpha = 0.75f),
+                                        shape = LumioTheme.customShapes.pill,
+                                        border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.4f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CastConnected,
+                                                contentDescription = null,
+                                                tint = LumioTheme.colors.primary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = "Playing on ${uiState.castDeviceName ?: "TV"}",
+                                                color = Color.White,
+                                                style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            )
+                                        }
+                                    }
+                                }
+
                                 if (item?.isVideo == true) {
                                     Surface(
                                         modifier = Modifier
@@ -632,7 +651,9 @@ fun LumioAudioPlayer(
                         }
                     }
                 }
+            }
 
+            val playerControls: @Composable () -> Unit = {
                 // 2B. Coordinated Title & Artist Text
                 AnimatedContent(
                     targetState = item?.id,
@@ -1185,51 +1206,117 @@ fun LumioAudioPlayer(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // 3. Minimal, Clean Floating "Up Next" Capsule Pill (Clean, uncluttered, elegant)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    onClick = { onShowSheet(ActiveSheet.QUEUE) },
-                    shape = CircleShape,
-                    color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.9f),
-                    border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
-                    shadowElevation = 3.dp,
+            val upNextPill: @Composable () -> Unit = {
+                // 3. Minimal, Clean Floating "Up Next" Capsule Pill (Clean, uncluttered, elegant)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Surface(
+                        onClick = { onShowSheet(ActiveSheet.QUEUE) },
+                        shape = CircleShape,
+                        color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
+                        shadowElevation = 3.dp,
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = "Queue",
-                            tint = LumioTheme.colors.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = "Queue",
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
 
-                        val nextTitle = nextItem?.title ?: if (queue.isNotEmpty()) "${queue.size} in queue" else "Queue"
-                        Text(
-                            text = if (nextItem != null) "Next: $nextTitle" else nextTitle,
-                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = LumioTheme.colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp),
-                        )
+                            val nextTitle = nextItem?.title ?: if (queue.isNotEmpty()) "${queue.size} in queue" else "Queue"
+                            Text(
+                                text = if (nextItem != null) "Next: $nextTitle" else nextTitle,
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = LumioTheme.colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp),
+                            )
 
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(10.dp),
-                        )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(10.dp),
+                            )
+                        }
                     }
                 }
+            }
+
+            if (isWideScreen) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        albumArtCard(
+                            Modifier
+                                .fillMaxWidth(0.88f)
+                                .widthIn(max = 380.dp)
+                                .aspectRatio(1f),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(20.dp))
+
+                    val rightScrollState = rememberScrollState()
+                    Column(
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .fillMaxHeight()
+                            .verticalScroll(rightScrollState, enabled = !isDraggingVolume),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        playerControls()
+                        upNextPill()
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                }
+            } else {
+                val scrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState, enabled = !isDraggingVolume),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    albumArtCard(
+                        Modifier
+                            .fillMaxWidth(0.85f)
+                            .widthIn(max = 330.dp)
+                            .aspectRatio(1f),
+                    )
+                    playerControls()
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                upNextPill()
             }
         }
 
