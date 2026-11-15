@@ -57,6 +57,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -438,6 +439,32 @@ fun VideosScreen(
         }
     }
 
+    // Stable handlers shared by every row. Reading the mutable selection/bottom-sheet state inside
+    // these only when they fire keeps the item composables from capturing screen-level state, so a
+    // tap or a position update no longer re-reads and recomposes the whole visible list.
+    val latestSelection by rememberUpdatedState(selectedItemIds)
+    val latestOnMediaClick by rememberUpdatedState(onMediaClick)
+    val onItemClick = remember {
+        { clickedItem: MediaItem ->
+            val selection = latestSelection
+            if (selection.isNotEmpty()) {
+                selectedItemIds = if (clickedItem.id in selection) selection - clickedItem.id else selection + clickedItem.id
+            } else {
+                latestOnMediaClick(clickedItem)
+            }
+        }
+    }
+    val onItemLongClick = remember {
+        { longClickedItem: MediaItem ->
+            val selection = latestSelection
+            selectedItemIds = if (longClickedItem.id in selection) selection - longClickedItem.id else selection + longClickedItem.id
+        }
+    }
+    val onItemMoreClick = remember {
+        { item: MediaItem -> activeBottomSheetItem = item }
+    }
+    val dividerColor = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f)
+
     androidx.compose.runtime.LaunchedEffect(isSelectionActive) {
         onSelectionModeActiveChanged(isSelectionActive)
     }
@@ -729,21 +756,13 @@ fun VideosScreen(
                         items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
                             MediaListItem(
                                 mediaItem = item,
-                                onClick = { clickedItem ->
-                                    if (selectedItemIds.isNotEmpty()) {
-                                        selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                    } else {
-                                        onMediaClick(clickedItem)
-                                    }
-                                },
-                                onLongClick = { longClickedItem ->
-                                    selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                },
+                                onClick = onItemClick,
+                                onLongClick = onItemLongClick,
                                 isSelected = item.id in selectedItemIds,
-                                onMoreClick = { activeBottomSheetItem = item },
+                                onMoreClick = { onItemMoreClick(item) },
                                 position = positions.value[item.id],
                             )
-                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
                         }
                     }
                 }
@@ -755,21 +774,13 @@ fun VideosScreen(
                         items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
                             MediaDetailedListItem(
                                 mediaItem = item,
-                                onClick = { clickedItem ->
-                                    if (selectedItemIds.isNotEmpty()) {
-                                        selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                    } else {
-                                        onMediaClick(clickedItem)
-                                    }
-                                },
-                                onLongClick = { longClickedItem ->
-                                    selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                },
+                                onClick = onItemClick,
+                                onLongClick = onItemLongClick,
                                 isSelected = item.id in selectedItemIds,
-                                onMoreClick = { activeBottomSheetItem = item },
+                                onMoreClick = { onItemMoreClick(item) },
                                 position = positions.value[item.id],
                             )
-                            HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
                         }
                     }
                 }
@@ -789,17 +800,9 @@ fun VideosScreen(
                         items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
                             MediaCard(
                                 mediaItem = item,
-                                onClick = { clickedItem ->
-                                    if (selectedItemIds.isNotEmpty()) {
-                                        selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                    } else {
-                                        onMediaClick(clickedItem)
-                                    }
-                                },
-                                onLongClick = { longClickedItem ->
-                                    selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                },
-                                onMoreClick = { activeBottomSheetItem = item },
+                                onClick = onItemClick,
+                                onLongClick = onItemLongClick,
+                                onMoreClick = { onItemMoreClick(item) },
                                 isSelected = item.id in selectedItemIds,
                                 format = CardFormat.LANDSCAPE,
                                 position = positions.value[item.id],

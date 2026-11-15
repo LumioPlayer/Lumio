@@ -52,7 +52,14 @@ class VideoThumbnailFetcher(
         if (PlaybackActivityGate.isVideoPlaybackActive) {
             return null
         }
-        val bitmap = frameExtractor.extractFrame(data) { frame ->
+        // Ask for roughly twice the largest slot this bitmap will ever be drawn into, so the grid
+        // stays sharp on tall phones without paying for a 4K decode. Coil's options carry the
+        // measured target size once the first card is laid out; before that we use the default.
+        val requestedPx = (options.size.width as? coil.size.Dimension.Pixels)?.px
+        val targetWidth = requestedPx?.takeIf { it > 0 }?.let { (it * 2).coerceAtMost(480) } ?: 320
+        val targetHeight = (targetWidth * 9 / 16).coerceAtLeast(1)
+
+        val bitmap = frameExtractor.extractFrame(data, targetWidth, targetHeight) { frame ->
             cache.putInMemory(cacheKey, frame)
             cache.saveToDisk(cacheKey, frame)
         }

@@ -63,6 +63,8 @@ class PlayerActivity : FragmentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_PIP_PLAY_PAUSE -> {
+                    // togglePlayPause already forwards to the receiver while casting.
+
                     val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
                     if (isPlaying) {
                         playbackEngine.pause()
@@ -113,9 +115,18 @@ class PlayerActivity : FragmentActivity() {
 
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                combine(playbackEngine.currentMedia, playbackEngine.state, playbackEngine.isAudioOnlyMode) { media, state, audioOnly ->
-                    Triple(media, (state as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true, audioOnly)
-                }.collect { (media, isPlaying, audioOnly) ->
+                // Pause/resume and progress while casting are owned by the receiver, not the local
+                // engine, so PiP has to read the cast state to reflect what the user actually sees.
+                combine(
+                    playbackEngine.currentMedia,
+                    playerViewModel.uiState,
+                    playbackEngine.isAudioOnlyMode,
+                ) { media, ui, audioOnly ->
+                    Triple(media, ui, audioOnly)
+                }.collect { (media, ui, audioOnly) ->
+                    val isPlaying = if (ui.isCastingMedia) ui.isRemotePlaying else {
+                        (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
                         if (media != null && (media.isAudio || audioOnly)) {
                             finish()
@@ -234,9 +245,16 @@ class PlayerActivity : FragmentActivity() {
         }
     }
 
+    // While casting, the keys must reach the TV in PiP too; otherwise the system adjusts the
+    // phone's media stream. Locally we still defer to the system in PiP so the PiP volume UI works.
+    private fun interceptsVolumeKey(): Boolean =
+        playerViewModel.uiState.value.isCastingMedia || !isCurrentlyInPip()
+
+    private fun isCurrentlyInPip(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val inPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isInPictureInPictureMode else false
-        if (!isFinishing && !inPip) {
+        if (!isFinishing && interceptsVolumeKey()) {
             when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
                     playerViewModel.onHardwareVolumeKey(0.05f)
@@ -252,8 +270,7 @@ class PlayerActivity : FragmentActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        val inPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isInPictureInPictureMode else false
-        if (!isFinishing && !inPip) {
+        if (!isFinishing && interceptsVolumeKey()) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                 return true
             }

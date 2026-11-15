@@ -20,7 +20,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,8 +53,6 @@ class ThumbnailCache @Inject constructor(
             if (!exists()) mkdirs()
         }
     }
-
-    private val pruneStarted = AtomicBoolean(false)
 
     private val singleFlightScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val inFlightExtractions = ConcurrentHashMap<String, SingleFlightEntry>()
@@ -156,7 +153,7 @@ class ThumbnailCache @Inject constructor(
     }
 
     suspend fun getFromDisk(key: String): Bitmap? = withContext(ioDispatcher) {
-        pruneOnce()
+        maybePrune()
         val file = File(diskCacheDir, "$key.jpg")
         if (!file.exists() || file.length() <= 0L) return@withContext null
 
@@ -183,7 +180,7 @@ class ThumbnailCache @Inject constructor(
      * The write is atomic (temp file + rename) and protected by [NonCancellable].
      */
     suspend fun saveToDisk(key: String, bitmap: Bitmap) = withContext(ioDispatcher + NonCancellable) {
-        pruneOnce()
+        maybePrune()
         val target = File(diskCacheDir, "$key.jpg")
         val tmp = File(diskCacheDir, "$key.jpg.tmp")
         try {
@@ -232,15 +229,21 @@ class ThumbnailCache @Inject constructor(
      * Trims the on-disk store to [maxBytes], evicting the least-recently-used entries first.
      */
     suspend fun pruneDiskCache(maxBytes: Long = MAX_DISK_BYTES) = withContext(ioDispatcher) {
-        pruneStarted.set(true)
         pruneDiskCacheLocked(maxBytes)
     }
 
-    private fun pruneOnce() {
-        if (!pruneStarted.compareAndSet(false, true)) return
-        runCatching {
-            pruneDiskCacheLocked()
-        }
+    @Volatile
+    private var lastPruneAt = 0L
+
+    /**
+     * Pruning stats every file in the cache directory. Doing that on every read/write turned a
+     * smooth grid scroll into a stream of directory walks, so it is rate-limited instead.
+     */
+    private fun maybePrune() {
+        val now = System.currentTimeMillis()
+        if (now - lastPruneAt < PRUNE_INTERVAL_MS) return
+        lastPruneAt = now
+        runCatching { pruneDiskCacheLocked() }
     }
 
     private fun pruneDiskCacheLocked(maxBytes: Long = MAX_DISK_BYTES) {
@@ -265,6 +268,7 @@ class ThumbnailCache @Inject constructor(
         private const val FAILURE_CACHE_SIZE = 512
         private const val THUMBNAIL_DIR_NAME = "thumbnails"
         private const val MAX_DISK_BYTES = 100L * 1024 * 1024
+        private const val PRUNE_INTERVAL_MS = 5 * 60_000L
 
         fun buildCacheKey(uri: Uri): String {
             val lastSegment = uri.lastPathSegment

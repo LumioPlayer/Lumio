@@ -23,7 +23,12 @@ class FrameExtractor @Inject constructor(
     @ApplicationContext private val context: Context,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
-    private val extractionSemaphore = Semaphore(permits = 3)
+    // Every permit is a live hardware decoder plus a MediaMetadataRetriever session. Three at once
+    // on a low-end phone saturates the codec service and steals CPU from the UI thread mid-scroll,
+    // so scale with the core count and cap at two.
+    private val extractionSemaphore = Semaphore(
+        permits = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2),
+    )
 
     /**
      * Extracts a representative video frame at approximately 10% into the duration
@@ -34,8 +39,9 @@ class FrameExtractor @Inject constructor(
      */
     suspend fun extractFrame(
         uri: Uri,
-        targetWidth: Int = 480,
-        targetHeight: Int = 270,
+        // Grid cards top out around 320dp wide; extracting larger only burns decode time and heap.
+        targetWidth: Int = 320,
+        targetHeight: Int = 180,
         onFrameExtracted: suspend (Bitmap) -> Unit = {},
     ): Bitmap? = withContext(ioDispatcher) extraction@{
         val uriStr = uri.toString()
@@ -80,7 +86,12 @@ class FrameExtractor @Inject constructor(
         }
 
         if (uri.scheme == "content") {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            // Only MediaProvider generates and caches video thumbnails. SAF URIs
+            // (com.android.externalstorage.documents and third-party providers) never answer
+            // loadThumbnail, so asking them costs a binder round trip per item that is always
+            // a miss. Go straight to the retriever for those.
+            val isMediaProvider = uri.authority == "media"
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && isMediaProvider) {
                 try {
                     val bitmap = context.contentResolver.loadThumbnail(
                         uri,
@@ -221,19 +232,10 @@ class FrameExtractor @Inject constructor(
                 return null
             }
 
-            val frame = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(
-                    targetTimeUs,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    targetWidth,
-                    targetHeight,
-                )
-            } else {
-                retriever.getFrameAtTime(targetTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            }
+            val frame = grabFrame(retriever, targetTimeUs, targetWidth, targetHeight)
             val duration = System.currentTimeMillis() - startTime
             LumioLog.d(TAG, "Video frame extracted via MediaMetadataRetriever in ${duration}ms for $uri (success=${frame != null})")
-            toRgb565(frame)
+            toRgb565(scaleDown(frame, targetWidth, targetHeight))
         } catch (e: Exception) {
             val duration = System.currentTimeMillis() - startTime
             LumioLog.w(TAG, "Frame extraction failed after ${duration}ms for $uri: ${e.message}")
@@ -245,6 +247,48 @@ class FrameExtractor @Inject constructor(
                 // Ignored
             }
         }
+    }
+
+    /**
+     * Grabs a sync frame, preferring [MediaMetadataRetriever.getScaledFrameAtTime] (API 27+) because
+     * it decodes straight to the target size. It is not available everywhere though — some OEM
+     * codec implementations throw on short-GOP or non-square-sample clips — so fall back to a full
+     * decode rather than failing the thumbnail entirely.
+     */
+    private fun grabFrame(
+        retriever: MediaMetadataRetriever,
+        timeUs: Long,
+        targetWidth: Int,
+        targetHeight: Int,
+    ): Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            try {
+                retriever.getScaledFrameAtTime(
+                    timeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    targetWidth,
+                    targetHeight,
+                )?.let { return it }
+            } catch (_: RuntimeException) {
+                // Known codec quirk; fall through to a regular frame decode.
+            }
+        }
+        return retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    }
+
+    /** Bilinear downscale for the plain [getFrameAtTime] fallback, which returns full-resolution frames. */
+    private fun scaleDown(bitmap: Bitmap?, targetWidth: Int, targetHeight: Int): Bitmap? {
+        val bmp = bitmap ?: return null
+        if (bmp.width <= targetWidth && bmp.height <= targetHeight) return bmp
+        val scale = minOf(
+            targetWidth.toFloat() / bmp.width,
+            targetHeight.toFloat() / bmp.height,
+        )
+        val width = (bmp.width * scale).toInt().coerceAtLeast(1)
+        val height = (bmp.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bmp, width, height, true)
+        if (scaled !== bmp) bmp.recycle()
+        return scaled
     }
 
     /**

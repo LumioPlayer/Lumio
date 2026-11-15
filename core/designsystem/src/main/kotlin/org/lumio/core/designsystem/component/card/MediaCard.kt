@@ -163,11 +163,18 @@ fun MediaCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            MediaArtworkPlaceholder(
-                mediaItem = mediaItem,
-                modifier = Modifier.fillMaxSize(),
-                isCompact = false,
-            )
+            // The placeholder paints a full-card multi-stop gradient. Drawing it underneath a
+            // bitmap that has already loaded costs a full-area GPU pass per visible card on every
+            // scroll frame, so it is only composed until the thumbnail resolves.
+            var isImageLoaded by remember(effectiveModel) { mutableStateOf(false) }
+
+            if (!isImageLoaded) {
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = false,
+                )
+            }
 
             if (effectiveModel != null) {
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -186,6 +193,9 @@ fun MediaCard(
                     contentDescription = mediaItem.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    onState = { state ->
+                        isImageLoaded = state is AsyncImagePainter.State.Success
+                    },
                 )
             }
 
