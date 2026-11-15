@@ -13,12 +13,15 @@ import java.io.FileInputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -33,6 +36,10 @@ private const val BUFFER_SIZE = 64 * 1024 // 64KB buffer for smooth streaming
 class LocalMediaStreamingServer @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    internal var bindAddressOverride: String? = null
+
+    private fun resolveBindAddress(): String? = bindAddressOverride ?: getLocalIpAddress()
+
     private var serverSocket: ServerSocket? = null
     private var serverThread: Thread? = null
     private var clientExecutor: ExecutorService? = null
@@ -41,6 +48,9 @@ class LocalMediaStreamingServer @Inject constructor(
     @Volatile
     private var running = false
 
+    @Volatile
+    private var sessionToken: String? = null
+
     @Synchronized
     fun start(): Int {
         if (running && serverSocket != null && !serverSocket!!.isClosed) {
@@ -48,7 +58,11 @@ class LocalMediaStreamingServer @Inject constructor(
         }
         stop()
 
-        val ss = ServerSocket(0)
+        val bindAddress = resolveBindAddress() ?: run {
+            LumioLog.w(TAG, "No LAN address available; refusing to start streaming server")
+            return -1
+        }
+        val ss = ServerSocket(0, 50, InetAddress.getByName(bindAddress))
         ss.reuseAddress = true
         serverSocket = ss
         running = true
@@ -105,6 +119,7 @@ class LocalMediaStreamingServer @Inject constructor(
             serverSocket?.close()
         } catch (_: Throwable) {}
         serverSocket = null
+        sessionToken = null
 
         activeClientSockets.forEach { socket ->
             try {
@@ -168,18 +183,27 @@ class LocalMediaStreamingServer @Inject constructor(
         }
     }
 
-    fun getStreamUrl(mediaUri: String): String? {
+    fun getStreamUrl(mediaUri: String): String? = buildUrl("media", mediaUri)
+
+    fun getArtworkUrl(mediaUri: String): String? = buildUrl("artwork", mediaUri)
+
+    private fun buildUrl(endpoint: String, mediaUri: String): String? {
         val port = getPort() ?: return null
-        val ip = getLocalIpAddress() ?: "127.0.0.1"
+        val ip = resolveBindAddress() ?: return null
+        val token = ensureSessionToken()
         val encodedUri = URLEncoder.encode(mediaUri, "UTF-8")
-        return "http://$ip:$port/media?uri=$encodedUri"
+        return "http://$ip:$port/$endpoint?uri=$encodedUri&t=$token"
     }
 
-    fun getArtworkUrl(mediaUri: String): String? {
-        val port = getPort() ?: return null
-        val ip = getLocalIpAddress() ?: "127.0.0.1"
-        val encodedUri = URLEncoder.encode(mediaUri, "UTF-8")
-        return "http://$ip:$port/artwork?uri=$encodedUri"
+    /** Mints the token exactly once; concurrent callers must agree on a single value. */
+    @Synchronized
+    private fun ensureSessionToken(): String =
+        sessionToken ?: newSessionToken().also { sessionToken = it }
+
+    private fun newSessionToken(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     private fun handleClient(socket: Socket) {
@@ -199,6 +223,19 @@ class LocalMediaStreamingServer @Inject constructor(
                 rangeHeader = line.substringAfter(":").trim()
             }
             line = reader.readLine()
+        }
+
+        // The session token gates every request, including CORS preflights, so an
+        // unauthenticated LAN host cannot probe which endpoints exist.
+        val expectedToken = sessionToken
+        val providedToken = path.substringAfter("t=", "").substringBefore('&')
+        if (expectedToken == null || !MessageDigest.isEqual(
+                expectedToken.toByteArray(Charsets.US_ASCII),
+                providedToken.toByteArray(Charsets.US_ASCII),
+            )
+        ) {
+            sendError(socket.getOutputStream(), 403, "Forbidden")
+            return
         }
 
         if (method == "OPTIONS") {
@@ -222,7 +259,7 @@ class LocalMediaStreamingServer @Inject constructor(
         if (path.startsWith("/artwork")) {
             serveArtwork(socket, method, path)
         } else if (path.startsWith("/media")) {
-            val rawUri = path.substringAfter("uri=", "").takeIf { it.isNotBlank() }
+            val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
             if (rawUri == null) {
                 sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
                 return
@@ -241,7 +278,7 @@ class LocalMediaStreamingServer @Inject constructor(
     }
 
     private fun serveArtwork(socket: Socket, method: String, path: String) {
-        val rawUri = path.substringAfter("uri=", "").takeIf { it.isNotBlank() }
+        val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
         if (rawUri == null) {
             sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
             return
