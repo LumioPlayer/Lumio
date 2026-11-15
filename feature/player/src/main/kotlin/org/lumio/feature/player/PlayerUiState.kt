@@ -132,6 +132,7 @@ data class PlayerUiState(
     val castDeviceName: String? = null,
     val isCastingMedia: Boolean = false,
     val isRemotePlaying: Boolean = false,
+    val isRemoteBuffering: Boolean = false,
 ) {
     val isPlaying: Boolean
         get() = if (isCastingMedia) {

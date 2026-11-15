@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.lumio.feature.player.cast.CastPlaybackManager
+import org.lumio.feature.player.cast.CastSessionEndEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -925,7 +926,7 @@ class PlayerViewModelTest {
         val remotePositionFlow = MutableStateFlow(0L)
         val remoteDurationFlow = MutableStateFlow(120_000L)
         val castDeviceFlow = MutableStateFlow<String?>("Living Room TV")
-        val castErrorFlow = MutableSharedFlow<String>()
+        val castErrorFlow = MutableSharedFlow<CastSessionEndEvent>()
 
         every { mockCastManager.isCastConnected } returns isCastConnectedFlow
         every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
@@ -933,6 +934,8 @@ class PlayerViewModelTest {
         every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
         every { mockCastManager.castDeviceName } returns castDeviceFlow
         every { mockCastManager.castErrorEvent } returns castErrorFlow
+        every { mockCastManager.isRemoteBuffering } returns MutableStateFlow(false)
+        every { mockCastManager.remoteVolume } returns MutableStateFlow(1f)
         every { mockCastManager.startCasting(any(), any(), any()) } returns true
 
         val vm = PlayerViewModel(
@@ -1000,7 +1003,7 @@ class PlayerViewModelTest {
         val remotePositionFlow = MutableStateFlow(0L)
         val remoteDurationFlow = MutableStateFlow(120_000L)
         val castDeviceFlow = MutableStateFlow<String?>(null)
-        val castErrorFlow = MutableSharedFlow<String>()
+        val castErrorFlow = MutableSharedFlow<CastSessionEndEvent>()
 
         every { mockCastManager.isCastConnected } returns isCastConnectedFlow
         every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
@@ -1008,6 +1011,8 @@ class PlayerViewModelTest {
         every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
         every { mockCastManager.castDeviceName } returns castDeviceFlow
         every { mockCastManager.castErrorEvent } returns castErrorFlow
+        every { mockCastManager.isRemoteBuffering } returns MutableStateFlow(false)
+        every { mockCastManager.remoteVolume } returns MutableStateFlow(1f)
         every { mockCastManager.startCasting(any(), any(), any()) } returns true
 
         val vm = PlayerViewModel(

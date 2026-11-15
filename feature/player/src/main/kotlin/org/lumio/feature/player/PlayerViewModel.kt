@@ -26,6 +26,8 @@ import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
+import org.lumio.feature.player.cast.CastPlaybackManager
+import org.lumio.feature.player.cast.CastSessionEndEvent
 import org.lumio.core.model.playback.ActiveDecoder
 import org.lumio.core.model.playback.DecoderPriority
 import org.lumio.core.model.playback.PlaybackPosition
@@ -51,6 +53,7 @@ class PlayerViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val userDataRepository: UserDataRepository,
     private val volumeController: org.lumio.core.platform.audio.VolumeController? = null,
+    private val castPlaybackManager: CastPlaybackManager? = null,
     private val equalizerController: org.lumio.core.platform.audio.EqualizerController? = null,
     private val audioOutputController: org.lumio.core.platform.audio.AudioOutputController? = null,
     private val lrcParser: LrcParser = LrcParser(),
@@ -58,7 +61,6 @@ class PlayerViewModel @Inject constructor(
     private val lrclibLyricsProvider: org.lumio.feature.player.util.LrclibLyricsProvider? = null,
     private val subtitleParser: org.lumio.media.subtitles.SubtitleParser = org.lumio.media.subtitles.SubtitleParser(),
     private val openSubtitlesService: org.lumio.media.subtitles.OpenSubtitlesService = org.lumio.media.subtitles.OpenSubtitlesService(),
-    private val castPlaybackManager: org.lumio.feature.player.cast.CastPlaybackManager? = null,
     private val savedStateHandle: SavedStateHandle,
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     @ApplicationContext private val context: Context? = null,
@@ -379,6 +381,10 @@ class PlayerViewModel @Inject constructor(
             viewModelScope.launch {
                 vc.volumeFraction.collect { vol ->
                     _uiState.update { current ->
+                        // A cast volume change feeds the receiver's level into this flow
+                        // (see onVolumeChanged) without touching the phone's stream, so only
+                        // mirror the hardware stream back when we are not casting.
+                        if (current.isCastingMedia) return@update current
                         if (current.currentVolume <= 1.0f) {
                             current.copy(systemVolume = vol, currentVolume = vol)
                         } else {
@@ -428,9 +434,28 @@ class PlayerViewModel @Inject constructor(
 
         castPlaybackManager?.let { cpm ->
             viewModelScope.launch {
-                cpm.castErrorEvent.collect { errorMsg ->
-                    _uiState.update { it.copy(subtitleNotificationMessage = errorMsg, isCastingMedia = false) }
-                    playbackEngine.play()
+                cpm.castErrorEvent.collect { event ->
+                    _uiState.update {
+                        it.copy(
+                            subtitleNotificationMessage = when (event) {
+                                is CastSessionEndEvent.Failed -> event.message
+                                CastSessionEndEvent.Finished -> "Finished playing on TV"
+                            },
+                            isCastingMedia = false,
+                            isRemotePlaying = false,
+                            isRemoteBuffering = false,
+                        )
+                    }
+                    // On an error the TV stopped mid-item, so the phone should take over from
+                    // where it left off. On a normal finish the local engine is still paused at
+                    // the *pre-cast* position — resuming from there would replay the movie from
+                    // wherever the user was when they cast, so leave playback stopped instead.
+                    if (event is CastSessionEndEvent.Failed) {
+                        playbackEngine.seekTo(castPlaybackManager.remotePositionMs.value.milliseconds)
+                        playbackEngine.play()
+                    } else {
+                        playbackEngine.pause()
+                    }
                 }
             }
 
@@ -452,15 +477,26 @@ class PlayerViewModel @Inject constructor(
             }
 
             viewModelScope.launch {
-                combine(cpm.isRemotePlaying, cpm.remotePositionMs, cpm.remoteDurationMs) { isPlaying, posMs, durMs ->
-                    Triple(isPlaying, posMs, durMs)
-                }.collect { (isPlaying, posMs, durMs) ->
+                combine(
+                    cpm.isRemotePlaying,
+                    cpm.remotePositionMs,
+                    cpm.remoteDurationMs,
+                    cpm.isRemoteBuffering,
+                    cpm.remoteVolume,
+                ) { isPlaying, posMs, durMs, isBuffering, volume ->
+                    RemotePlaybackSnapshot(isPlaying, posMs, durMs, isBuffering, volume)
+                }.collect { remote ->
                     if (_uiState.value.isCastingMedia) {
                         _uiState.update {
                             it.copy(
-                                isRemotePlaying = isPlaying,
-                                currentPosition = posMs.milliseconds,
-                                duration = if (durMs > 0) durMs.milliseconds else it.duration,
+                                isRemotePlaying = remote.isPlaying,
+                                isRemoteBuffering = remote.isBuffering,
+                                currentPosition = remote.positionMs.milliseconds,
+                                duration = if (remote.durationMs > 0) remote.durationMs.milliseconds else it.duration,
+                                // The TV's volume, so the remote slider matches what is
+                                // actually audible even when it was changed on the TV.
+                                systemVolume = remote.volume,
+                                isMuted = remote.volume <= 0.001f,
                             )
                         }
                     }
@@ -1060,14 +1096,28 @@ class PlayerViewModel @Inject constructor(
             val itemDur = currentMediaItem?.durationMs ?: 0L
             if (itemDur > 0L) itemDur.milliseconds else Duration.INFINITE
         }
-        val currentPos = playbackEngine.position.value
+        // While casting the local engine is paused, so its clock is frozen at the pre-cast
+        // position. Relative seeks must be anchored to the receiver's clock instead.
+        val currentPos = if (_uiState.value.isCastingMedia) {
+            castPlaybackManager?.remotePositionMs?.value?.milliseconds
+                ?: _uiState.value.currentPosition
+        } else {
+            playbackEngine.position.value
+        }
         val newPos = (currentPos + delta).coerceIn(Duration.ZERO, dur)
         seekTo(newPos, fastSync)
     }
 
     fun setSpeed(speed: Float) {
-        playbackEngine.setSpeed(speed)
-        _uiState.update { it.copy(playbackSpeed = speed) }
+        // The Default Media Receiver exposes only a toggle menu, not arbitrary rates, and the
+        // local engine is paused while casting. Clamp to the rates the receiver accepts.
+        val effective = if (_uiState.value.isCastingMedia) {
+            if (speed > 1.0f) 2.0f else 1.0f
+        } else {
+            speed
+        }
+        if (!_uiState.value.isCastingMedia) playbackEngine.setSpeed(effective)
+        _uiState.update { it.copy(playbackSpeed = effective) }
     }
 
     fun selectAudioTrack(trackId: String) {
@@ -1742,6 +1792,8 @@ class PlayerViewModel @Inject constructor(
 
     companion object {
         var lastSessionBrightness: Float? = null
+
+        private const val CAST_VOLUME_STEP = 0.1f
     }
 
     fun onBrightnessChanged(percent: Float?) {
@@ -1772,7 +1824,13 @@ class PlayerViewModel @Inject constructor(
                     isMuted = clamped <= 0.001f,
                 )
             }
-            volumeController?.setVolume(sysVol)
+            if (_uiState.value.isCastingMedia) {
+                // Casting: the receiver owns audio. Sending the level to the TV instead of the
+                // phone keeps the hardware keys meaningful and the phone stream untouched.
+                castPlaybackManager?.setVolume(sysVol)
+            } else {
+                volumeController?.setVolume(sysVol)
+            }
             equalizerController?.setLoudnessGain(boostGain, persist = false)
         } else {
             _uiState.update { it.copy(volumePercent = null) }
@@ -1789,9 +1847,15 @@ class PlayerViewModel @Inject constructor(
     private var volumeKeyDismissJob: kotlinx.coroutines.Job? = null
 
     fun onHardwareVolumeKey(delta: Float) {
-        val current = _uiState.value.volumePercent ?: _uiState.value.currentVolume
         val maxVol = (_uiState.value.volumeBoostLimit / 100f).coerceAtLeast(1.0f)
-        val next = (current + delta).coerceIn(0f, maxVol)
+        val next = if (_uiState.value.isCastingMedia) {
+            // While casting the volume lives on the receiver, so step the cast level instead
+            // of the phone's. The local stream volume stays where the user left it.
+            (_uiState.value.systemVolume + delta).coerceIn(0f, 1f)
+        } else {
+            val current = _uiState.value.volumePercent ?: _uiState.value.currentVolume
+            (current + delta).coerceIn(0f, maxVol)
+        }
         onVolumeChanged(next)
 
         volumeKeyDismissJob?.cancel()
@@ -1835,21 +1899,39 @@ class PlayerViewModel @Inject constructor(
 
         val started = cpm.startCasting(item, currentPosMs, wasPlaying)
         if (started) {
-            _uiState.update { it.copy(isCastingMedia = true, isRemotePlaying = wasPlaying) }
+            // A cast load always starts by buffering on the receiver; seed the flag so the
+            // companion view shows progress before the first status callback lands.
+            _uiState.update {
+                it.copy(isCastingMedia = true, isRemotePlaying = wasPlaying, isRemoteBuffering = true)
+            }
+        } else {
+            // The local streaming server could not bind (no LAN address, or the receiver is
+            // unreachable). Playback was never handed over, so keep it on the phone and say so
+            // instead of leaving the user staring at a screen that silently did nothing.
+            playbackEngine.play()
+            _uiState.update {
+                it.copy(
+                    subtitleNotificationMessage =
+                        "Can't reach TV — no local network. Playing on this device.",
+                )
+            }
         }
     }
 
     fun stopCasting() {
         val cpm = castPlaybackManager ?: return
         val remotePosMs = cpm.remotePositionMs.value
+        // Capture the receiver's transport state before teardown: a user who paused on the TV
+        // and walked away must not have the phone start playing out loud when the session ends.
+        val wasRemotePlaying = cpm.isRemotePlaying.value
         cpm.stopCasting()
 
-        _uiState.update { it.copy(isCastingMedia = false, isRemotePlaying = false) }
+        _uiState.update { it.copy(isCastingMedia = false, isRemotePlaying = false, isRemoteBuffering = false) }
 
         if (remotePosMs > 0L) {
             playbackEngine.seekTo(remotePosMs.milliseconds)
         }
-        playbackEngine.play()
+        if (wasRemotePlaying) playbackEngine.play()
     }
 
     fun seekToPreviousSubtitleCue() {
@@ -1910,17 +1992,41 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Hardware volume keys and the mute button must move the receiver's volume while casting,
+     * not the phone's. Otherwise the user presses volume-up and nothing changes on the TV.
+     */
+    private fun castVolume(fraction: Float) {
+        setSystemVolume(fraction)
+    }
+
     fun toggleMute() {
+        if (_uiState.value.isCastingMedia) {
+            val target = if (_uiState.value.systemVolume <= 0.001f) lastAudibleCastVolume else 0f
+            if (target > 0.001f) lastAudibleCastVolume = target
+            castVolume(target)
+            return
+        }
         volumeController?.toggleMute()
     }
 
     fun stepVolumeUp() {
+        if (_uiState.value.isCastingMedia) {
+            castVolume((_uiState.value.systemVolume + CAST_VOLUME_STEP).coerceAtMost(1f))
+            return
+        }
         volumeController?.stepUp()
     }
 
     fun stepVolumeDown() {
+        if (_uiState.value.isCastingMedia) {
+            castVolume((_uiState.value.systemVolume - CAST_VOLUME_STEP).coerceAtLeast(0f))
+            return
+        }
         volumeController?.stepDown()
     }
+
+    private var lastAudibleCastVolume = 0.5f
 
     fun setEqualizerEnabled(enabled: Boolean) {
         equalizerController?.setEnabled(enabled)
@@ -2216,12 +2322,37 @@ class PlayerViewModel @Inject constructor(
 
     fun playNext() {
         currentTargetMediaId = null
+        if (castPlaybackManager?.isCastConnected?.value == true) {
+            castAdjacentTrack(forward = true)
+            return
+        }
         playbackEngine.playNext()
     }
 
     fun playPrevious() {
         currentTargetMediaId = null
+        if (castPlaybackManager?.isCastConnected?.value == true) {
+            castAdjacentTrack(forward = false)
+            return
+        }
         playbackEngine.playPrevious()
+    }
+
+    /**
+     * While casting, the local engine is not driving playback, so skipping must pick the adjacent
+     * queue item itself and hand it to the receiver. Without this the phone starts the next video
+     * locally while the TV keeps showing the previous one.
+     */
+    private fun castAdjacentTrack(forward: Boolean) {
+        val queue = playbackEngine.queue.value
+        if (queue.isEmpty()) return
+        val currentId = currentMediaItem?.id
+        val index = queue.indexOfFirst { it.id == currentId }
+        val targetIndex = if (index < 0) 0 else index + if (forward) 1 else -1
+        if (targetIndex !in queue.indices) return
+        val target = queue[targetIndex]
+        currentTargetMediaId = target.id
+        loadMedia(target.id, startOver = true, suppressResumePrompt = true)
     }
 
     fun toggleShuffle() {
@@ -2474,6 +2605,14 @@ class PlayerViewModel @Inject constructor(
         super.onCleared()
     }
 }
+
+private data class RemotePlaybackSnapshot(
+    val isPlaying: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    val isBuffering: Boolean,
+    val volume: Float,
+)
 
 private val AUDIO_EXTS = setOf("mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma", "alac", "aiff")
 private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "ts", "m4v", "3gp")

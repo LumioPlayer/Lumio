@@ -2,7 +2,6 @@
 
 package org.lumio.feature.player
 
-import org.lumio.feature.player.component.showGoogleCastDialog
 
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -43,11 +42,9 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -74,11 +71,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -145,6 +140,7 @@ import org.lumio.feature.player.component.AspectRatioSheet
 import org.lumio.feature.player.component.AudioQualityBadge
 import org.lumio.feature.player.component.AudioTrackSheet
 import org.lumio.feature.player.component.ChannelListSheet
+import org.lumio.feature.player.component.CastRemotePanel
 import org.lumio.feature.player.component.GestureOverlay
 import org.lumio.feature.player.component.LumioAudioPlayer
 import org.lumio.feature.player.component.LyricsSheet
@@ -153,6 +149,7 @@ import org.lumio.feature.player.component.PlaybackControls
 import org.lumio.feature.player.component.QueueSheet
 import org.lumio.feature.player.component.SleepTimerBottomSheet
 import org.lumio.core.model.playback.AudioQualityResolver
+import org.lumio.core.model.playback.DecoderPriority
 import org.lumio.feature.player.component.SpeedSheet
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -431,14 +428,7 @@ fun PlayerRoute(
                 positionStream = viewModel.positionStream,
                 positionProvider = { viewModel.positionStream.value },
                 onCastClick = {
-                    if (uiState.isExternalDisplayConnected) {
-                        viewModel.showSheet(ActiveSheet.SCREENCAST)
-                    } else {
-                        val launched = showGoogleCastDialog(context)
-                        if (!launched) {
-                            viewModel.showSheet(ActiveSheet.SCREENCAST)
-                        }
-                    }
+                    viewModel.showSheet(ActiveSheet.SCREENCAST)
                 },
                 onAction = { action ->
                     when (action) {
@@ -754,16 +744,9 @@ fun PlayerRoute(
                     onToggleQuickAction = viewModel::toggleQuickAction,
                     onToggleAudioMode = viewModel::toggleAudioMode,
                     onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
-                    onSelectScreencast = {
-                        if (uiState.isExternalDisplayConnected) {
-                            viewModel.showSheet(ActiveSheet.SCREENCAST)
-                        } else {
-                            val launched = showGoogleCastDialog(context)
-                            if (!launched) {
-                                viewModel.showSheet(ActiveSheet.SCREENCAST)
-                            }
-                        }
-                    },
+                    // The Cast SDK owns discovery and session control through its own
+                    // chooser/controller dialogs, opened from the sheet's Cast tile.
+                    onSelectScreencast = { viewModel.showSheet(ActiveSheet.SCREENCAST) },
                     onSelectSpeed = { viewModel.showSheet(ActiveSheet.SPEED) },
                     onSelectSubtitleSettings = { viewModel.showSheet(ActiveSheet.SUBTITLE_STYLES) },
                     onSelectAudioTracks = { viewModel.showSheet(ActiveSheet.AUDIO_TRACKS) },
@@ -1156,207 +1139,9 @@ fun PlayerScreen(
                                 ),
                         )
 
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.88f),
-                            ),
-                            border = BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.3f)),
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .fillMaxWidth()
-                                .widthIn(max = 420.dp),
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
-                                modifier = Modifier.padding(24.dp),
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(100.dp),
-                                    color = LumioTheme.colors.primary.copy(alpha = 0.15f),
-                                    border = BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.35f)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (uiState.isCastingMedia) Icons.Default.CastConnected else Icons.Default.Tv,
-                                            contentDescription = null,
-                                            tint = LumioTheme.colors.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = if (uiState.isCastingMedia) {
-                                                "Casting to ${uiState.castDeviceName ?: "TV"}"
-                                            } else {
-                                                "Playing on ${uiState.externalDisplayName ?: "External Display"}"
-                                            },
-                                            style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LumioTheme.colors.primary,
-                                        )
-                                    }
-                                }
-
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = uiState.mediaItem?.title ?: "Now Playing",
-                                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Companion Remote Control",
-                                        style = LumioTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.6f),
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (uiState.isMuted || uiState.systemVolume <= 0.01f) {
-                                            Icons.AutoMirrored.Filled.VolumeOff
-                                        } else {
-                                            Icons.AutoMirrored.Filled.VolumeUp
-                                        },
-                                        contentDescription = "Remote Volume",
-                                        tint = Color.White.copy(alpha = 0.7f),
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Slider(
-                                        value = uiState.systemVolume,
-                                        onValueChange = { onAction(PlayerAction.SetVolume(it)) },
-                                        valueRange = 0f..1f,
-                                        modifier = Modifier.weight(1f),
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = LumioTheme.colors.primary,
-                                            activeTrackColor = LumioTheme.colors.primary,
-                                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                                        ),
-                                    )
-                                    Text(
-                                        text = "${(uiState.systemVolume * 100).toInt()}%",
-                                        style = LumioTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.7f),
-                                    )
-                                }
-
-                                if (uiState.isCastingMedia) {
-                                    Button(
-                                        onClick = { onAction(PlayerAction.StopCasting) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = LumioTheme.colors.primary,
-                                            contentColor = Color.Black,
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Watch on Phone",
-                                            style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    key(uiState.videoSurfaceGeneration) {
-                        var lastResizeMode by remember { mutableStateOf<VideoResizeMode?>(null) }
-
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    useController = false
-                                    artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
-                                    val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
-                                    subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                    activePlayerView = this
-                                    if (isAttachedToWindow) {
-                                        onAction(PlayerAction.AttachVideoOutput(this))
-                                    } else {
-                                        post {
-                                            if (activePlayerView == this) {
-                                                onAction(PlayerAction.AttachVideoOutput(this))
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            update = { playerView ->
-                                activePlayerView = playerView
-                                val isBitmapSub = !uiState.isExternalSubtitleActive && uiState.tracksState.selectedSubtitleTrack?.isBitmap == true
-                                playerView.subtitleView?.visibility = if (isBitmapSub) android.view.View.VISIBLE else android.view.View.GONE
-                                if (playerView.player == null) {
-                                    onAction(PlayerAction.AttachVideoOutput(playerView))
-                                }
-                                val contentFrame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
-                                if (lastResizeMode != uiState.resizeMode) {
-                                    when (uiState.resizeMode) {
-                                        VideoResizeMode.FIT -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
-                                            val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
-                                            if (w > 0 && h > 0) {
-                                                contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
-                                            }
-                                        }
-                                        VideoResizeMode.FILL -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        }
-                                        VideoResizeMode.CROP -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                        }
-                                        VideoResizeMode.RATIO_16_9 -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            contentFrame?.setAspectRatio(16f / 9f)
-                                        }
-                                        VideoResizeMode.RATIO_4_3 -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            contentFrame?.setAspectRatio(4f / 3f)
-                                        }
-                                        VideoResizeMode.ORIGINAL -> {
-                                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            val w = uiState.mediaItem?.width ?: uiState.tracksState.videoTracks.firstOrNull()?.width ?: 0
-                                            val h = uiState.mediaItem?.height ?: uiState.tracksState.videoTracks.firstOrNull()?.height ?: 0
-                                            if (w > 0 && h > 0) {
-                                                contentFrame?.setAspectRatio(w.toFloat() / h.toFloat())
-                                            }
-                                        }
-                                    }
-                                    lastResizeMode = uiState.resizeMode
-                                }
-                            },
-                            onRelease = { playerView ->
-                                if (activePlayerView == playerView) {
-                                    activePlayerView = null
-                                    playerView.player = null
-                                }
-                            },
-                            modifier = scaledVideoModifier,
+                        CastRemotePanel(
+                            uiState = uiState,
+                            onAction = onAction,
                         )
                     }
                 }
@@ -1375,7 +1160,9 @@ fun PlayerScreen(
         }
 
         // Layer 2: Gesture Detection
-        if (!isInPip) {
+        // While casting, gestures would drive the paused local engine (scrub a frozen clock,
+        // change the phone's brightness) instead of the TV. The remote panel owns input then.
+        if (!isInPip && !uiState.isCastingMedia) {
             GestureOverlay(
                 isLocked = uiState.isLocked,
                 onSingleTap = {
@@ -1573,16 +1360,18 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
+            // Cue navigation seeks the local engine, which is paused while casting, so the
+            // overlay is display-only there.
             SubtitleOverlay(
                 uiState = uiState,
                 modifier = subtitleFrameModifier,
-                onPrevCue = { onAction(PlayerAction.SeekToPreviousSubtitleCue) },
-                onNextCue = { onAction(PlayerAction.SeekToNextSubtitleCue) },
+                onPrevCue = if (uiState.isCastingMedia) null else ({ onAction(PlayerAction.SeekToPreviousSubtitleCue) }),
+                onNextCue = if (uiState.isCastingMedia) null else ({ onAction(PlayerAction.SeekToNextSubtitleCue) }),
             )
         }
 
         // Layer 3: Controls Overlay
-        if (!isInPip) {
+        if (!isInPip && !uiState.isCastingMedia) {
             PlaybackControls(
                 uiState = uiState,
                 positionStream = positionStream,
@@ -2370,6 +2159,12 @@ private fun DebugOverlayHud(
             DebugRow(label = "Resolution", value = res)
             DebugRow(label = "FPS", value = fps)
             DebugRow(label = "Video Codec", value = vCodec)
+            val decoder = uiState.activeDecoder
+            val decoderLabel = decoder?.let { d ->
+                val kind = if (d.stage == DecoderPriority.HARDWARE) "HW" else "SW"
+                if (d.isFallback) "${d.name} ($kind, fallback)" else "${d.name} ($kind)"
+            } ?: "Not started"
+            DebugRow(label = "Decoder", value = decoderLabel)
             DebugRow(label = "Audio Codec", value = "$aCodec ($channels, $sampleRate)")
             DebugRow(label = "Speed", value = speed)
             DebugRow(label = "Buffer Ahead", value = bufferAheadSec)

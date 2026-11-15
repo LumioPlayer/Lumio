@@ -1,76 +1,32 @@
 package org.lumio.feature.player.component
 
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.fragment.app.FragmentActivity
-import androidx.mediarouter.app.MediaRouteChooserDialogFragment
-import androidx.mediarouter.app.MediaRouteControllerDialogFragment
-import com.google.android.gms.cast.framework.CastContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.mediarouter.app.MediaRouteButton
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
 import org.lumio.core.designsystem.component.sheet.LumioSheetHeader
 import org.lumio.core.designsystem.component.sheet.LumioSheetTile
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.feature.player.PlayerUiState
-
-private fun Context.findFragmentActivity(): FragmentActivity? {
-    var ctx = this
-    while (ctx is ContextWrapper) {
-        if (ctx is FragmentActivity) return ctx
-        ctx = ctx.baseContext
-    }
-    return null
-}
-
-fun showGoogleCastDialog(context: Context): Boolean {
-    val activity = context.findFragmentActivity() ?: return false
-    if (activity.supportFragmentManager.isStateSaved) return false
-    if (activity.supportFragmentManager.findFragmentByTag("MediaRouteControllerDialogFragment") != null ||
-        activity.supportFragmentManager.findFragmentByTag("MediaRouteChooserDialogFragment") != null
-    ) {
-        return true
-    }
-    return try {
-        val castContext = CastContext.getSharedInstance(context)
-        val session = castContext.sessionManager.currentCastSession
-        if (session != null && session.isConnected) {
-            val controllerDialog = MediaRouteControllerDialogFragment()
-            controllerDialog.show(activity.supportFragmentManager, "MediaRouteControllerDialogFragment")
-            true
-        } else {
-            val selector = castContext.mergedSelector
-            if (selector != null) {
-                val chooserDialog = MediaRouteChooserDialogFragment().apply {
-                    routeSelector = selector
-                }
-                chooserDialog.show(activity.supportFragmentManager, "MediaRouteChooserDialogFragment")
-                true
-            } else {
-                false
-            }
-        }
-    } catch (_: Throwable) {
-        false
-    }
-}
 
 fun openWirelessDisplaySettings(context: Context) {
     try {
@@ -98,23 +54,23 @@ fun ScreencastSheet(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var isCastAvailable by remember { mutableStateOf(false) }
-    var isCastConnected by remember { mutableStateOf(false) }
-    var castDeviceName by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(context) {
-        try {
-            val castContext = CastContext.getSharedInstance(context)
-            isCastAvailable = true
-            val currentSession = castContext.sessionManager.currentCastSession
-            isCastConnected = currentSession?.isConnected == true
-            castDeviceName = currentSession?.castDevice?.friendlyName
-        } catch (_: Throwable) {
-            isCastAvailable = false
-        }
-    }
+    val isCastAvailable = remember(context) { isCastAvailable(context) }
+    val castDialogAnchor = remember { mutableStateOf<MediaRouteButton?>(null) }
 
     LumioBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        // Off-screen MediaRouteButton: the SDK needs an attached button to host its dialog.
+        // It does not render — the tile above is the visible control.
+        Box(modifier = Modifier.size(1.dp)) {
+            AndroidView(
+                factory = { ctx ->
+                    MediaRouteButton(ctx).apply {
+                        setUpCastRoute(ctx)
+                        castDialogAnchor.value = this
+                    }
+                },
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -142,32 +98,26 @@ fun ScreencastSheet(
                 )
             }
 
-            // Active Google Cast
-            if (isCastConnected || uiState.isCastConnected) {
-                val device = castDeviceName ?: uiState.castDeviceName ?: "Google Cast Receiver"
-                if (uiState.isCastingMedia) {
-                    LumioSheetTile(
-                        title = "Casting to $device",
-                        subtitle = "Playing on TV • Tap to Stop Casting",
-                        isSelected = true,
-                        leadingIcon = Icons.Default.CastConnected,
-                        onClick = {
-                            onStopCasting()
-                            onDismiss()
-                        },
-                    )
-                } else {
-                    LumioSheetTile(
-                        title = "Cast to $device",
-                        subtitle = "Ready • Tap to cast this video to TV",
-                        isSelected = true,
-                        leadingIcon = Icons.Default.CastConnected,
-                        onClick = {
-                            onStartCasting()
-                            onDismiss()
-                        },
-                    )
-                }
+            // Google Cast: tap opens the Cast SDK's own chooser (no session) or controller
+            // dialog (session active). The SDK owns discovery and the device list.
+            if (isCastAvailable) {
+                val device = uiState.castDeviceName
+                LumioSheetTile(
+                    title = when {
+                        uiState.isCastingMedia -> "Casting to ${device ?: "TV"}"
+                        device != null -> "Connected to $device"
+                        else -> "Cast to TV"
+                    },
+                    subtitle = "Opens the Google Cast device list",
+                    isSelected = uiState.isCastingMedia,
+                    leadingIcon = if (uiState.isCastingMedia) Icons.Default.CastConnected else Icons.Default.Cast,
+                    onClick = {
+                        // Dismiss the sheet first so the SDK's device chooser isn't stacked
+                        // behind it, then open it from an attached anchor button.
+                        onDismiss()
+                        castDialogAnchor.value?.showDialog()
+                    },
+                )
             }
 
             // Wireless Display (Miracast / Wi-Fi Display / Smart View)
@@ -181,21 +131,13 @@ fun ScreencastSheet(
                 },
             )
 
-            // Google Cast (Chromecast / Google TV)
-            if (isCastAvailable) {
+            // Google Cast discovery lives in the Cast SDK's own chooser dialog, which the cast
+            // button opens directly. Listing it here as a second entry point only stacked two
+            // dialogs in front of one action.
+            if (!isCastAvailable) {
                 LumioSheetTile(
-                    title = "Google Cast",
-                    subtitle = "Search for Chromecast, Google TV, or Android TV",
-                    leadingIcon = Icons.Default.Cast,
-                    onClick = {
-                        onDismiss()
-                        showGoogleCastDialog(context)
-                    },
-                )
-            } else {
-                LumioSheetTile(
-                    title = "Google Cast Unavailable",
-                    subtitle = "Google Play Services or Cast framework is not available on this device",
+                    title = "Casting unavailable",
+                    subtitle = "Google Play Services or the Cast framework is not available on this device",
                     leadingIcon = Icons.Default.Cast,
                     onClick = {},
                 )

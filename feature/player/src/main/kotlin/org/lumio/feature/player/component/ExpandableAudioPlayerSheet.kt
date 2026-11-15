@@ -570,16 +570,7 @@ fun ExpandableAudioPlayerSheet(
                             }
                         },
                         onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
-                        onSelectScreencast = {
-                            if (uiState.isExternalDisplayConnected) {
-                                viewModel.showSheet(ActiveSheet.SCREENCAST)
-                            } else {
-                                val launched = showGoogleCastDialog(context)
-                                if (!launched) {
-                                    viewModel.showSheet(ActiveSheet.SCREENCAST)
-                                }
-                            }
-                        },
+                        onSelectScreencast = { viewModel.showSheet(ActiveSheet.SCREENCAST) },
                         onDismiss = viewModel::dismissSheet,
                     )
                 }

@@ -3,6 +3,7 @@ package org.lumio.feature.player.cast
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.PowerManager
+import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadOptions
 import com.google.android.gms.cast.MediaMetadata
@@ -29,15 +30,41 @@ import android.util.Log
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.platform.cast.LocalMediaStreamingServer
 import javax.inject.Inject
+import org.json.JSONObject
 import javax.inject.Singleton
 
 private const val TAG = "CastPlaybackManager"
+
+/** Channel the Default Media Receiver uses for status and volume messages. */
+private const val MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media"
+
+/** Why a cast session handed playback back to the phone. */
+sealed interface CastSessionEndEvent {
+    /** The receiver played the item to completion. */
+    data object Finished : CastSessionEndEvent
+
+    /** The receiver could not play the item; [message] explains why. */
+    data class Failed(val message: String) : CastSessionEndEvent
+}
 
 @Singleton
 class CastPlaybackManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val streamingServer: LocalMediaStreamingServer,
 ) {
+    private val receiverMessageListener =
+        Cast.MessageReceivedCallback { _, namespace, message ->
+            if (namespace != MEDIA_NAMESPACE) return@MessageReceivedCallback
+            runCatching {
+                val json = JSONObject(message)
+                if (json.optString("type") != "VOLUME_CHANGED") return@runCatching
+                val level = json.optJSONObject("data")?.optDouble("level")
+                if (level != null && level >= 0.0) {
+                    _remoteVolume.value = level.toFloat().coerceIn(0f, 1f)
+                }
+            }.onFailure { Log.w(TAG, "Unreadable receiver message: ${it.message}") }
+        }
+
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
     private val _isCastConnected = MutableStateFlow(false)
@@ -49,14 +76,22 @@ class CastPlaybackManager @Inject constructor(
     private val _isRemotePlaying = MutableStateFlow(false)
     val isRemotePlaying: StateFlow<Boolean> = _isRemotePlaying.asStateFlow()
 
+    /** True while the receiver is buffering; the companion UI shows a spinner instead of a freeze. */
+    private val _isRemoteBuffering = MutableStateFlow(false)
+    val isRemoteBuffering: StateFlow<Boolean> = _isRemoteBuffering.asStateFlow()
+
     private val _remotePositionMs = MutableStateFlow(0L)
     val remotePositionMs: StateFlow<Long> = _remotePositionMs.asStateFlow()
 
     private val _remoteDurationMs = MutableStateFlow(0L)
     val remoteDurationMs: StateFlow<Long> = _remoteDurationMs.asStateFlow()
 
-    private val _castErrorEvent = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val castErrorEvent: SharedFlow<String> = _castErrorEvent.asSharedFlow()
+    private val _remoteVolume = MutableStateFlow(1f)
+    /** The receiver's volume, kept current by [receiverMessageListener]. */
+    val remoteVolume: StateFlow<Float> = _remoteVolume.asStateFlow()
+
+    private val _castErrorEvent = MutableSharedFlow<CastSessionEndEvent>(extraBufferCapacity = 1)
+    val castErrorEvent: SharedFlow<CastSessionEndEvent> = _castErrorEvent.asSharedFlow()
 
     private var currentCastSession: CastSession? = null
     private var remoteMediaClient: RemoteMediaClient? = null
@@ -75,7 +110,16 @@ class CastPlaybackManager @Inject constructor(
             ) {
                 Log.w(TAG, "Remote media client encountered IDLE_REASON_ERROR, stopping remote play state")
                 _isRemotePlaying.value = false
-                _castErrorEvent.tryEmit("TV decoder unsupported for this video format")
+                _castErrorEvent.tryEmit(CastSessionEndEvent.Failed("TV decoder unsupported for this video format"))
+            } else if (client != null &&
+                client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
+                client.idleReason == MediaStatus.IDLE_REASON_FINISHED
+            ) {
+                // Without this the companion view stays pinned to a finished track forever,
+                // because nothing else ever observes the receiver going idle.
+                Log.i(TAG, "Remote media finished, returning playback session to the phone")
+                _isRemotePlaying.value = false
+                _castErrorEvent.tryEmit(CastSessionEndEvent.Finished)
             }
             updateRemotePlaybackState()
         }
@@ -140,11 +184,34 @@ class CastPlaybackManager @Inject constructor(
         remoteMediaClient = client
         client?.registerCallback(remoteMediaClientCallback)
 
+        // The receiver's volume can change without us (TV remote, another Cast sender), and
+        // CastSession has no getter for it, so mirror the Default Media Receiver's
+        // VOLUME_CHANGED message instead of letting the slider drift.
+        runCatching {
+            session.setMessageReceivedCallbacks(
+                MEDIA_NAMESPACE,
+                receiverMessageListener,
+            )
+        }.onFailure { Log.w(TAG, "Could not subscribe to receiver volume: ${it.message}") }
+        // VOLUME_CHANGED only arrives on *changes*; ask once for the current level so the
+        // phone does not show a default until the user touches the TV volume.
+        runCatching {
+            session.sendMessage(
+                MEDIA_NAMESPACE,
+                JSONObject().put("type", "GET_STATUS").toString(),
+            )
+        }.onFailure { Log.w(TAG, "Could not query receiver volume: ${it.message}") }
+
         updateRemotePlaybackState()
         startProgressPolling()
     }
 
     private fun onCastSessionDisconnected() {
+        runCatching {
+            currentCastSession?.removeMessageReceivedCallbacks(
+                MEDIA_NAMESPACE,
+            )
+        }
         remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
         remoteMediaClient = null
         currentCastSession = null
@@ -164,6 +231,7 @@ class CastPlaybackManager @Inject constructor(
         val playerState = client.playerState
         val isPlaying = playerState == MediaStatus.PLAYER_STATE_PLAYING
         _isRemotePlaying.value = isPlaying
+        _isRemoteBuffering.value = playerState == MediaStatus.PLAYER_STATE_BUFFERING
 
         val streamDuration = client.streamDuration
         if (streamDuration > 0) {
@@ -211,6 +279,10 @@ class CastPlaybackManager @Inject constructor(
 
         // 1. Start HTTP Streaming Server
         val port = streamingServer.start()
+        if (port <= 0) {
+            Log.e(TAG, "Local streaming server failed to start (no LAN address)")
+            return false
+        }
         val streamUrl = streamingServer.getStreamUrl(mediaItem.path.ifBlank { mediaItem.uri })
         if (streamUrl == null) {
             Log.e(TAG, "Cannot determine local stream URL for casting")
@@ -283,9 +355,13 @@ class CastPlaybackManager @Inject constructor(
     }
 
     fun setVolume(volume: Float) {
+        val clamped = volume.toDouble().coerceIn(0.0, 1.0)
         try {
-            currentCastSession?.setVolume(volume.toDouble().coerceIn(0.0, 1.0))
+            currentCastSession?.setVolume(clamped)
         } catch (_: Throwable) {}
+        // Optimistic local echo; a VOLUME_CHANGED message will correct it if the receiver
+        // refuses or snaps to a different level.
+        _remoteVolume.value = clamped.toFloat()
     }
 
     private fun acquireLocks() {
