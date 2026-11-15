@@ -336,6 +336,36 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun loadMedia_explicitQueue_spansFoldersInCallerOrder() = runTest(testDispatcher) {
+        val first = MediaItem(id = "v-1", title = "One", folderId = "folder-solo", mimeType = "video/mp4")
+        val second = MediaItem(id = "v-2", title = "Two", folderId = "folder-other", mimeType = "video/mp4")
+        val third = MediaItem(id = "v-3", title = "Three", folderId = "folder-third", mimeType = "video/mp4")
+
+        fakeMediaRepo.items.value = listOf(first, second, third)
+
+        viewModel.loadMedia("v-1", queueIds = listOf("v-3", "v-1", "v-2"))
+        runCurrent()
+
+        // The caller's list wins over folder scoping, in the caller's order.
+        assertThat(mockEngine.queue.value.map { it.id })
+            .containsExactly("v-3", "v-1", "v-2")
+            .inOrder()
+        assertThat(mockEngine.currentIndex.value).isEqualTo(1)
+    }
+
+    @Test
+    fun loadMedia_explicitQueueWithUnknownIds_fallsBackToFolderScoping() = runTest(testDispatcher) {
+        val solo = MediaItem(id = "solo-1", title = "Only", folderId = "folder-solo", mimeType = "video/mp4")
+
+        fakeMediaRepo.items.value = listOf(solo)
+
+        viewModel.loadMedia("solo-1", queueIds = listOf("ghost-1", "ghost-2"))
+        runCurrent()
+
+        assertThat(mockEngine.queue.value.map { it.id }).containsExactly("solo-1")
+    }
+
+    @Test
     fun toggleShuffleAndRepeat_updatesEngine() = runTest(testDispatcher) {
         viewModel.toggleShuffle()
         runCurrent()

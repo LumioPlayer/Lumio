@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,6 +87,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -112,6 +114,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.lumio.core.common.util.CountLabel
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.card.MediaArtworkPlaceholder
 import org.lumio.core.designsystem.component.sheet.LumioBottomSheet
@@ -319,6 +322,7 @@ fun PlaylistDetailScreen(
     onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
 ) {
     val haptic = LocalHapticFeedback.current
+    val headerArtSize = if (LocalConfiguration.current.screenWidthDp < 360) 56.dp else 72.dp
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameTitleInput by remember { mutableStateOf("") }
@@ -609,7 +613,7 @@ fun PlaylistDetailScreen(
                                     PlaylistArtworkCollage(
                                         artworkUris = playlist?.artworkUris?.ifEmpty { null }
                                             ?: items.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
-                                        modifier = Modifier.size(72.dp),
+                                        modifier = Modifier.size(headerArtSize),
                                     )
 
                                     Spacer(modifier = Modifier.width(16.dp))
@@ -623,7 +627,7 @@ fun PlaylistDetailScreen(
                                                 text = playlist?.title ?: "Untitled Playlist",
                                                 style = LumioTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = LumioTheme.colors.onSurface,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
@@ -643,7 +647,7 @@ fun PlaylistDetailScreen(
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "${items.size} ${if (items.size == 1) "track" else "tracks"} • ${TimeFormatter.formatDuration(totalDurationMs)}",
+                                            text = "${CountLabel.tracks(items.size)} • ${TimeFormatter.formatDuration(totalDurationMs)}",
                                             style = LumioTheme.typography.bodyMedium,
                                             color = LumioTheme.colors.onSurfaceVariant,
                                         )
@@ -674,6 +678,7 @@ fun PlaylistDetailScreen(
                                     if (items.isNotEmpty()) {
                                         Button(
                                             onClick = onPlayAll,
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(44.dp),
@@ -687,12 +692,16 @@ fun PlaylistDetailScreen(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "Play All",
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                             )
                                         }
 
                                         OutlinedButton(
                                             onClick = onShuffleAll,
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(44.dp),
@@ -712,6 +721,9 @@ fun PlaylistDetailScreen(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "Shuffle",
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                             )
                                         }
@@ -720,6 +732,7 @@ fun PlaylistDetailScreen(
                                     if (playlist?.isSmart != true) {
                                         OutlinedButton(
                                             onClick = { showAddTracksSheet = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(if (items.isNotEmpty()) 1f else 2f)
                                                 .height(44.dp),
@@ -738,6 +751,9 @@ fun PlaylistDetailScreen(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "Add Tracks",
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 style = LumioTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                             )
                                         }
@@ -760,8 +776,13 @@ fun PlaylistDetailScreen(
                                     text = if (searchQuery.isNotBlank()) {
                                         "Found ${displayedItems.size} of ${items.size} tracks"
                                     } else {
-                                        "${items.size} ${if (items.size == 1) "track" else "tracks"}"
+                                        CountLabel.tracks(items.size)
                                     },
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(end = 8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = LumioTheme.typography.labelMedium,
                                     color = LumioTheme.colors.onSurfaceVariant,
                                 )
@@ -1118,6 +1139,9 @@ private fun AddTracksBottomSheet(
             ) {
                 Text(
                     text = "Add Tracks",
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = LumioTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = LumioTheme.colors.onSurface,
                 )
@@ -1157,7 +1181,8 @@ private fun AddTracksBottomSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
+                    .heightIn(max = 360.dp)
+                    .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(filteredList, key = { it.id }) { item ->

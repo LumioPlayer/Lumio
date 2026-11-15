@@ -525,6 +525,7 @@ class PlayerViewModel @Inject constructor(
         startOver: Boolean = false,
         suppressResumePrompt: Boolean = false,
         callerMimeType: String? = null,
+        queueIds: List<String>? = null,
     ) {
         currentTargetMediaId = mediaItemId
         val isVideoHint = callerMimeType?.startsWith("video/") == true ||
@@ -543,7 +544,9 @@ class PlayerViewModel @Inject constructor(
         loadMediaJob = viewModelScope.launch {
             org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = true
             val current = playbackEngine.currentMedia.value
-            if (current != null && (current.id == mediaItemId || current.uri == mediaItemId || current.path == mediaItemId)) {
+            // An explicit queue means the caller wants the playback context replaced even if this
+            // exact item is already loaded, so only take the shortcut when no queue was supplied.
+            if (queueIds.isNullOrEmpty() && current != null && (current.id == mediaItemId || current.uri == mediaItemId || current.path == mediaItemId)) {
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
@@ -569,7 +572,7 @@ class PlayerViewModel @Inject constructor(
             // If mediaItemId already exists within an active contextual queue (e.g. from Playlist, Album, Favorites, History, Search), jump to it directly
             val activeQueue = playbackEngine.queue.value
             val activeQueueIdx = activeQueue.indexOfFirst { it.id == mediaItemId || it.uri == mediaItemId || it.path == mediaItemId }
-            if (activeQueueIdx >= 0 && activeQueue.isNotEmpty()) {
+            if (queueIds.isNullOrEmpty() && activeQueueIdx >= 0 && activeQueue.isNotEmpty()) {
                 val targetItem = activeQueue[activeQueueIdx]
                 currentMediaItem = targetItem
                 _uiState.update {
@@ -753,7 +756,18 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
 
-                val allMedia = mediaRepository.getCachedMedia().ifEmpty { mediaRepository.getAllMedia().first() }
+                // A caller-supplied queue is an exact list from a screen that already knows what it
+                // is showing, so resolve it against the full library rather than the cache.
+                val allMedia = if (queueIds.isNullOrEmpty()) {
+                    mediaRepository.getCachedMedia().ifEmpty { mediaRepository.getAllMedia().first() }
+                } else {
+                    mediaRepository.getAllMedia().first()
+                }
+
+                val explicitQueue = queueIds.orEmpty()
+                    .mapNotNull { id -> allMedia.firstOrNull { it.id == id || it.path == id || it.uri == id } }
+                    .distinctBy { it.id }
+
                 val folderItems = if (item.folderId.isNotBlank()) {
                     mediaRepository.getMediaByFolder(item.folderId).first()
                 } else {
@@ -794,7 +808,9 @@ class PlayerViewModel @Inject constructor(
                     else -> sameFolderMedia.sortedBy { it.title.lowercase() }
                 }
 
-                val queueToLoad = if (sortedSameFolder.isNotEmpty()) {
+                val queueToLoad = if (explicitQueue.isNotEmpty()) {
+                    if (explicitQueue.none { it.id == item.id }) explicitQueue + item else explicitQueue
+                } else if (sortedSameFolder.isNotEmpty()) {
                     if (sortedSameFolder.none { it.id == item.id }) {
                         sortedSameFolder + item
                     } else {

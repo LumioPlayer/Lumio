@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import org.lumio.core.common.util.CountLabel
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.designsystem.theme.LumioMotion
@@ -680,7 +681,7 @@ fun FolderListItem(
             Spacer(modifier = Modifier.height(2.dp))
             val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
             val subtext = buildString {
-                if (folder.itemCount > 0) append("${folder.itemCount} ${if (folder.itemCount == 1) "item" else "items"}")
+                if (folder.itemCount > 0) append(CountLabel.items(folder.itemCount))
                 if (relativePath.isNotBlank() && relativePath != folder.name) {
                     if (isNotEmpty()) append(" • ")
                     append(relativePath)

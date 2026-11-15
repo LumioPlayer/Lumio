@@ -43,6 +43,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,9 +84,85 @@ private const val ACTION_NOTIFICATION_DISMISSED = "androidx.media3.session.actio
 private const val POSITION_TICK_MS = 200L
 private const val RELEASE_TIMEOUT_MS = 2_000L
 private const val SURFACE_HANDOFF_TIMEOUT_MS = 1_500L
-private const val FIRST_FRAME_WINDOW_MS = 2_500L
+private const val FIRST_FRAME_WINDOW_MS = 1_600L
 private const val FIRST_FRAME_WINDOWS = 3
 private const val PROGRESS_EPSILON_MS = 150L
+
+/**
+ * How much media must be buffered before a missing picture counts as a stall rather than ordinary
+ * loading. A wedged hardware decoder accepts input and reports progress here while never rendering,
+ * so this threshold separates it from a source that simply has not delivered data yet.
+ */
+private const val STALL_BUFFERED_THRESHOLD_MS = 2_000L
+
+/**
+ * What the frame watchdog should do when a window elapses without a picture.
+ *
+ * Split out of [Media3PlaybackEngine.armFirstFrameWatchdog] because the decision is the part that
+ * is easy to get wrong and impossible to test through a real MediaCodec: whether the stall counters
+ * reset, how many attempts are left, and whether a second hang should escalate instead of rebuilding.
+ */
+internal enum class StallAction {
+    /** No stall: the watchdog keeps waiting. */
+    Wait,
+
+    /** Keep waiting, and treat any picture from here on as not proof of a working decoder. */
+    WaitAndForgetFrame,
+
+    /** A silent hang with a fresh codec instance still worth trying. */
+    RebuildSameStage,
+
+    /** The format hung again (or software hung); try the next stage. */
+    Escalate,
+}
+
+/** Whether the current tick's snapshot looks like a decoder that got data but produced no picture. */
+internal fun isDecoderStall(
+    playWhenReady: Boolean,
+    hasVideoOutput: Boolean,
+    playbackState: Int,
+    bufferedMs: Long,
+): Boolean = playWhenReady &&
+    hasVideoOutput &&
+    (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) &&
+    bufferedMs >= STALL_BUFFERED_THRESHOLD_MS
+
+/**
+ * Decides what to do when a full watchdog window passes without a frame.
+ *
+ * A fresh codec instance is worth exactly one try per clip: the first `RebuildSameStage` replaces
+ * it, so a second hang on the same hardware proves the format is the problem. Hangs on software,
+ * or while the user has pinned the stage, go straight to `Escalate` -- there is no stage below to
+ * rebuild into, and rebuilding software forever would just loop.
+ *
+ * @param lastTick true on the final window, the only point at which a stall is acted on.
+ * @param stage the stage the watchdog was armed for.
+ * @param firstFrameRendered whether a picture has been seen on this decoder instance.
+ * @param timeProgressed whether the timeline moved during the window (buffering, not a freeze).
+ * @param stallFailuresOnCurrentItem failures counted for this clip so far.
+ * @param strict whether the user pinned the stage and fallbacks are disabled.
+ */
+internal fun decideStallAction(
+    lastTick: Boolean,
+    stage: DecoderPriority,
+    firstFrameRendered: Boolean,
+    timeProgressed: Boolean,
+    stallFailuresOnCurrentItem: Int,
+    strict: Boolean,
+): StallAction {
+    if (!lastTick) return StallAction.Wait
+    if (firstFrameRendered) return StallAction.Wait
+    if (strict) return StallAction.Escalate
+    if (stage != DecoderPriority.HARDWARE) return StallAction.Escalate
+    // Timeline moving on a decoder that has never produced a picture here is buffering or a
+    // slow first frame, not a wedge -- the clock running is evidence the pipeline is alive.
+    // This only applies before the first failed window; once a hang has been counted, a clock
+    // that keeps running while the picture stays frozen is the exact wedge this guards.
+    if (timeProgressed && stallFailuresOnCurrentItem == 0) return StallAction.WaitAndForgetFrame
+    // One rebuild per clip on hardware: 0 failures -> rebuild, 1 -> escalate. Software never
+    // rebuilds into itself; there is no lower stage, so it escalates on the first hang.
+    return if (stallFailuresOnCurrentItem == 0) StallAction.RebuildSameStage else StallAction.Escalate
+}
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
@@ -214,12 +291,27 @@ class Media3PlaybackEngine @Inject constructor(
     private var firstFrameRendered = false
     private var resumeAttemptedPositionMs: Long = 0L
 
+    /**
+     * True while a frame watchdog is running. The watchdog is armed for every decoder start and
+     * every resume; arming again while one is healthy would restart its window on a play/pause
+     * stutter, so the resume path checks this before re-arming.
+     */
+    @Volatile
+    private var frameWatchdogRunning = false
+
     /** The last one-shot restart-from-zero after a failed resume; null once spent. */
     private var resumeRestartAnchorMs: Long? = null
     @Volatile
     private var loadStartTimeMs = 0L
     private var firstFrameWatchdogJob: Job? = null
     private var lastVideoFormat: androidx.media3.common.Format? = null
+
+    /**
+     * Decoder stalls (no frame at all) seen while playing the current clip. A silent hardware hang
+     * counts as TWO: the first one is survived by rebuilding the player for a fresh codec instance,
+     * the second one proves the format, not the instance, is the problem.
+     */
+    private var stallFailuresOnCurrentItem = 0
 
     /** Format key whose hardware decoder failed; consulted by [StageMediaCodecSelector]. */
     @Volatile
@@ -233,6 +325,15 @@ class Media3PlaybackEngine @Inject constructor(
 
     private val _videoDimensions = MutableStateFlow(Triple(0, 0, 0))
     override val videoDimensions: StateFlow<Triple<Int, Int, Int>> = _videoDimensions.asStateFlow()
+
+    /**
+     * Marks the current clip's size as not yet known. Called on every clip change -- explicit
+     * loads and in-player next/previous alike -- because the UI derives the playing orientation
+     * from these dimensions and must never describe the previous clip once the id has changed.
+     */
+    internal fun onClipDimensionsUnknown() {
+        _videoDimensions.value = Triple(0, 0, 0)
+    }
 
     private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
     override val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
@@ -711,6 +812,18 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            // Every clip starts with its size unknown. ExoPlayer only reports a new VideoSize when
+            // it differs from the previous one (VideoSize.equals), so seeking between two clips
+            // with identical geometry produces no callback at all -- without this reset the UI
+            // would keep describing the previous clip and pick the wrong orientation.
+            // A repeat of the same item keeps the size it already reported, and keeps the stall
+            // history too: repeating a clip that just stalled must not get a clean retry, or a
+            // broken format would loop forever without ever reaching software.
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                onClipDimensionsUnknown()
+                stallFailuresOnCurrentItem = 0
+                transientDecoderRetries = 0
+            }
             val newIndex = player.currentMediaItemIndex
             val q = _queue.value
             if (newIndex in q.indices) {
@@ -1129,6 +1242,10 @@ class Media3PlaybackEngine @Inject constructor(
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         resumeAttemptedPositionMs = if (startPosition > Duration.ZERO) startPosition.inWholeMilliseconds else 0L
         resumeRestartAnchorMs = null
+        // Player.Listener.onVideoSizeChanged is not guaranteed to fire for an item that never
+        // renders a frame, so clear the old clip's size before preparing. Otherwise the new
+        // item briefly reports the previous clip's aspect ratio.
+        onClipDimensionsUnknown()
         _queue.value = emptyList()
         _currentIndex.value = 0
         shuffleHistory.clear()
@@ -1288,6 +1405,9 @@ class Media3PlaybackEngine @Inject constructor(
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         resumeAttemptedPositionMs = if (startPosition > Duration.ZERO) startPosition.inWholeMilliseconds else 0L
         resumeRestartAnchorMs = null
+        // See the matching reset in the single-item path: never let the previous clip's
+        // dimensions describe the one being prepared.
+        onClipDimensionsUnknown()
         val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
             item.mimeType == "application/x-rtsp"
@@ -1343,6 +1463,20 @@ class Media3PlaybackEngine @Inject constructor(
             isBypassingAudioFocus = true
             player.setAudioAttributes(defaultAudioAttributes, /* handleAudioFocus = */ false)
             player.play()
+        }
+
+        // The frame watchdog gave up on its first picture, and a resume is the one moment a
+        // decoder can come back wedged: the vendor component may have been reclaimed while
+        // paused, so playback advances with no picture and nothing ever reports an error.
+        // Never let a resume run unobserved. A watchdog already running for this stage is left
+        // alone, so double-tapping play does not restart its window.
+        if (!isAudioOnlyMode.value && _currentMedia.value?.isAudio == false &&
+            player.playbackState != Player.STATE_IDLE &&
+            player.playbackState != Player.STATE_ENDED &&
+            !frameWatchdogRunning
+        ) {
+            firstFrameRendered = false
+            armFirstFrameWatchdog()
         }
     }
 
@@ -1812,6 +1946,7 @@ class Media3PlaybackEngine @Inject constructor(
         lastLoadedMediaId = mediaId
         attemptedStages.clear()
         transientDecoderRetries = 0
+        stallFailuresOnCurrentItem = 0
         fallbackReason = null
         lastVideoFormat = null
         blockedHardwareFormatKey = null
@@ -2012,58 +2147,141 @@ class Media3PlaybackEngine @Inject constructor(
         firstFrameWatchdogJob?.cancel()
         val generation = playerGeneration
         val stage = activeStage
-        // A resumed load starts at a nonzero position, so position alone cannot prove progress.
-        val resumePositionMs = resumeAttemptedPositionMs
-        var furthestPositionMs = resumePositionMs
-        firstFrameWatchdogJob = scope.launch {
-            repeat(FIRST_FRAME_WINDOWS) { tick ->
-                delay(FIRST_FRAME_WINDOW_MS)
-                val current = _player ?: return@launch
-                if (firstFrameRendered || generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
-                    return@launch
-                }
-                val state = current.playbackState
-                val pwr = current.playWhenReady
-                val pos = current.currentPosition
-                val buffered = current.totalBufferedDuration
-                val output = currentVideoOutput
-                val hasOutput = output != null
+        // Anchor on where the player is *now*, not on the position the resume asked for. A
+        // resumed load starts at a nonzero position, so an anchor of zero would let the first
+        // window call a frozen-but-nonzero clock "progress"; anchoring here means only motion
+        // between windows counts.
+        var furthestPositionMs = _player?.currentPosition ?: resumeAttemptedPositionMs
+        // Re-arm while a previous watchdog's `finally` is still queued. Cancelling does not
+        // join it, so the old coroutine can clear the flag *after* its replacement has set it,
+        // which would let the next resume start a second watchdog over a live one. Guard by
+        // identity: only the job that still owns the slot may clear it.
+        val job = scope.launch {
+            frameWatchdogRunning = true
+            try {
+                watchdog@ for (tick in 0 until FIRST_FRAME_WINDOWS) {
+                    delay(FIRST_FRAME_WINDOW_MS)
+                    val current = _player ?: break@watchdog
+                    if (generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
+                        break@watchdog
+                    }
+                    // A player that is not being asked to play -- including one the system paused
+                    // because the activity stopped -- is not a stalled decoder. Checked before
+                    // anything else so backgrounding the app never counts as a hang.
+                    if (!current.playWhenReady) break@watchdog
+                    val state = current.playbackState
+                    val pos = current.currentPosition
+                    val buffered = current.totalBufferedDuration
+                    val output = currentVideoOutput
+                    val hasOutput = output != null
 
-                // Progress means moving past where we were, not merely "not at zero".
-                if (pos > furthestPositionMs + PROGRESS_EPSILON_MS) {
-                    LumioLog.d(TAG, "First-frame watchdog disarmed: playback actively progressing at ${pos}ms")
-                    return@launch
-                }
-                furthestPositionMs = maxOf(furthestPositionMs, pos)
+                    val isViewLayoutPending =
+                        output is android.view.View && (output.width == 0 || output.height == 0)
+                    if (isViewLayoutPending) {
+                        LumioLog.d(TAG, "First-frame watchdog skipped: surface layout pending")
+                        break@watchdog
+                    }
 
-                val isViewLayoutPending = output is android.view.View && (output.width == 0 || output.height == 0)
-                if (isViewLayoutPending) {
-                    LumioLog.d(TAG, "First-frame watchdog skipped: surface layout pending")
-                    return@launch
-                }
+                    // Progress means moving past where we were, not merely "not at zero".
+                    val moved = pos > furthestPositionMs + PROGRESS_EPSILON_MS
+                    furthestPositionMs = maxOf(furthestPositionMs, pos)
 
-                LumioLog.d(
-                    TAG,
-                    "First-frame watchdog tick #${tick + 1}/$FIRST_FRAME_WINDOWS: state=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput",
-                )
-                // Only consider a stall when the player is STATE_READY, playWhenReady is true, video output is attached,
-                // and no frame has rendered after the full timeout. STATE_BUFFERING is normal loading/syncing and never stalled.
-                val isReadyStall = state == Player.STATE_READY && pwr && hasOutput
-                if (tick == FIRST_FRAME_WINDOWS - 1 && isReadyStall) {
-                    LumioLog.w(
+                    LumioLog.d(
                         TAG,
-                        "Watchdog: Decoder stalled on stage $stage after ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! " +
-                            "State=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput. " +
-                            "Triggering auto-fallback...",
+                        "First-frame watchdog tick #${tick + 1}/$FIRST_FRAME_WINDOWS: state=$state, " +
+                            "position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput, " +
+                            "rendered=$firstFrameRendered, moved=$moved",
                     )
-                    handleDecoderFailure(
-                        DecoderFailureKind.TRANSIENT,
-                        "no frame rendered within ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms (state=$state, buffered=${buffered}ms)",
+
+                    // A wedged decoder does not throw: it accepts input, reports progress and
+                    // emits no picture, so media3's exception-driven fallback never engages. It
+                    // usually loses playWhenReady too, which is why play() re-arms this watchdog.
+                    val isStall = isDecoderStall(
+                        playWhenReady = current.playWhenReady,
+                        hasVideoOutput = hasOutput,
+                        playbackState = state,
+                        bufferedMs = buffered,
                     )
-                    return@launch
+                    if (!isStall) {
+                        // Buffering, skipping or recovering: the clock is running, so there is no
+                        // freeze to report. Drop the picture proof so that if the decoder wedges
+                        // after this, the next arm counts it from scratch instead of being excused
+                        // by a frame that may no longer be advancing.
+                        if (moved) firstFrameRendered = false
+                        break@watchdog
+                    }
+
+                    val action = decideStallAction(
+                        lastTick = tick == FIRST_FRAME_WINDOWS - 1,
+                        stage = stage,
+                        firstFrameRendered = firstFrameRendered,
+                        timeProgressed = moved,
+                        stallFailuresOnCurrentItem = stallFailuresOnCurrentItem,
+                        strict = strictDecoding,
+                    )
+                    when (action) {
+                        StallAction.Wait -> Unit
+                        StallAction.WaitAndForgetFrame -> firstFrameRendered = false
+                        StallAction.RebuildSameStage -> {
+                            stallFailuresOnCurrentItem++
+                            LumioLog.w(
+                                TAG,
+                                "Watchdog: no frame on stage $stage after " +
+                                    "${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! State=$state, " +
+                                    "position=${pos}ms, buffered=${buffered}ms, " +
+                                    "stallFailuresOnCurrentItem=$stallFailuresOnCurrentItem. " +
+                                    "Rebuilding decoder instance",
+                            )
+                            rebuildPlayer()
+                            break@watchdog
+                        }
+                        StallAction.Escalate -> {
+                            stallFailuresOnCurrentItem++
+                            LumioLog.w(
+                                TAG,
+                                "Watchdog: no frame on stage $stage after " +
+                                    "${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! State=$state, " +
+                                    "position=${pos}ms, buffered=${buffered}ms, " +
+                                    "hasVideoOutput=$hasOutput, " +
+                                    "stallFailuresOnCurrentItem=$stallFailuresOnCurrentItem. " +
+                                    "Escalating from stage $stage",
+                            )
+                            val dealt = handleDecoderFailure(
+                                DecoderFailureKind.UNSUPPORTED,
+                                "no frame rendered within ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms " +
+                                    "(state=$state, buffered=${buffered}ms, " +
+                                    "attempt=$stallFailuresOnCurrentItem)",
+                            )
+                            if (!dealt) {
+                                // Nothing left to try: strict mode never leaves the requested
+                                // stage, and software (or the last stage) has nowhere to fall
+                                // back to. GiveUp only posts a message, so raise a real error --
+                                // otherwise this watchdog re-arms and spins forever on a decoder
+                                // that will never produce a frame.
+                                LumioLog.e(
+                                    TAG,
+                                    "Watchdog: decoder stalled with no fallback left " +
+                                        "(strict=$strictDecoding, stage=$stage), failing",
+                                )
+                                val format = lastVideoFormat
+                                failPlayback(
+                                    PlaybackError.UnsupportedFormat(
+                                        mimeType = format?.sampleMimeType,
+                                        codec = format?.codecs ?: format?.sampleMimeType,
+                                    ),
+                                )
+                            }
+                            break@watchdog
+                        }
+                    }
+                }
+            } finally {
+                if (firstFrameWatchdogJob === currentCoroutineContext()[Job]) {
+                    frameWatchdogRunning = false
                 }
             }
         }
+        firstFrameWatchdogJob = job
     }
 
     private fun failPlayback(error: PlaybackError) {

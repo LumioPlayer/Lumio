@@ -146,6 +146,7 @@ fun ExpandableAudioPlayerSheet(
     viewModel: PlayerViewModel,
     hasBottomBar: Boolean,
     modifier: Modifier = Modifier,
+    useFloatingPill: Boolean = !hasBottomBar,
     isVisible: Boolean = true,
     bottomBarHeight: Dp = 54.dp,
     onSearchClick: () -> Unit = {},
@@ -225,19 +226,21 @@ fun ExpandableAudioPlayerSheet(
 
         val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
         val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
-        val baseSurfaceColor = if (!hasBottomBar) {
+        // Shape and surface follow the structural mode (pill vs docked), never the transient
+        // docking offset, so the keyboard appearing cannot morph the pill into a bar.
+        val baseSurfaceColor = if (useFloatingPill) {
             Color.Transparent
-    } else if (LumioTheme.cardGlassmorphism) {
-        LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
-    } else {
-        LumioTheme.colors.surfaceContainerLow
-    }
+        } else if (LumioTheme.cardGlassmorphism) {
+            LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
+        } else {
+            LumioTheme.colors.surfaceContainerLow
+        }
     val containerColor = lerp(
         baseSurfaceColor,
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = if (animatedCornerRadiusDp > 0.dp && hasBottomBar) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
+    val elevation = if (animatedCornerRadiusDp > 0.dp && useFloatingPill) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
     val border: BorderStroke? = null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }

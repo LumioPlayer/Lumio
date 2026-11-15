@@ -218,8 +218,10 @@ class CastPlaybackManager @Inject constructor(
         _isCastConnected.value = false
         _castDeviceName.value = null
         _isRemotePlaying.value = false
-        _remotePositionMs.value = 0L
-        _remoteDurationMs.value = 0L
+        // Position and duration are deliberately kept: the end-of-session event is consumed
+        // asynchronously, and whichever side reads the clock after teardown needs the last
+        // known value (e.g. to hand a failed item back to the phone without rewinding it).
+        // Both are overwritten by the next cast's first status update.
 
         stopProgressPolling()
         releaseLocks()

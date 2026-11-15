@@ -1,6 +1,8 @@
 package org.lumio.feature.player.component
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.filterIsInstance
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.model.PlayerAction
@@ -229,12 +233,24 @@ private fun RemoteProgress(
     // Binding straight to the remote position makes the thumb snap back under the finger,
     // and firing SeekTo on every drag tick floods the receiver with seek commands.
     var draggedFraction by remember { mutableStateOf<Float?>(null) }
+
+    // Slider only reports a finished gesture for a release, so a cancelled drag would leave
+    // the thumb pinned to the dragged value and never send the seek. Watch the drag
+    // interaction directly to catch the cancel.
+    val interactionSource = remember { MutableInteractionSource() }
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.filterIsInstance<DragInteraction.Cancel>().collect {
+            draggedFraction = null
+        }
+    }
+
     val displayFraction = draggedFraction ?: remoteFraction
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Slider(
             value = displayFraction,
             onValueChange = { draggedFraction = it },
+            interactionSource = interactionSource,
             onValueChangeFinished = {
                 draggedFraction?.let { pct ->
                     if (duration > Duration.ZERO) {

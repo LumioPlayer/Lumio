@@ -5,36 +5,48 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -49,6 +61,7 @@ import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +90,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -97,28 +113,19 @@ import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
 import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
-import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
+import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.theme.LumioMotion
-import androidx.compose.animation.AnimatedContent
+import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.model.playlist.Playlist
 import org.lumio.core.platform.storage.DeletionResult
 import org.lumio.core.platform.storage.FileDeletionHelper
-import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
-import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
-import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
-import java.io.File
-import javax.inject.Inject
 
 fun shareMediaItems(context: Context, items: List<MediaItem>) {
     if (items.isEmpty()) return
@@ -289,6 +296,7 @@ class VideosViewModel @Inject constructor(
 fun VideosRoute(
     fromFolders: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
+    onPlayQueue: ((MediaItem, List<MediaItem>) -> Unit)? = null,
     onSearchClick: (String?) -> Unit,
     onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
@@ -327,6 +335,9 @@ fun VideosRoute(
         isLoading = isLoading,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
+        onPlayQueue = onPlayQueue,
+        listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
+        gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() },
         onSearchClick = onSearchClick,
         onStreamClick = onStreamClick,
         onSettingsClick = onSettingsClick,
@@ -370,6 +381,9 @@ fun VideosScreen(
     isLoading: Boolean,
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
+    onPlayQueue: ((MediaItem, List<MediaItem>) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
+    gridState: LazyGridState = rememberLazyGridState(),
     onSearchClick: (String?) -> Unit,
     onStreamClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
@@ -394,6 +408,9 @@ fun VideosScreen(
             )
         }
     }
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPaddingDp = 16.dp + LumioTheme.miniPlayerPadding + navBarInset
+
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
@@ -444,13 +461,23 @@ fun VideosScreen(
     // tap or a position update no longer re-reads and recomposes the whole visible list.
     val latestSelection by rememberUpdatedState(selectedItemIds)
     val latestOnMediaClick by rememberUpdatedState(onMediaClick)
+    val latestOnPlayQueue by rememberUpdatedState(onPlayQueue)
+    val latestDisplayedVideos by rememberUpdatedState(displayedVideos)
+    // Play with the list this tab is actually showing, not the folder the item lives in, so the
+    // next button walks every video on screen.
+    val playFromList: (MediaItem) -> Unit = remember {
+        { clickedItem: MediaItem ->
+            val handler = latestOnPlayQueue
+            if (handler != null) handler(clickedItem, latestDisplayedVideos) else latestOnMediaClick(clickedItem)
+        }
+    }
     val onItemClick = remember {
         { clickedItem: MediaItem ->
             val selection = latestSelection
             if (selection.isNotEmpty()) {
                 selectedItemIds = if (clickedItem.id in selection) selection - clickedItem.id else selection + clickedItem.id
             } else {
-                latestOnMediaClick(clickedItem)
+                playFromList(clickedItem)
             }
         }
     }
@@ -574,7 +601,7 @@ fun VideosScreen(
             onDismiss = { activeBottomSheetItem = null },
             onPlay = {
                 activeBottomSheetItem = null
-                onMediaClick(item)
+                playFromList(item)
             },
             onPlayAsAudio = {
                 activeBottomSheetItem = null
@@ -751,7 +778,8 @@ fun VideosScreen(
                 "LIST" -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 168.dp),
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = listBottomPaddingDp),
                     ) {
                         items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
                             MediaListItem(
@@ -769,7 +797,8 @@ fun VideosScreen(
                 "DETAILED" -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 168.dp),
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = listBottomPaddingDp),
                     ) {
                         items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
                             MediaDetailedListItem(
@@ -786,12 +815,13 @@ fun VideosScreen(
                 }
                 else -> {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Adaptive(160.dp),
                         contentPadding = PaddingValues(
                             start = LumioTheme.spacing.marginMobile,
                             end = LumioTheme.spacing.marginMobile,
                             top = 8.dp,
-                            bottom = 168.dp,
+                            bottom = listBottomPaddingDp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                         verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),

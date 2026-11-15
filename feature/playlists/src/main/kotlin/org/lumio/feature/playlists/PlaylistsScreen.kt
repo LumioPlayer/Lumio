@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.lumio.core.common.util.CountLabel
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.component.card.PlaylistArtworkCollage
 import org.lumio.core.designsystem.component.chip.LumioPillFilterChip
@@ -444,7 +445,7 @@ fun PlaylistsScreen(
                                                 }
                                             }
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            val countText = "${playlist.itemCount} ${if (playlist.itemCount == 1) "track" else "tracks"}"
+                                            val countText = CountLabel.tracks(playlist.itemCount)
                                             val subtitleText = if (playlist.totalDurationMs > 0L) {
                                                 "$countText • ${TimeFormatter.formatDuration(playlist.totalDurationMs)}"
                                             } else {
@@ -454,6 +455,8 @@ fun PlaylistsScreen(
                                                 text = subtitleText,
                                                 style = LumioTheme.typography.bodySmall,
                                                 color = LumioTheme.colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -575,7 +578,7 @@ private fun PlaylistGridCard(
                         .padding(8.dp),
                 ) {
                     Text(
-                        text = "${playlist.itemCount} ${if (playlist.itemCount == 1) "track" else "tracks"}",
+                        text = CountLabel.tracks(playlist.itemCount),
                         style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -633,6 +636,7 @@ private fun PlaylistGridCard(
                         style = LumioTheme.typography.bodySmall,
                         color = LumioTheme.colors.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

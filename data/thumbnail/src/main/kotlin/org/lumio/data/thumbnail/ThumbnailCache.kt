@@ -201,12 +201,44 @@ class ThumbnailCache @Inject constructor(
         }
     }
 
+    /**
+     * Reads the raw bytes previously stored by [saveRawToDisk], or null if absent.
+     * Used for source artwork that must be decoded at the size each call site asks for,
+     * instead of caching one pre-rendered bitmap that forces every caller to share it.
+     */
+    suspend fun getRawFromDisk(key: String): ByteArray? = withContext(ioDispatcher) {
+        maybePrune()
+        val file = File(diskCacheDir, "$key.bin")
+        if (!file.exists() || file.length() <= 0L) return@withContext null
+        file.setLastModified(System.currentTimeMillis())
+        runCatching { file.readBytes() }.getOrNull()
+    }
+
+    /** Persists encoded image bytes under [key], atomically and uncancellably. */
+    suspend fun saveRawToDisk(key: String, bytes: ByteArray) = withContext(ioDispatcher + NonCancellable) {
+        maybePrune()
+        val target = File(diskCacheDir, "$key.bin")
+        val tmp = File(diskCacheDir, "$key.bin.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Failed to save raw thumbnail bytes for $key: ${e.message}")
+            tmp.delete()
+        }
+    }
+
     suspend fun remove(key: String) = withContext(ioDispatcher) {
         failureCache.remove(key)
         memoryCache.remove(key)
         memoryCache.remove("media_$key")
         File(diskCacheDir, "$key.jpg").takeIf { it.exists() }?.delete()
         File(diskCacheDir, "media_$key.jpg").takeIf { it.exists() }?.delete()
+        File(diskCacheDir, "$key.bin").takeIf { it.exists() }?.delete()
     }
 
     suspend fun removeForMedia(id: String, uri: String? = null, path: String? = null) = withContext(ioDispatcher) {
@@ -247,7 +279,9 @@ class ThumbnailCache @Inject constructor(
     }
 
     private fun pruneDiskCacheLocked(maxBytes: Long = MAX_DISK_BYTES) {
-        val files = diskCacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") } ?: return
+        val files = diskCacheDir.listFiles()
+            ?.filter { it.isFile && (it.name.endsWith(".jpg") || it.name.endsWith(".bin")) }
+            ?: return
         var total = 0L
         for (file in files) total += file.length()
         if (total <= maxBytes) return

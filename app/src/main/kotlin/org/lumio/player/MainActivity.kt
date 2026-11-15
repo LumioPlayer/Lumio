@@ -199,7 +199,7 @@ class MainActivity : FragmentActivity() {
                     flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION
                     data = uri
                     putExtra(PlayerActivity.EXTRA_MEDIA_ID, uriStr)
-                    putExtra(PlayerActivity.EXTRA_IS_EXTERNAL, true)
+                    putExtra(PlayerActivity.EXTRA_MIME_TYPE, rawMimeType)
                 }
                 startActivity(intent)
                 finish()

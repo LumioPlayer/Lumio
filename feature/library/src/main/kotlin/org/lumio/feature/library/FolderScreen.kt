@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -247,6 +249,13 @@ fun FolderRoute(
         viewModel.setFolderId(folderId)
     }
 
+    // Every folder reuses this composable and its saveable state, so the scroll position would
+    // otherwise carry over from the last folder opened. Keying on the folder id gives each
+    // folder its own position and drops the previous one.
+    val gridState = rememberSaveable(folderId, saver = LazyGridState.Saver) {
+        LazyGridState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
+
     val items by viewModel.items.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // Read positions per item so a position update recomposes only the affected row.
@@ -280,6 +289,7 @@ fun FolderRoute(
         },
         onCreatePlaylistAndAdd = { title, items -> viewModel.createPlaylistWithMedia(title, items.map { it.id }) },
         onPlayQueue = viewModel::playQueue,
+        gridState = gridState,
         onDeleteMedia = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -326,6 +336,7 @@ fun FolderScreen(
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -516,6 +527,7 @@ fun FolderScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
+                state = gridState,
                 contentPadding = PaddingValues(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,

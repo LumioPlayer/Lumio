@@ -181,13 +181,14 @@ fun PlayerRoute(
     initialIsAudio: Boolean? = null,
     startOver: Boolean = false,
     suppressResumePrompt: Boolean = false,
+    queueIds: List<String>? = null,
     onSearchClick: () -> Unit = {},
     onAudioModeMinimized: (() -> Unit)? = null,
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(mediaItemId, initialIsAudio, startOver, suppressResumePrompt) {
+    LaunchedEffect(mediaItemId, initialIsAudio, startOver, suppressResumePrompt, queueIds) {
         if (initialIsAudio == true) {
             viewModel.setAudioMode(true)
         } else if (initialIsAudio == false) {
@@ -199,6 +200,7 @@ fun PlayerRoute(
             startOver = startOver,
             suppressResumePrompt = suppressResumePrompt,
             callerMimeType = callerMime,
+            queueIds = queueIds,
         )
     }
 

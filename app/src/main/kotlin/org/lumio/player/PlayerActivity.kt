@@ -56,6 +56,7 @@ class PlayerActivity : FragmentActivity() {
     private val playerViewModel: PlayerViewModel by viewModels()
 
     private var activeMediaItemId by mutableStateOf("")
+    private var activeQueueIds by mutableStateOf<List<String>?>(null)
     private var activeStartOver by mutableStateOf(false)
     private var activeSuppressResumePrompt by mutableStateOf(false)
 
@@ -139,6 +140,7 @@ class PlayerActivity : FragmentActivity() {
         }
 
         activeMediaItemId = intent.getStringExtra(EXTRA_MEDIA_ID) ?: ""
+        activeQueueIds = intent.getStringArrayListExtra(EXTRA_QUEUE_IDS)
         activeStartOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
         activeSuppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
 
@@ -169,6 +171,7 @@ class PlayerActivity : FragmentActivity() {
                     initialIsAudio = false,
                     startOver = activeStartOver,
                     suppressResumePrompt = activeSuppressResumePrompt,
+                    queueIds = activeQueueIds,
                     viewModel = playerViewModel,
                     onAudioModeMinimized = {
                         finish()
@@ -193,6 +196,12 @@ class PlayerActivity : FragmentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
                 val expandIntent = Intent(this, PlayerActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_MEDIA_ID, newMediaId)
+                    putExtra(EXTRA_START_OVER, intent.getBooleanExtra(EXTRA_START_OVER, false))
+                    putStringArrayListExtra(
+                        EXTRA_QUEUE_IDS,
+                        intent.getStringArrayListExtra(EXTRA_QUEUE_IDS),
+                    )
                 }
                 startActivity(expandIntent)
                 playerViewModel.setPipMode(false)
@@ -201,7 +210,11 @@ class PlayerActivity : FragmentActivity() {
             val startOver = intent.getBooleanExtra(EXTRA_START_OVER, false)
             val suppressResumePrompt = intent.getBooleanExtra(EXTRA_SUPPRESS_RESUME_PROMPT, false)
 
+            val queueIds = intent.getStringArrayListExtra(EXTRA_QUEUE_IDS)
+            val mimeType = intent.getStringExtra(EXTRA_MIME_TYPE)
+
             activeMediaItemId = newMediaId
+            activeQueueIds = queueIds
             activeStartOver = startOver
             activeSuppressResumePrompt = suppressResumePrompt
 
@@ -209,7 +222,8 @@ class PlayerActivity : FragmentActivity() {
                 mediaItemId = newMediaId,
                 startOver = startOver,
                 suppressResumePrompt = suppressResumePrompt,
-                callerMimeType = "video/*",
+                callerMimeType = mimeType,
+                queueIds = queueIds,
             )
         }
     }
@@ -390,7 +404,8 @@ class PlayerActivity : FragmentActivity() {
         private var activePipActivity: java.lang.ref.WeakReference<PlayerActivity>? = null
 
         const val EXTRA_MEDIA_ID = "extra_media_id"
-        const val EXTRA_IS_EXTERNAL = "extra_is_external"
+        const val EXTRA_MIME_TYPE = "extra_mime_type"
+        const val EXTRA_QUEUE_IDS = "extra_queue_ids"
         const val EXTRA_START_OVER = "extra_start_over"
         const val EXTRA_SUPPRESS_RESUME_PROMPT = "extra_suppress_resume_prompt"
 
@@ -401,7 +416,8 @@ class PlayerActivity : FragmentActivity() {
         fun start(
             context: Context,
             mediaItemId: String,
-            isExternal: Boolean = false,
+            mimeType: String? = null,
+            queueIds: List<String>? = null,
             startOver: Boolean = false,
             suppressResumePrompt: Boolean = false,
         ) {
@@ -415,7 +431,8 @@ class PlayerActivity : FragmentActivity() {
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_MEDIA_ID, mediaItemId)
-                putExtra(EXTRA_IS_EXTERNAL, isExternal)
+                putExtra(EXTRA_MIME_TYPE, mimeType)
+                putStringArrayListExtra(EXTRA_QUEUE_IDS, queueIds?.let { ArrayList(it) })
                 putExtra(EXTRA_START_OVER, startOver)
                 putExtra(EXTRA_SUPPRESS_RESUME_PROMPT, suppressResumePrompt)
             }

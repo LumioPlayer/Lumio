@@ -126,6 +126,7 @@ import org.lumio.media.playback.api.PlaybackEngine
 import kotlin.time.Duration
 import java.io.File
 import javax.inject.Inject
+import org.lumio.core.common.util.CountLabel
 
 data class AlbumItem(
     val name: String,
@@ -1381,7 +1382,7 @@ private fun AlbumCard(
             text = buildString {
                 album.artist?.let { append(it) }
                 if (isNotEmpty()) append(" • ")
-                append("${album.tracks.size} ${if (album.tracks.size == 1) "track" else "tracks"}")
+                append(CountLabel.tracks(album.tracks.size))
             },
             style = LumioTheme.typography.labelSmall,
             color = LumioTheme.colors.onSurfaceVariant,
@@ -1431,7 +1432,7 @@ private fun ArtistListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${artist.tracks.size} ${if (artist.tracks.size == 1) "song" else "songs"}",
+                text = CountLabel.songs(artist.tracks.size),
                 style = LumioTheme.typography.labelSmall,
                 color = LumioTheme.colors.onSurfaceVariant,
             )

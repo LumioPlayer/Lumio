@@ -218,7 +218,11 @@ fun LumioApp(
                 playerViewModel.loadMedia(initialMediaUri, callerMimeType = initialMediaMimeType)
                 sheetState.expand(coroutineScope)
             } else {
-                org.lumio.player.PlayerActivity.start(context, initialMediaUri, isExternal = true)
+                org.lumio.player.PlayerActivity.start(
+                    context = context,
+                    mediaItemId = initialMediaUri,
+                    mimeType = initialMediaMimeType,
+                )
             }
             onResetInitialMediaUri()
         }
@@ -249,12 +253,19 @@ fun LumioApp(
         currentRoute.contains("Folders") ||
         currentRoute.contains("Profile")
 
-    val hasBottomBar = isMainTab && isMainTabBottomBarVisible
+    val configuration = LocalConfiguration.current
+    val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isImeVisible = WindowInsets.isImeVisible
+
+    // Structural: does this screen dock the mini player onto a bottom navigation bar at all?
+    val hasBottomBarSlot = isMainTab && isMainTabBottomBarVisible && !isWideScreen
+    // Transient: is the bar on screen right now? Drives the docking offset, never the shape.
+    val miniPlayerDocked = hasBottomBarSlot && !isImeVisible
 
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val isAudioActive = playerUiState.mediaItem != null &&
         (playerUiState.forceAudioMode || playerUiState.mediaItem?.isAudio == true)
-    val miniPlayerListPadding = if (isAudioActive && !shouldSuppressMiniPlayer && !hasBottomBar) 80.dp else 0.dp
+    val miniPlayerListPadding = if (isAudioActive && !shouldSuppressMiniPlayer && !hasBottomBarSlot) 80.dp else 0.dp
 
     LaunchedEffect(isPlayerScreen, isAudioPlayerExpanded) {
         onPlayerActiveChanged(isPlayerScreen || isAudioPlayerExpanded)
@@ -572,7 +583,8 @@ fun LumioApp(
         ExpandableAudioPlayerSheet(
             sheetState = sheetState,
             viewModel = playerViewModel,
-            hasBottomBar = hasBottomBar,
+            hasBottomBar = miniPlayerDocked,
+            useFloatingPill = !hasBottomBarSlot,
             isVisible = !shouldSuppressMiniPlayer,
             bottomBarHeight = 54.dp,
             onSearchClick = {
@@ -626,8 +638,8 @@ private fun MainTabsScreen(
 
     val configuration = LocalConfiguration.current
     val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
     val isImeVisible = WindowInsets.isImeVisible
+
     val showBottomBar = !isImeVisible && !isSelectionModeActive && !isWideScreen
     val hasAnyBottomBar = !isImeVisible && !isWideScreen
 

@@ -891,6 +891,7 @@ private fun EditProfileBottomSheet(
                                 ),
                                 color = if (isSelected) LumioTheme.colors.onSurface else LumioTheme.colors.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
