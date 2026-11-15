@@ -1,5 +1,7 @@
 package org.lumio.media.playback.media3.codec
 
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
@@ -86,5 +88,39 @@ class DecoderFailureClassifierTest {
                 error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, initException("audio/ac3")),
             ),
         ).isNull()
+    }
+
+    @Test
+    fun `resume failure at decoder init is still a decoder failure`() {
+        // Regression: a decoder init failure while resuming from a saved position used to be
+        // treated as a bad seek point and retried from zero with the same codec.
+        assertThat(
+            DecoderFailureClassifier.classify(
+                error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, initException("video/hevc")),
+            ),
+        ).isEqualTo(DecoderFailureKind.UNSUPPORTED)
+    }
+
+    @Test
+    fun `insufficient resources reported by the codec is transient`() {
+        // The classifier matches the diagnostic on the the error message and the cause chain.
+        val cause = MediaCodecDecoderException(
+            IllegalStateException("start failed: ERROR_INSUFFICIENT_RESOURCE"),
+            null as MediaCodecInfo?,
+        )
+        assertThat(
+            DecoderFailureClassifier.classify(error(PlaybackException.ERROR_CODE_DECODING_FAILED, cause)),
+        ).isEqualTo(DecoderFailureKind.TRANSIENT)
+    }
+
+    @Test
+    fun `runtime codec failure mid-stream is not transient`() {
+        val cause = MediaCodecDecoderException(
+            IllegalStateException("decode failed (codec in state 0)"),
+            null as MediaCodecInfo?,
+        )
+        assertThat(
+            DecoderFailureClassifier.classify(error(PlaybackException.ERROR_CODE_DECODING_FAILED, cause)),
+        ).isEqualTo(DecoderFailureKind.RUNTIME_FAILURE)
     }
 }

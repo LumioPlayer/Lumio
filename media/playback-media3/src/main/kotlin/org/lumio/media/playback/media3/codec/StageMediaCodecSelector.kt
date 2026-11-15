@@ -17,6 +17,10 @@ private const val TAG = "StageMediaCodecSelector"
  * - **Unbroken Fallback Chain.** In hardware mode, hardware decoders are ordered first, followed by
  *   platform software decoders. This allows Media3's native decoder fallback to function if a vendor
  *   hardware codec fails or runs out of instances.
+ * - **Known-bad hardware is skipped.** When [blockKnownBadHardware] reports a format as failed on
+ *   hardware, *no* hardware decoder is offered. Keeping other hardware decoders would just retry a
+ *   different vendor codec that wraps the same broken driver; the platform software decoder becomes the
+ *   first and only candidate, and Media3's own decoder fallback cannot land back on hardware.
  * - **AV1 Quality of Service.** Single-threaded platform AV1 decoders (c2.android.av1) are excluded
  *   so AV1 playback automatically uses multi-threaded FFmpeg/libdav1d.
  * - **Video only.** Audio decoders are returned untouched so audio never depends on the video stage.
@@ -25,12 +29,14 @@ object StageMediaCodecSelector {
 
     fun create(
         stageProvider: () -> DecoderPriority,
+        blockKnownBadHardware: (mimeType: String) -> Boolean = { false },
         base: MediaCodecSelector = MediaCodecSelector.DEFAULT,
     ): MediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
         filterForStage(
             decoders = base.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder),
             stage = stageProvider(),
             mimeType = mimeType,
+            hardwareBlocked = blockKnownBadHardware(mimeType),
         )
     }
 
@@ -43,6 +49,7 @@ object StageMediaCodecSelector {
         decoders: List<MediaCodecInfo>,
         stage: DecoderPriority,
         mimeType: String,
+        hardwareBlocked: Boolean = false,
     ): List<MediaCodecInfo> {
         if (!MimeTypes.isVideo(mimeType)) return decoders
 
@@ -58,7 +65,7 @@ object StageMediaCodecSelector {
         val result = when (stage) {
             DecoderPriority.HARDWARE -> {
                 val (hw, sw) = eligible.partition { it.isHardwareDecoder() }
-                hw + sw
+                (if (hardwareBlocked) emptyList() else hw) + sw
             }
             DecoderPriority.SOFTWARE -> {
                 eligible.filterNot { it.isHardwareDecoder() }
@@ -68,7 +75,7 @@ object StageMediaCodecSelector {
         val filtered = result.map { "${it.name}(hw=${it.isHardwareDecoder()})" }
         LumioLog.d(
             TAG,
-            "filterForStage [stage=$stage, mime=$mimeType]: candidates=$candidates -> result=$filtered",
+            "filterForStage [stage=$stage, mime=$mimeType, hardwareBlocked=$hardwareBlocked]: candidates=$candidates -> result=$filtered",
         )
 
         return result

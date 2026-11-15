@@ -1,57 +1,67 @@
 package org.lumio.media.playback.media3.codec
 
 import android.content.Context
-import android.content.SharedPreferences
-import android.os.Build
 import androidx.media3.common.Format
+import org.lumio.core.logging.LumioLog
 import java.util.concurrent.ConcurrentHashMap
 
+private const val TAG = "DecoderOutcomeStore"
+
 /**
- * Ephemeral session cache remembering which video formats failed on the hardware decoder,
- * so the engine can avoid repeating failing decoders during the active playback session.
+ * Session memory of video formats that failed on this device's hardware decoder.
  *
- * - In-memory and non-blocking: Never persists locks across app restarts.
- * - Keyed by codec/profile/size bucket/bit depth.
- * - Expires within [TTL_MS] (10 minutes) and is explicitly cleared on media change or preference toggle.
+ * - A format that failed once (unsupported *or* crashed mid-stream) is skipped by the hardware
+ *   stage for the rest of the app process, so the failure is not repeated on every play. It is
+ *   **not** persisted across restarts: a transient device glitch must not permanently downgrade
+ *   playback to software.
+ * - Scoped to the running process (session). Keyed by codec/profile/size/bucket bit depth.
+ * - Cleared when the user explicitly forces hardware decoding again.
  */
-internal class DecoderOutcomeStore(
-    private val prefs: SharedPreferences? = null,
+internal class DecoderOutcomeStore @JvmOverloads constructor(
     private val clock: () -> Long = System::currentTimeMillis,
-    private val fingerprint: String = Build.FINGERPRINT.orEmpty(),
 ) {
 
-    constructor(context: Context) : this(
-        prefs = null,
-    )
+    constructor(@Suppress("UNUSED_PARAMETER") context: Context) : this()
 
-    private val failedTimestamps = ConcurrentHashMap<String, Long>()
+    private val failures = ConcurrentHashMap<String, Failure>()
 
     fun isHardwareKnownBad(key: String): Boolean {
-        val failedAt = failedTimestamps[key] ?: return false
-        if (clock() - failedAt < TTL_MS) {
-            return true
-        }
-        failedTimestamps.remove(key)
+        val failure = failures[key] ?: return false
+        if (clock() - failure.atMs < TTL_MS) return true
+        failures.remove(key)
         return false
     }
 
-    fun recordHardwareFailure(key: String, hasSurface: Boolean = true, positionMs: Long = 0L) {
-        if (!hasSurface || positionMs > 0L) return
-        failedTimestamps[key] = clock()
+    /**
+     * Remembers a hardware failure for [key]. Deliberately records failures at any position: a
+     * hardware error that occurs mid-video is exactly the symptom this store exists to stop.
+     */
+    fun recordHardwareFailure(key: String, errorCode: String = "") {
+        val previous = failures[key]
+        val failure = Failure(
+            atMs = clock(),
+            errorCode = errorCode.ifBlank { previous?.errorCode.orEmpty() },
+            count = (previous?.count ?: 0) + 1,
+        )
+        failures[key] = failure
+        LumioLog.w(
+            TAG,
+            "Hardware decoder marked known-bad: key=$key, error=${failure.errorCode}, occurrences=${failure.count}",
+        )
     }
 
     fun forget(key: String) {
-        failedTimestamps.remove(key)
+        failures.remove(key)
     }
 
     fun clear() {
-        failedTimestamps.clear()
+        failures.clear()
     }
 
+    private data class Failure(val atMs: Long, val errorCode: String, val count: Int)
+
     companion object {
-        const val FILE_NAME = "lumio_decoder_outcomes"
-        const val TTL_MS = 30_000L // 30 seconds transient penalty
-        private const val FINGERPRINT_KEY = "__fingerprint"
+        const val TTL_MS = 10 * 60_000L
 
         fun keyFor(format: Format): String = keyFor(
             mimeType = format.sampleMimeType,

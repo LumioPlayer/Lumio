@@ -85,6 +85,7 @@ private const val RELEASE_TIMEOUT_MS = 2_000L
 private const val SURFACE_HANDOFF_TIMEOUT_MS = 1_500L
 private const val FIRST_FRAME_WINDOW_MS = 2_500L
 private const val FIRST_FRAME_WINDOWS = 3
+private const val PROGRESS_EPSILON_MS = 150L
 
 @OptIn(UnstableApi::class)
 class Media3PlaybackEngine @Inject constructor(
@@ -212,10 +213,17 @@ class Media3PlaybackEngine @Inject constructor(
     @Volatile
     private var firstFrameRendered = false
     private var resumeAttemptedPositionMs: Long = 0L
+
+    /** The last one-shot restart-from-zero after a failed resume; null once spent. */
+    private var resumeRestartAnchorMs: Long? = null
     @Volatile
     private var loadStartTimeMs = 0L
     private var firstFrameWatchdogJob: Job? = null
     private var lastVideoFormat: androidx.media3.common.Format? = null
+
+    /** Format key whose hardware decoder failed; consulted by [StageMediaCodecSelector]. */
+    @Volatile
+    private var blockedHardwareFormatKey: String? = null
     private val decoderOutcomes = DecoderOutcomeStore(context)
 
     init {
@@ -274,7 +282,6 @@ class Media3PlaybackEngine @Inject constructor(
     private fun createPlayer(): ExoPlayer {
         val stage = desiredStage
         activeStage = stage
-        playerGeneration++
         // Extension renderers only contribute FFmpeg *audio* here. The video stage is chosen explicitly
         // in buildVideoRenderers, so audio decoding never depends on the video decoder mode.
         val extensionRendererMode = DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
@@ -372,10 +379,16 @@ class Media3PlaybackEngine @Inject constructor(
                 }
             }
         }
+            // Strict mode owns decoding selection: no silent auto-fallback inside Media3.
             .setExtensionRendererMode(extensionRendererMode)
-            .setEnableDecoderFallback(true)
+            .setEnableDecoderFallback(!strictDecoding)
             .setAllowedVideoJoiningTimeMs(DefaultRenderersFactory.DEFAULT_ALLOWED_VIDEO_JOINING_TIME_MS)
-            .setMediaCodecSelector(StageMediaCodecSelector.create(stageProvider = { activeStage }))
+            .setMediaCodecSelector(
+                StageMediaCodecSelector.create(
+                    stageProvider = { activeStage },
+                    blockKnownBadHardware = { blockedHardwareForMime(it) },
+                ),
+            )
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -679,6 +692,9 @@ class Media3PlaybackEngine @Inject constructor(
         return if (unplayedShuffleIndices.isNotEmpty()) unplayedShuffleIndices.removeAt(0) else null
     }
 
+    /** Generation of the player this listener instance is attached to; see [playerGeneration]. */
+    private var generation = 0
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             updatePlaybackState()
@@ -777,10 +793,8 @@ class Media3PlaybackEngine @Inject constructor(
             LumioLog.i(TAG, "First frame rendered in ${timeToFirstFrameMs}ms from load")
             firstFrameRendered = true
             resumeAttemptedPositionMs = 0L
+            resumeRestartAnchorMs = null
             firstFrameWatchdogJob?.cancel()
-            if (activeStage == DecoderPriority.HARDWARE) {
-                lastVideoFormat?.let { decoderOutcomes.forget(DecoderOutcomeStore.keyFor(it)) }
-            }
         }
 
         override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
@@ -814,10 +828,24 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // A replaced player may still report an error after rebuildPlayer() switched to a new
+            // generation; acting on it would make the new player retry or restart for the old one.
+            if (generation != playerGeneration) {
+                LumioLog.d(TAG, "Ignoring error from a stale player generation [$generation] [${error.errorCodeName}]")
+                return
+            }
             LumioLog.e(TAG, "ExoPlayer Error [${error.errorCodeName}]: ${error.message}", error)
             val currentMediaId = _currentMedia.value?.id
 
-            if (resumeAttemptedPositionMs > 0L && !firstFrameRendered) {
+            // A video decoder failure during resume must go through the decoder decision, not be
+            // mislabeled as a bad seek point and retried from zero with the same broken decoder.
+            var decoderFailure = DecoderFailureClassifier.classify(error)
+            if (decoderFailure == null &&
+                resumeAttemptedPositionMs > 0L &&
+                !firstFrameRendered &&
+                resumeRestartAnchorMs != resumeAttemptedPositionMs
+            ) {
+                resumeRestartAnchorMs = resumeAttemptedPositionMs
                 LumioLog.w(
                     TAG,
                     "Resume from ${resumeAttemptedPositionMs}ms failed with source/demuxer error (${error.errorCodeName}). Falling back to starting from 0L."
@@ -827,6 +855,9 @@ class Media3PlaybackEngine @Inject constructor(
                 player.prepare()
                 return
             }
+            // One restart already failed: this is not a resume-position problem.
+            resumeAttemptedPositionMs = 0L
+            resumeRestartAnchorMs = null
 
             // Check if failure is isolated to audio rendering
             var isAudioFailure = false
@@ -874,7 +905,6 @@ class Media3PlaybackEngine @Inject constructor(
             // Video decoder failure: classify it, then let the pure policy decide whether to retry the
             // same stage, switch stage, or give up. Non-decoder errors (network, I/O, container) never
             // change the decoder.
-            val decoderFailure = DecoderFailureClassifier.classify(error)
             if (decoderFailure != null && currentMediaId != null && !isAudioFailure) {
                 if (handleDecoderFailure(decoderFailure, error.errorCodeName)) return
             }
@@ -1098,6 +1128,7 @@ class Media3PlaybackEngine @Inject constructor(
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         resumeAttemptedPositionMs = if (startPosition > Duration.ZERO) startPosition.inWholeMilliseconds else 0L
+        resumeRestartAnchorMs = null
         _queue.value = emptyList()
         _currentIndex.value = 0
         shuffleHistory.clear()
@@ -1256,6 +1287,7 @@ class Media3PlaybackEngine @Inject constructor(
 
         isNewMediaLoadedWithPosition = startPosition > Duration.ZERO
         resumeAttemptedPositionMs = if (startPosition > Duration.ZERO) startPosition.inWholeMilliseconds else 0L
+        resumeRestartAnchorMs = null
         val isRtsp = uriToUse.startsWith("rtsp://", ignoreCase = true) ||
             item.mimeType == androidx.media3.common.MimeTypes.APPLICATION_RTSP ||
             item.mimeType == "application/x-rtsp"
@@ -1762,11 +1794,10 @@ class Media3PlaybackEngine @Inject constructor(
         transientDecoderRetries = 0
         fallbackReason = null
         desiredStage = priority
+        blockedHardwareFormatKey = null
         if (priority == DecoderPriority.HARDWARE) {
+            // Explicitly forcing hardware is the user's override of any remembered failure.
             decoderOutcomes.clear()
-            attemptedStages.clear()
-            fallbackReason = null
-            lastVideoFormat?.let { decoderOutcomes.forget(DecoderOutcomeStore.keyFor(it)) }
         }
         scheduleStageReconcile()
     }
@@ -1783,9 +1814,10 @@ class Media3PlaybackEngine @Inject constructor(
         transientDecoderRetries = 0
         fallbackReason = null
         lastVideoFormat = null
+        blockedHardwareFormatKey = null
         desiredStage = _decoderPriority.value
         _activeDecoder.value = null
-        decoderOutcomes.clear()
+        // decoderOutcomes is intentionally kept: known-bad hardware is per format, not per session.
     }
 
     private fun scheduleStageReconcile() {
@@ -1828,7 +1860,11 @@ class Media3PlaybackEngine @Inject constructor(
         _videoSurfaceGeneration.update { it + 1 }
         currentVideoOutput = null
 
+        // createPlayer() must not bump the generation: the bump happens here, before the listener
+        // is attached, so every event this player delivers is attributed to its own generation.
         val newPlayer = createPlayer().also { _player = it }
+        generation = playerGeneration
+        newPlayer.addListener(playerListener)
         _mediaSession?.player = createSessionPlayer(newPlayer)
 
         if (output != null && output !is PlayerView) {
@@ -1850,19 +1886,21 @@ class Media3PlaybackEngine @Inject constructor(
      * pending); false when nothing is left to try and the caller should surface the error.
      */
     private fun handleDecoderFailure(kind: DecoderFailureKind, detail: String): Boolean {
-        if (stageRebuildRequested || desiredStage != activeStage) return true // a switch is already pending
+        // A transient failure already being retried is not a reason to switch stages yet.
+        if (kind == DecoderFailureKind.TRANSIENT && (stageRebuildRequested || desiredStage != activeStage)) {
+            return true
+        }
 
         val stage = activeStage
-        if (stage == DecoderPriority.HARDWARE && kind == DecoderFailureKind.UNSUPPORTED) {
-            val output = currentVideoOutput
-            val hasValidSurface = output != null && (output !is android.view.View || (output.width > 0 && output.height > 0))
-            val currentPos = _player?.currentPosition ?: 0L
+
+        // A hardware decoder that failed at all (unsupported *or* crashed mid-stream) must not be
+        // retried on the next play of the same format. A retry can still happen in-process, but the
+        // selector will exclude the codec, so the retry lands on a different decoder.
+        if (stage == DecoderPriority.HARDWARE && kind != DecoderFailureKind.TRANSIENT) {
             lastVideoFormat?.let {
-                decoderOutcomes.recordHardwareFailure(
-                    DecoderOutcomeStore.keyFor(it),
-                    hasSurface = hasValidSurface,
-                    positionMs = currentPos,
-                )
+                val key = DecoderOutcomeStore.keyFor(it)
+                decoderOutcomes.recordHardwareFailure(key, detail)
+                if (!strictDecoding) blockedHardwareFormatKey = key
             }
         }
 
@@ -1940,14 +1978,30 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         val format = lastVideoFormat ?: return
+        // Skip the whole hardware stage when this format already failed on hardware. The selector
+        // also excludes the codec, but short-circuiting here avoids a wasted rebuild.
         val shouldSkipKnownBadHardware = activeStage == DecoderPriority.HARDWARE &&
             _decoderPriority.value == DecoderPriority.HARDWARE &&
             !strictDecoding &&
             fallbackReason == null &&
             decoderOutcomes.isHardwareKnownBad(DecoderOutcomeStore.keyFor(format))
         if (shouldSkipKnownBadHardware) {
+            blockedHardwareFormatKey = DecoderOutcomeStore.keyFor(format)
             handleDecoderFailure(DecoderFailureKind.UNSUPPORTED, "hardware decoding previously failed for this format")
         }
+    }
+
+    /**
+     * True when the codec for [mimeType] failed on hardware and must not be offered again. The
+     * selector is asked per MIME before the current format is known, so the format's own MIME is
+     * used as the signal; the stored key carries the profile/size/bit-depth bucket.
+     */
+    private fun blockedHardwareForMime(mimeType: String): Boolean {
+        if (strictDecoding) return false
+        val blockedKey = blockedHardwareFormatKey ?: lastVideoFormat?.let {
+            DecoderOutcomeStore.keyFor(it).takeIf { key -> decoderOutcomes.isHardwareKnownBad(key) }
+        } ?: return false
+        return blockedKey.startsWith("hw|$mimeType|")
     }
 
     /**
@@ -1958,6 +2012,9 @@ class Media3PlaybackEngine @Inject constructor(
         firstFrameWatchdogJob?.cancel()
         val generation = playerGeneration
         val stage = activeStage
+        // A resumed load starts at a nonzero position, so position alone cannot prove progress.
+        val resumePositionMs = resumeAttemptedPositionMs
+        var furthestPositionMs = resumePositionMs
         firstFrameWatchdogJob = scope.launch {
             repeat(FIRST_FRAME_WINDOWS) { tick ->
                 delay(FIRST_FRAME_WINDOW_MS)
@@ -1972,10 +2029,12 @@ class Media3PlaybackEngine @Inject constructor(
                 val output = currentVideoOutput
                 val hasOutput = output != null
 
-                if (pos > 0L) {
+                // Progress means moving past where we were, not merely "not at zero".
+                if (pos > furthestPositionMs + PROGRESS_EPSILON_MS) {
                     LumioLog.d(TAG, "First-frame watchdog disarmed: playback actively progressing at ${pos}ms")
                     return@launch
                 }
+                furthestPositionMs = maxOf(furthestPositionMs, pos)
 
                 val isViewLayoutPending = output is android.view.View && (output.width == 0 || output.height == 0)
                 if (isViewLayoutPending) {
@@ -1988,8 +2047,8 @@ class Media3PlaybackEngine @Inject constructor(
                     "First-frame watchdog tick #${tick + 1}/$FIRST_FRAME_WINDOWS: state=$state, playWhenReady=$pwr, position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput",
                 )
                 // Only consider a stall when the player is STATE_READY, playWhenReady is true, video output is attached,
-                // and position is 0ms after the full timeout. STATE_BUFFERING is normal loading/syncing and never stalled.
-                val isReadyStall = state == Player.STATE_READY && pwr && hasOutput && pos == 0L
+                // and no frame has rendered after the full timeout. STATE_BUFFERING is normal loading/syncing and never stalled.
+                val isReadyStall = state == Player.STATE_READY && pwr && hasOutput
                 if (tick == FIRST_FRAME_WINDOWS - 1 && isReadyStall) {
                     LumioLog.w(
                         TAG,

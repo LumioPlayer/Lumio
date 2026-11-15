@@ -123,6 +123,58 @@ class StageMediaCodecSelectorTest {
     }
 
     @Test
+    fun `known-bad hardware decoder is skipped but software fallback remains`() {
+        val result = StageMediaCodecSelector.filterForStage(
+            decoders = listOf(hwHevc, swHevc),
+            stage = DecoderPriority.HARDWARE,
+            mimeType = "video/hevc",
+            hardwareBlocked = true,
+        )
+        assertThat(result).containsExactly(swHevc)
+    }
+
+    @Test
+    fun `blocking hardware for a format drops every hardware decoder`() {
+        // All vendor codecs for one format wrap the same driver; retrying a sibling would just
+        // reproduce the failure, so none of them are offered.
+        val hwHevcSecond = decoder("c2.vendor.hevc.decoder2", "video/hevc", hardware = true)
+        val result = StageMediaCodecSelector.filterForStage(
+            decoders = listOf(hwHevc, hwHevcSecond, swHevc),
+            stage = DecoderPriority.HARDWARE,
+            mimeType = "video/hevc",
+            hardwareBlocked = true,
+        )
+        assertThat(result).containsExactly(swHevc)
+    }
+
+    @Test
+    fun `blocklist is scoped per mime type`() {
+        var queriedFor = ""
+        val selector = StageMediaCodecSelector.create(
+            stageProvider = { DecoderPriority.HARDWARE },
+            blockKnownBadHardware = { mime ->
+                queriedFor = mime
+                mime == "video/hevc"
+            },
+            base = selector(hwHevc, swHevc),
+        )
+        assertThat(selector.getDecoderInfos("video/hevc", false, false)).containsExactly(swHevc)
+        assertThat(selector.getDecoderInfos("video/av01", false, false)).isEmpty()
+        assertThat(queriedFor).isEqualTo("video/av01")
+    }
+
+    @Test
+    fun `blocklist is ignored for audio`() {
+        val result = StageMediaCodecSelector.filterForStage(
+            decoders = listOf(hwAac, swAac),
+            stage = DecoderPriority.HARDWARE,
+            mimeType = "audio/mp4a-latm",
+            hardwareBlocked = true,
+        )
+        assertThat(result).containsExactly(hwAac, swAac).inOrder()
+    }
+
+    @Test
     fun `create with stage provider dynamically tracks stage changes`() {
         var currentStage = DecoderPriority.HARDWARE
         val selector = StageMediaCodecSelector.create(
