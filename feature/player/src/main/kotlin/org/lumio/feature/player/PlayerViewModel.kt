@@ -89,6 +89,7 @@ class PlayerViewModel @Inject constructor(
     private var _secondarySubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
     private val _externalSubtitleCuesMap = mutableMapOf<String, List<org.lumio.media.subtitles.SubtitleCue>>()
     private var _externalSubtitleTracks: List<org.lumio.core.model.playback.TrackInfo> = emptyList()
+    private val _embeddedSubtitleCues = mutableListOf<org.lumio.media.subtitles.SubtitleCue>()
 
     private var loadMediaJob: Job? = null
     private var controlsHideJob: Job? = null
@@ -221,6 +222,15 @@ class PlayerViewModel @Inject constructor(
                     if (_uiState.value.activeSubtitleCueText != embeddedText) {
                         _uiState.update { it.copy(activeSubtitleCueText = embeddedText) }
                     }
+                    if (!embeddedText.isNullOrBlank()) {
+                        val posMs = playbackEngine.position.value.inWholeMilliseconds
+                        if (_embeddedSubtitleCues.none { it.text == embeddedText && Math.abs(it.startTimeMs - posMs) < 3000L }) {
+                            _embeddedSubtitleCues.add(
+                                org.lumio.media.subtitles.SubtitleCue(posMs, posMs + 3000L, embeddedText)
+                            )
+                            _embeddedSubtitleCues.sortBy { it.startTimeMs }
+                        }
+                    }
                 }
             }
         }
@@ -290,7 +300,24 @@ class PlayerViewModel @Inject constructor(
                         currentMediaItem = item
                         _uiState.update { it.copy(mediaItem = item, isFavorite = isFav) }
                         if (prevItem?.id != item.id) {
-                            _uiState.update { it.copy(abRepeatStart = null, abRepeatEnd = null) }
+                            _externalSubtitleCues = emptyList()
+                            _externalSubtitleTracks = emptyList()
+                            _externalSubtitleCuesMap.clear()
+                            _embeddedSubtitleCues.clear()
+                            _uiState.update {
+                                it.copy(
+                                    abRepeatStart = null,
+                                    abRepeatEnd = null,
+                                    isExternalSubtitleActive = false,
+                                    activeExternalSubtitleUri = null,
+                                    activeExternalSubtitleName = null,
+                                    activeSubtitleCueText = null,
+                                    activeSubtitleCueBitmap = null,
+                                    activeSecondarySubtitleCueText = null,
+                                    selectedSecondarySubtitleTrackId = null,
+                                    tracksState = it.tracksState.copy(selectedSubtitleTrackId = null),
+                                )
+                            }
                             // Record "last played" once per track (covers auto-advance / next),
                             // instead of the old every-5s write that invalidated the whole library.
                             mediaRepository.updateLastPlayed(item.id)
@@ -667,6 +694,7 @@ class PlayerViewModel @Inject constructor(
             _externalSubtitleCues = emptyList()
             _externalSubtitleTracks = emptyList()
             _externalSubtitleCuesMap.clear()
+            _embeddedSubtitleCues.clear()
 
             val prefs = userDataRepository.userPreferences.first()
             playbackEngine.setDecoderPriority(prefs.advanced.decoderPriority)
@@ -1951,7 +1979,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekToPreviousSubtitleCue() {
-        val cues = _externalSubtitleCues
+        val cues = if (_externalSubtitleCues.isNotEmpty()) _externalSubtitleCues else _embeddedSubtitleCues
         if (cues.isEmpty()) {
             seekBy(-5000L.milliseconds)
             _uiState.update { it.copy(subtitleNotificationMessage = "Prev: -5s") }
@@ -1975,7 +2003,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekToNextSubtitleCue() {
-        val cues = _externalSubtitleCues
+        val cues = if (_externalSubtitleCues.isNotEmpty()) _externalSubtitleCues else _embeddedSubtitleCues
         if (cues.isEmpty()) {
             seekBy(5000L.milliseconds)
             _uiState.update { it.copy(subtitleNotificationMessage = "Next: +5s") }
@@ -2120,7 +2148,9 @@ class PlayerViewModel @Inject constructor(
         cancelControlsHide()
         controlsHideJob = viewModelScope.launch {
             delay(CONTROLS_TIMEOUT_MS)
-            _uiState.update { it.copy(isControlsVisible = false) }
+            if (_uiState.value.seekPreviewPosition == null && _uiState.value.activeSheet == ActiveSheet.NONE) {
+                _uiState.update { it.copy(isControlsVisible = false) }
+            }
         }
     }
 
@@ -2162,8 +2192,8 @@ class PlayerViewModel @Inject constructor(
         return true
     }
 
-    fun saveCurrentPositionImmediately() {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun saveCurrentPositionImmediately(): Job {
+        return viewModelScope.launch(ioDispatcher) {
             saveCurrentPosition()
         }
     }
@@ -2175,7 +2205,12 @@ class PlayerViewModel @Inject constructor(
         } else {
             item.durationMs.milliseconds
         }
-        val pos = playbackEngine.position.value
+        val pos = if (_uiState.value.isCastingMedia) {
+            castPlaybackManager?.remotePositionMs?.value?.milliseconds
+                ?: _uiState.value.currentPosition
+        } else {
+            playbackEngine.position.value
+        }
         val width = _uiState.value.videoWidth ?: item.width
         val height = _uiState.value.videoHeight ?: item.height
         savePlaybackPositionInternal(

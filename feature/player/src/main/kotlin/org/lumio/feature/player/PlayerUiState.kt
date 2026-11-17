@@ -57,7 +57,7 @@ data class PlayerUiState(
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
     val error: PlaybackError? = null,
     val brightnessPercent: Float? = null,
-    val currentBrightness: Float = 0.5f,
+    val currentBrightness: Float? = null,
     val volumePercent: Float? = null,
     val currentVolume: Float = 0.5f,
     val seekPreviewPosition: Duration? = null,

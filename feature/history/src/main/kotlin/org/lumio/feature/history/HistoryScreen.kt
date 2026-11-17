@@ -146,7 +146,7 @@ class HistoryViewModel @Inject constructor(
 
 @Composable
 fun HistoryRoute(
-    onMediaClick: (MediaItem) -> Unit,
+    onMediaClick: (MediaItem, List<String>?) -> Unit,
     onBackClick: () -> Unit = {},
     onExploreMedia: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -159,7 +159,7 @@ fun HistoryRoute(
         onMediaClick = { clickedItem ->
             val idx = uiState.items.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
             viewModel.playQueue(uiState.items, idx, false) {
-                onMediaClick(clickedItem)
+                onMediaClick(clickedItem, uiState.items.map { it.id })
             }
         },
         onPlayQueue = { list, start, shuffle -> viewModel.playQueue(list, start, shuffle) },

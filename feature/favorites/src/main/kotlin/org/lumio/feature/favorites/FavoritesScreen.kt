@@ -166,7 +166,7 @@ class FavoritesViewModel @Inject constructor(
 
 @Composable
 fun FavoritesRoute(
-    onMediaClick: (MediaItem) -> Unit,
+    onMediaClick: (MediaItem, List<String>?) -> Unit,
     modifier: Modifier = Modifier,
     onBackClick: (() -> Unit)? = null,
     viewModel: FavoritesViewModel = hiltViewModel(),
@@ -180,7 +180,7 @@ fun FavoritesRoute(
         onMediaClick = { clickedItem ->
             val idx = items.indexOfFirst { it.id == clickedItem.id }.coerceAtLeast(0)
             viewModel.playQueue(items, idx, false) {
-                onMediaClick(clickedItem)
+                onMediaClick(clickedItem, items.map { it.id })
             }
         },
         onPlayQueue = { list, start, shuffle -> viewModel.playQueue(list, start, shuffle) },

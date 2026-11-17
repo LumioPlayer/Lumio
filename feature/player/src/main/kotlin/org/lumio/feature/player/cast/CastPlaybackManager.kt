@@ -158,6 +158,7 @@ class CastPlaybackManager @Inject constructor(
 
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             _isCastConnected.value = false
+            releaseLocks()
         }
     }
 
@@ -389,7 +390,7 @@ class CastPlaybackManager @Inject constructor(
                     setReferenceCounted(false)
                 }
             }
-            wakeLock?.acquire(24 * 60 * 60 * 1000L) // 24 hours max
+            wakeLock?.acquire(2 * 60 * 60 * 1000L) // 2 hours max
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to acquire locks: ${t.message}")
         }

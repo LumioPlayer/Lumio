@@ -376,15 +376,27 @@ class DefaultMediaRepository @Inject constructor(
         val scannedItemIds = result.items.map { it.id }.toSet()
         val existingItemIds = mediaDao.getAllItemIds()
         if (scannedItemIds.isNotEmpty() || existingItemIds.size < 5) {
-            val pathMap = existingItems.associate { it.id to it.path }
+            val itemMap = existingItems.associateBy { it.id }
             val staleItemIds = existingItemIds.filter { id ->
                 if (id in scannedItemIds) return@filter false
-                val path = pathMap[id]
-                // Only prune if the physical file does not exist on disk
-                if (!path.isNullOrBlank() && path.startsWith("/")) {
+                val item = itemMap[id] ?: return@filter false
+                val path = item.path
+                val uri = item.uri
+                // Never prune network streams or remote URLs
+                if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("rtsp://") ||
+                    uri.startsWith("http://") || uri.startsWith("https://") || uri.startsWith("rtsp://")
+                ) {
+                    return@filter false
+                }
+                // Only prune local files if the file does not exist on disk
+                if (path.isNotBlank() && path.startsWith("/")) {
                     !java.io.File(path).exists()
-                } else {
+                } else if (uri.startsWith("content://media/")) {
+                    // Stale MediaStore content URI that was deleted from device MediaStore
                     true
+                } else {
+                    // Non-MediaStore content URIs (SAF, downloads) or custom imports
+                    false
                 }
             }
             if (staleItemIds.isNotEmpty()) {

@@ -151,14 +151,22 @@ fun LumioApp(
     val coroutineScope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val handleMediaClick: (MediaItem, Boolean?) -> Unit = { item, forceAudio ->
+    fun handleMedia(item: MediaItem, forceAudio: Boolean? = null, queueIds: List<String>? = null) {
         val isAudio = forceAudio ?: item.isAudio
         if (isAudio) {
-            playerViewModel.loadMedia(item.id, callerMimeType = if (forceAudio == true) "audio/*" else null)
+            playerViewModel.loadMedia(
+                item.id,
+                callerMimeType = if (forceAudio == true) "audio/*" else null,
+                queueIds = queueIds,
+            )
         } else {
             sheetState.collapse(coroutineScope)
-            org.lumio.player.PlayerActivity.start(context, item.id)
+            org.lumio.player.PlayerActivity.start(context, item.id, queueIds = queueIds)
         }
+    }
+
+    val handleMediaClick: (MediaItem, Boolean?) -> Unit = { item, forceAudio ->
+        handleMedia(item, forceAudio, null)
     }
 
     val hasHandledExternal = remember { mutableStateOf(!initialMediaUri.isNullOrBlank() && isExternalLaunch) }
@@ -192,20 +200,8 @@ fun LumioApp(
         return
     }
 
-    val initialExternalId = remember {
-        if (!initialMediaUri.isNullOrBlank() && isExternalLaunch) {
-            encodeMediaId(initialMediaUri)
-        } else null
-    }
-
     val startDestination: Route = remember {
-        if (initialExternalId != null) {
-            Route.Player(
-                mediaItemId = initialExternalId,
-                isAudio = initialMediaIsAudio == true,
-                isExternal = true,
-            )
-        } else if (isOnboardingCompleted == false) {
+        if (isOnboardingCompleted == false) {
             Route.Onboarding
         } else {
             Route.Folders
@@ -439,7 +435,7 @@ fun LumioApp(
                 if (route.playlistId.isNotBlank()) {
                     PlaylistDetailRoute(
                         playlistId = route.playlistId,
-                        onMediaClick = { item -> handleMediaClick(item, null) },
+                        onMediaClick = { item, queueIds -> handleMedia(item, null, queueIds) },
                         onBackClick = { navController.popBackStack() },
                     )
                 } else {
@@ -460,8 +456,8 @@ fun LumioApp(
                 FolderRoute(
                     folderId = route.folderId,
                     folderTitle = route.title,
-                    onMediaClick = { item -> handleMediaClick(item, null) },
-                    onPlayAsAudio = { item -> handleMediaClick(item, true) },
+                    onMediaClick = { item, queueIds -> handleMedia(item, null, queueIds) },
+                    onPlayAsAudio = { item, queueIds -> handleMedia(item, true, queueIds) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -473,7 +469,7 @@ fun LumioApp(
                 popExitTransition = { childScreenPopExit() },
             ) {
                 FavoritesRoute(
-                    onMediaClick = { item -> handleMediaClick(item, null) },
+                    onMediaClick = { item, queueIds -> handleMedia(item, null, queueIds) },
                     onBackClick = { navController.popBackStack() },
                 )
             }
@@ -485,7 +481,7 @@ fun LumioApp(
                 popExitTransition = { childScreenPopExit() },
             ) {
                 HistoryRoute(
-                    onMediaClick = { item -> handleMediaClick(item, null) },
+                    onMediaClick = { item, queueIds -> handleMedia(item, null, queueIds) },
                     onBackClick = { navController.popBackStack() },
                     onExploreMedia = {
                         navController.navigate(Route.Videos) {

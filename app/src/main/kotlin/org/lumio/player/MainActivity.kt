@@ -194,7 +194,7 @@ class MainActivity : FragmentActivity() {
                 else -> null
             }
 
-            if (isAudioGuessed == false) {
+            if (isAudioGuessed != true) {
                 val intent = Intent(this, PlayerActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION
                     data = uri

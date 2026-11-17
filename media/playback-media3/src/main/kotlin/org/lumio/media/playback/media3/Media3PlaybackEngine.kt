@@ -824,6 +824,14 @@ class Media3PlaybackEngine @Inject constructor(
                 stallFailuresOnCurrentItem = 0
                 transientDecoderRetries = 0
             }
+            if (_sleepTimerMinutes.value == -1 &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
+                pause()
+                _sleepTimerMinutes.value = null
+                sleepTimerJob?.cancel()
+                sleepTimerJob = null
+            }
             val newIndex = player.currentMediaItemIndex
             val q = _queue.value
             if (newIndex in q.indices) {
@@ -2568,8 +2576,9 @@ class Media3PlaybackEngine @Inject constructor(
 private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProcessor() {
     @Volatile
     private var targetDelayMs = 0L
-    private var delayBuffer: java.nio.ByteBuffer? = null
+    private var delayBuffer: ByteArray? = null
     private var delayBufferSize = 0
+    private var ringPosition = 0
     private var bytesDiscardedSoFar = 0L
 
     fun setDelayMs(delayMs: Long) {
@@ -2586,17 +2595,15 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
 
     private fun reconfigureBuffer() {
         bytesDiscardedSoFar = 0L
+        ringPosition = 0
         val format = inputAudioFormat
         if (format.sampleRate > 0 && format.bytesPerFrame > 0 && targetDelayMs > 0L) {
             val bytesPerMs = (format.sampleRate * format.bytesPerFrame) / 1000
             val rawBytes = (targetDelayMs * bytesPerMs).toInt()
             val alignedBytes = rawBytes - (rawBytes % format.bytesPerFrame)
             delayBufferSize = alignedBytes
-            val buf = java.nio.ByteBuffer.allocate(alignedBytes)
             // Pre-fill with silence
-            buf.position(alignedBytes)
-            buf.flip()
-            delayBuffer = buf
+            delayBuffer = ByteArray(alignedBytes)
         } else {
             delayBufferSize = 0
             delayBuffer = null
@@ -2615,6 +2622,7 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
     override fun onReset() {
         delayBuffer = null
         delayBufferSize = 0
+        ringPosition = 0
         bytesDiscardedSoFar = 0L
     }
 
@@ -2638,28 +2646,15 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
                 return
             }
 
-            // Output what was in the ring buffer, and push incoming into ring buffer
+            // Output delayed audio from ring buffer and store incoming audio into ring buffer
             val out = replaceOutputBuffer(alignedRemaining)
             var bytesProcessed = 0
             while (bytesProcessed < alignedRemaining) {
-                val chunk = kotlin.math.min(alignedRemaining - bytesProcessed, ring.remaining())
-                if (chunk > 0) {
-                    val ringLimit = ring.limit()
-                    ring.limit(ring.position() + chunk)
-                    out.put(ring)
-                    ring.limit(ringLimit)
-
-                    val inLimit = inputBuffer.limit()
-                    inputBuffer.limit(inputBuffer.position() + chunk)
-                    ring.compact()
-                    ring.put(inputBuffer)
-                    ring.flip()
-                    inputBuffer.limit(inLimit)
-
-                    bytesProcessed += chunk
-                } else {
-                    break
-                }
+                val chunk = kotlin.math.min(alignedRemaining - bytesProcessed, delayBufferSize - ringPosition)
+                out.put(ring, ringPosition, chunk)
+                inputBuffer.get(ring, ringPosition, chunk)
+                ringPosition = (ringPosition + chunk) % delayBufferSize
+                bytesProcessed += chunk
             }
             out.flip()
         } else if (targetDelayMs < 0L) {
@@ -2702,6 +2697,8 @@ private class AudioDelayProcessor : androidx.media3.common.audio.BaseAudioProces
 
                 inputBuffer.limit(origLimit)
                 out.flip()
+            } else {
+                replaceOutputBuffer(0).flip()
             }
         } else {
             val out = replaceOutputBuffer(alignedRemaining)

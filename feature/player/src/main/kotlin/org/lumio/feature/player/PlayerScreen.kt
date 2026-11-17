@@ -454,7 +454,7 @@ fun PlayerRoute(
                         }
                         PlayerAction.SingleTap -> viewModel.toggleControlsVisibility()
                         is PlayerAction.BrightnessDrag -> {
-                            val current = uiState.brightnessPercent ?: uiState.currentBrightness
+                            val current = uiState.brightnessPercent ?: uiState.currentBrightness ?: 0.5f
                             val next = (current + action.delta).coerceIn(-0.50f, 1f)
                             if ((next <= 0.01f && current > 0.01f) ||
                                 (next >= -0.01f && current < -0.01f) ||
@@ -937,9 +937,12 @@ fun PlayerScreen(
     // Synchronize actual window screen brightness
     LaunchedEffect(uiState.currentBrightness) {
         activity?.window?.let { window ->
-            val layoutParams = window.attributes
-            layoutParams.screenBrightness = uiState.currentBrightness.coerceIn(0.01f, 1.0f)
-            window.attributes = layoutParams
+            val brightness = uiState.currentBrightness
+            if (brightness != null) {
+                val layoutParams = window.attributes
+                layoutParams.screenBrightness = brightness.coerceIn(0.01f, 1.0f)
+                window.attributes = layoutParams
+            }
         }
     }
 
@@ -1221,6 +1224,7 @@ fun PlayerScreen(
                                 if (activePlayerView == playerView) {
                                     activePlayerView = null
                                     playerView.player = null
+                                    onAction(PlayerAction.DetachVideoOutput)
                                 }
                             },
                             modifier = scaledVideoModifier,
@@ -1231,8 +1235,8 @@ fun PlayerScreen(
         }
 
         // Layer 1.5: Software Night Dimmer Scrim (<0% sub-zero brightness)
-        val activeBrightness = uiState.brightnessPercent ?: uiState.currentBrightness
-        if (activeBrightness < 0f && !isInPip) {
+        val activeBrightness = uiState.brightnessPercent ?: uiState.currentBrightness ?: 0.5f
+        if (activeBrightness < 0f && (uiState.brightnessPercent != null || uiState.currentBrightness != null) && !isInPip) {
             val scrimAlpha = ((-activeBrightness / 0.50f) * 0.75f).coerceIn(0f, 0.75f)
             Box(
                 modifier = Modifier
@@ -1274,7 +1278,7 @@ fun PlayerScreen(
                         doubleTapFeedback = null
                     }
                     onAction(PlayerAction.ResetControlsHide)
-                    onAction(PlayerAction.SeekByFast(delta, fast = true))
+                    onAction(PlayerAction.SeekBy(delta))
                 },
                 onBrightnessDrag = { onAction(PlayerAction.BrightnessDrag(it)) },
                 onVolumeDrag = { onAction(PlayerAction.VolumeDrag(it)) },

@@ -536,6 +536,7 @@ fun PlaybackControls(
                         onSeekPreview = onSeekPreview,
                         onToggleRemainingTime = onToggleRemainingTime,
                         onCycleDecoderPriority = onCycleDecoderPriority,
+                        onUserInteraction = onUserInteraction,
                     )
 
                     Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
@@ -1081,6 +1082,7 @@ private fun ColumnScope.PlayerTimelineSection(
     onSeekPreview: (Duration?) -> Unit,
     onToggleRemainingTime: () -> Unit,
     onCycleDecoderPriority: () -> Unit,
+    onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val livePosition by (positionStream?.collectAsStateWithLifecycle()
@@ -1185,6 +1187,7 @@ private fun ColumnScope.PlayerTimelineSection(
                 isUserSeeking = true
                 seekSliderValue = value
                 onSeekPreview(value.toLong().milliseconds)
+                onUserInteraction()
                 val tick10s = (value / 10_000f).toLong()
                 if (tick10s != lastSeekbarTickSec) {
                     lastSeekbarTickSec = tick10s

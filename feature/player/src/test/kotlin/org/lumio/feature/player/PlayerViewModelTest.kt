@@ -821,6 +821,49 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun trackTransition_clearsExternalSubtitlesAndEmbeddedCues() = runTest(testDispatcher) {
+        val video1 = MediaItem(id = "v1", title = "Video 1", uri = "file:///video1.mp4", durationMs = 120_000L)
+        val video2 = MediaItem(id = "v2", title = "Video 2", uri = "file:///video2.mp4", durationMs = 120_000L)
+        fakeMediaRepo.items.value = listOf(video1, video2)
+
+        viewModel.loadMedia("v1")
+        runCurrent()
+        advanceUntilIdle()
+
+        val srtData = """
+            1
+            00:00:01,000 --> 00:00:03,000
+            Track 1 Subtitle
+        """.trimIndent()
+
+        val mockContext = io.mockk.mockk<android.content.Context>(relaxed = true)
+        val mockUri = io.mockk.mockk<android.net.Uri>()
+        io.mockk.every { mockUri.scheme } returns "file"
+        io.mockk.every { mockUri.lastPathSegment } returns "video1_sub.srt"
+        io.mockk.every { mockUri.toString() } returns "file:///sdcard/video1_sub.srt"
+        io.mockk.every { mockContext.contentResolver.openInputStream(mockUri) } answers {
+            java.io.ByteArrayInputStream(srtData.toByteArray())
+        }
+
+        viewModel.loadExternalSubtitle(mockContext, mockUri)
+        runCurrent()
+
+        assertThat(viewModel.uiState.value.isExternalSubtitleActive).isTrue()
+        assertThat(viewModel.uiState.value.activeExternalSubtitleName).isEqualTo("video1_sub.srt")
+
+        // Simulate auto-advance / track transition via playback engine
+        mockEngine.mutableCurrentMedia.value = video2
+        runCurrent()
+
+        // External subtitle state must be wiped clean for video 2
+        assertThat(viewModel.uiState.value.isExternalSubtitleActive).isFalse()
+        assertThat(viewModel.uiState.value.activeExternalSubtitleUri).isNull()
+        assertThat(viewModel.uiState.value.activeExternalSubtitleName).isNull()
+        assertThat(viewModel.uiState.value.activeSubtitleCueText).isNull()
+        assertThat(viewModel.uiState.value.tracksState.selectedSubtitleTrackId).isNull()
+    }
+
+    @Test
     fun stopVideo_synchronouslyStopsEngineAndClearsMediaItem() = runTest(testDispatcher) {
         val testVideo = MediaItem(id = "v1", title = "Test Video", uri = "file:///test.mp4", durationMs = 120_000L)
         fakeMediaRepo.items.value = listOf(testVideo)
@@ -1018,6 +1061,10 @@ class PlayerViewModelTest {
         assertThat(vm.uiState.value.isPlaying).isTrue()
         assertThat(vm.uiState.value.currentPosition.inWholeMilliseconds).isEqualTo(50_000L)
 
+        // Save position while casting should record remote position
+        vm.saveCurrentPositionImmediately().join()
+        assertThat(fakeMediaRepo.positions.value["cast_test"]?.positionMs).isEqualTo(50_000L)
+
         // Stop casting
         vm.stopCasting()
         runCurrent()
@@ -1083,5 +1130,47 @@ class PlayerViewModelTest {
         assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
         assertThat(viewModel.uiState.value.activeDecoder?.stage).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
         assertThat(viewModel.uiState.value.activeDecoder?.name).isEqualTo("mediacodec")
+    }
+
+    @Test
+    fun initialBrightness_defaultsToNull_avoidingSystemBrightnessHijack() = runTest {
+        assertThat(viewModel.uiState.value.currentBrightness).isNull()
+        viewModel.onBrightnessChanged(0.7f)
+        assertThat(viewModel.uiState.value.currentBrightness).isEqualTo(0.7f)
+        assertThat(viewModel.uiState.value.brightnessPercent).isEqualTo(0.7f)
+
+        // Dismiss brightness HUD after drag release
+        viewModel.onBrightnessChanged(null)
+        assertThat(viewModel.uiState.value.brightnessPercent).isNull()
+        assertThat(viewModel.uiState.value.currentBrightness).isEqualTo(0.7f)
+    }
+
+    @Test
+    fun controlsHide_doesNotHideControlsWhileSeeking() = runTest(testDispatcher) {
+        assertThat(viewModel.uiState.value.isControlsVisible).isTrue()
+
+        // Engine starts playing, which triggers scheduleControlsHide()
+        mockEngine.mutableState.value = PlaybackState.Ready(isPlaying = true)
+        runCurrent()
+
+        // User starts dragging seekbar
+        viewModel.onSeekPreview(10.seconds, liveFrame = true)
+        assertThat(viewModel.uiState.value.seekPreviewPosition).isEqualTo(10.seconds)
+
+        // Advance past controls timeout (4000ms)
+        testScheduler.advanceTimeBy(5000L)
+        runCurrent()
+
+        // Controls must remain visible because seeking is active
+        assertThat(viewModel.uiState.value.isControlsVisible).isTrue()
+
+        // User releases seekbar
+        viewModel.onSeekPreview(null)
+        viewModel.resetControlsHideTimer()
+        testScheduler.advanceTimeBy(5000L)
+        runCurrent()
+
+        // Controls now hide
+        assertThat(viewModel.uiState.value.isControlsVisible).isFalse()
     }
 }

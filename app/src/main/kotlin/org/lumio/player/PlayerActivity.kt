@@ -64,23 +64,13 @@ class PlayerActivity : FragmentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_PIP_PLAY_PAUSE -> {
-                    // togglePlayPause already forwards to the receiver while casting.
-
-                    val isPlaying = (playbackEngine.state.value as? org.lumio.media.playback.api.PlaybackState.Ready)?.isPlaying == true
-                    if (isPlaying) {
-                        playbackEngine.pause()
-                    } else {
-                        playbackEngine.play()
-                    }
+                    playerViewModel.togglePlayPause()
                 }
                 ACTION_PIP_REWIND -> {
-                    val currentPos = playbackEngine.position.value
-                    playbackEngine.seekTo((currentPos - 10000L.milliseconds).coerceAtLeast(Duration.ZERO))
+                    playerViewModel.seekBy(-10000L.milliseconds)
                 }
                 ACTION_PIP_FORWARD -> {
-                    val currentPos = playbackEngine.position.value
-                    val dur = playbackEngine.duration.value
-                    playbackEngine.seekTo((currentPos + 10000L.milliseconds).coerceAtMost(dur))
+                    playerViewModel.seekBy(10000L.milliseconds)
                 }
             }
         }
@@ -230,6 +220,9 @@ class PlayerActivity : FragmentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        try {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } catch (_: Throwable) {}
         if (isInPictureInPictureMode) {
             activePipActivity = java.lang.ref.WeakReference(this)
         } else if (activePipActivity?.get() == this) {
@@ -395,6 +388,9 @@ class PlayerActivity : FragmentActivity() {
         }
         org.lumio.core.common.PlaybackActivityGate.isPlaybackActive = false
         org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive = false
+        try {
+            playbackEngine.detachVideoOutput()
+        } catch (_: Exception) {}
         try {
             unregisterReceiver(pipReceiver)
         } catch (_: Exception) {}

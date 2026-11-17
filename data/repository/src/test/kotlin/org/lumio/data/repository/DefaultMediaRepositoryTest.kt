@@ -230,4 +230,60 @@ class DefaultMediaRepositoryTest {
         coVerify { mockPlaylistDao.upsertPlaylist(match { it.title == "Synthwave Hits" }) }
         coVerify { mockPlaylistDao.insertEntries(match { it.size == 1 && it[0].mediaItemId == "track-1" }) }
     }
+
+    @Test
+    fun rescanMedia_doesNotPruneNetworkStreamsOrSafUris() = runTest(testDispatcher) {
+        val streamItem = MediaItemEntity(
+            id = "stream-1",
+            title = "IPTV Live Stream",
+            durationMs = 0L,
+            sizeBytes = 0L,
+            width = null,
+            height = null,
+            container = "m3u8",
+            videoCodec = null,
+            audioCodec = null,
+            hdrFormat = null,
+            frameRate = null,
+            bitrate = null,
+            addedAt = 1000L,
+            modifiedAt = 1000L,
+            lastPlayedAt = null,
+            folderId = "streams",
+            path = "https://example.com/live.m3u8",
+            uri = "https://example.com/live.m3u8",
+        )
+        val safItem = MediaItemEntity(
+            id = "saf-1",
+            title = "SAF Document Video",
+            durationMs = 60000L,
+            sizeBytes = 1024L,
+            width = 1920,
+            height = 1080,
+            container = "mp4",
+            videoCodec = null,
+            audioCodec = null,
+            hdrFormat = null,
+            frameRate = null,
+            bitrate = null,
+            addedAt = 1000L,
+            modifiedAt = 1000L,
+            lastPlayedAt = null,
+            folderId = "saf",
+            path = "",
+            uri = "content://com.android.providers.downloads.documents/document/123",
+        )
+        coEvery { mockMediaDao.getAllMediaItems() } returns flowOf(listOf(streamItem, safItem))
+        coEvery { mockMediaDao.getAllItemIds() } returns listOf("stream-1", "saf-1")
+        coEvery { mockScanner.performFullScan(any()) } returns org.lumio.data.mediastore.ScanResult(
+            items = emptyList(),
+            files = emptyList(),
+            folders = emptyList(),
+        )
+
+        repository.rescanMedia()
+
+        // Neither the network stream nor the SAF document item should be pruned/deleted
+        coVerify(exactly = 0) { mockMediaDao.deleteMediaItems(any()) }
+    }
 }

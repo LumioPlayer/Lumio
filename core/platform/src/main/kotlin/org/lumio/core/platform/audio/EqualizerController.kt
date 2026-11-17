@@ -80,6 +80,7 @@ class EqualizerController @Inject constructor(
     private var cachedPresetIndex: Int = -1
     private val cachedBandLevels = mutableMapOf<Int, Int>()
     private var cachedLoudnessGainMb: Int = 0
+    private var isVolumeLevelingActive: Boolean = false
     private var cachedBassBoost: Int = 0
     private var cachedVirtualizer: Int = 0
 
@@ -88,6 +89,7 @@ class EqualizerController @Inject constructor(
             cachedEnabled = p.getBoolean("eq_enabled", false)
             cachedPresetIndex = p.getInt("eq_preset", -1)
             cachedLoudnessGainMb = p.getInt("eq_loudness_gain", 0)
+            isVolumeLevelingActive = p.getBoolean("eq_volume_leveling", false)
             cachedBassBoost = p.getInt("eq_bass_boost", 0)
             cachedVirtualizer = p.getInt("eq_virtualizer", 0)
             val bandsStr = p.getString("eq_bands", null)
@@ -109,6 +111,7 @@ class EqualizerController @Inject constructor(
                 loudnessGainMb = cachedLoudnessGainMb,
                 bassBoostStrength = cachedBassBoost,
                 virtualizerStrength = cachedVirtualizer,
+                isVolumeLevelingEnabled = isVolumeLevelingActive,
             )
         }
     }
@@ -119,6 +122,7 @@ class EqualizerController @Inject constructor(
             editor.putBoolean("eq_enabled", cachedEnabled)
                 .putInt("eq_preset", cachedPresetIndex)
                 .putInt("eq_loudness_gain", cachedLoudnessGainMb)
+                .putBoolean("eq_volume_leveling", isVolumeLevelingActive)
                 .putInt("eq_bass_boost", cachedBassBoost)
                 .putInt("eq_virtualizer", cachedVirtualizer)
                 .putString("eq_bands", bandsStr)
@@ -194,11 +198,9 @@ class EqualizerController @Inject constructor(
 
             // Attach LoudnessEnhancer if available
             try {
-                val le = android.media.audiofx.LoudnessEnhancer(sessionId).apply {
-                    setTargetGain(cachedLoudnessGainMb)
-                    enabled = cachedLoudnessGainMb > 0
-                }
+                val le = android.media.audiofx.LoudnessEnhancer(sessionId)
                 nativeLoudnessEnhancer = le
+                applyEffectiveLoudnessGain()
             } catch (e: Throwable) {
                 LumioLog.w(TAG, "LoudnessEnhancer not supported on this device/session: ${e.message}")
             }
@@ -242,6 +244,7 @@ class EqualizerController @Inject constructor(
                 loudnessGainMb = cachedLoudnessGainMb,
                 bassBoostStrength = cachedBassBoost,
                 virtualizerStrength = cachedVirtualizer,
+                isVolumeLevelingEnabled = isVolumeLevelingActive,
             )
             LumioLog.i(TAG, "Equalizer attached to session $sessionId with $numBands bands and ${presetList.size} presets.")
         } catch (e: Throwable) {
@@ -398,31 +401,35 @@ class EqualizerController @Inject constructor(
         _state.update { it.copy(isDialogueClarityEnabled = true) }
     }
 
+    private fun applyEffectiveLoudnessGain() {
+        val levelingGain = if (isVolumeLevelingActive) 450 else 0
+        val effectiveGain = (cachedLoudnessGainMb + levelingGain).coerceIn(0, 2000)
+        try {
+            val le = nativeLoudnessEnhancer
+            if (le != null) {
+                le.setTargetGain(effectiveGain)
+                le.enabled = effectiveGain > 0
+            }
+        } catch (e: Throwable) {
+            LumioLog.e(TAG, "Failed to apply effective loudness gain $effectiveGain", e)
+        }
+    }
+
     @Synchronized
     fun setVolumeLeveling(enabled: Boolean) {
+        isVolumeLevelingActive = enabled
         _state.update { it.copy(isVolumeLevelingEnabled = enabled) }
-        if (enabled) {
-            setLoudnessGain(450) // Normalize and boost lower dynamics (+4.5 dB)
-        } else {
-            setLoudnessGain(0)
-        }
+        applyEffectiveLoudnessGain()
+        savePreferences()
     }
 
     @Synchronized
     fun setLoudnessGain(gainMb: Int, persist: Boolean = true) {
         cachedLoudnessGainMb = gainMb.coerceIn(0, 1200)
-        try {
-            val le = nativeLoudnessEnhancer
-            if (le != null) {
-                le.setTargetGain(cachedLoudnessGainMb)
-                le.enabled = cachedLoudnessGainMb > 0
-            }
-            _state.update { it.copy(loudnessGainMb = cachedLoudnessGainMb) }
-            if (persist) {
-                savePreferences()
-            }
-        } catch (e: Throwable) {
-            LumioLog.e(TAG, "Failed to set loudness gain to $gainMb", e)
+        applyEffectiveLoudnessGain()
+        _state.update { it.copy(loudnessGainMb = cachedLoudnessGainMb) }
+        if (persist) {
+            savePreferences()
         }
     }
 

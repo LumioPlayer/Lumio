@@ -210,11 +210,14 @@ class SubtitleParser @Inject constructor() {
     }
 
     private fun cleanAssText(text: String): String {
-        // ASS uses \N or \n for line breaks, and {...} for style overrides like {\an8}, {\c&H0000FF&}
-        return text
+        // ASS uses \N or \n for line breaks, \h for non-breaking space, and {...} for style overrides like {\an8}, {\c&H0000FF&}
+        // Vector drawings start with {\p1..n} and end with {\p0}
+        val withoutDrawings = text.replace(Regex("""\{\\p[1-9][0-9]*\}[\s\S]*?(?:\{\\p0\}|$)"""), "")
+        return withoutDrawings
             .replace("\\N", "\n")
             .replace("\\n", "\n")
-            .replace(Regex("\\{[^}]*\\}"), "")
+            .replace("\\h", " ")
+            .replace(Regex("""\{[^}]*\}"""), "")
             .trim()
     }
 

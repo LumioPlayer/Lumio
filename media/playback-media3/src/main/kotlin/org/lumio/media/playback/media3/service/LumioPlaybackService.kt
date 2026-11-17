@@ -85,6 +85,11 @@ class LumioPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         stopForegroundCompat()
         serviceScope.cancel()
+        try {
+            equalizerController.release()
+        } catch (e: Throwable) {
+            LumioLog.w(TAG, "Error releasing equalizer controller in onDestroy: ${e.message}")
+        }
         super.onDestroy()
     }
 
@@ -103,6 +108,11 @@ class LumioPlaybackService : MediaSessionService() {
                         playbackEngine.stop()
                     } catch (e: Exception) {
                         LumioLog.w(TAG, "Error stopping playback: ${e.message}")
+                    }
+                    try {
+                        equalizerController.release()
+                    } catch (e: Throwable) {
+                        LumioLog.w(TAG, "Error releasing equalizer controller on media stop: ${e.message}")
                     }
                     stopForegroundCompat()
                     stopSelf()

@@ -193,6 +193,16 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
+    fun playQueueWithItems(itemsToPlay: List<MediaItem>, startIndex: Int = 0) {
+        if (itemsToPlay.isEmpty()) return
+        val targetIndex = startIndex.coerceIn(0, itemsToPlay.lastIndex)
+        val targetItem = itemsToPlay[targetIndex]
+        viewModelScope.launch {
+            playbackEngine.load(targetItem, itemsToPlay, Duration.ZERO)
+            playbackEngine.play()
+        }
+    }
+
     fun addItems(mediaItemIds: List<String>) {
         if (mediaItemIds.isEmpty()) return
         viewModelScope.launch {
@@ -238,7 +248,7 @@ class PlaylistDetailViewModel @Inject constructor(
 @Composable
 fun PlaylistDetailRoute(
     playlistId: String,
-    onMediaClick: (MediaItem) -> Unit,
+    onMediaClick: (MediaItem, List<String>?) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
@@ -279,15 +289,19 @@ fun PlaylistDetailRoute(
         onMediaClick = { item ->
             val index = items.indexOfFirst { it.id == item.id }
             viewModel.playQueue(startIndex = if (index >= 0) index else 0)
-            onMediaClick(item)
+            onMediaClick(item, items.map { it.id })
         },
         onPlayAll = {
             viewModel.playQueue(startIndex = 0)
-            items.firstOrNull()?.let(onMediaClick)
+            items.firstOrNull()?.let { onMediaClick(it, items.map { m -> m.id }) }
         },
         onShuffleAll = {
-            viewModel.playQueue(shuffle = true)
-            items.firstOrNull()?.let(onMediaClick)
+            val shuffled = items.shuffled()
+            val firstItem = shuffled.firstOrNull()
+            if (firstItem != null) {
+                viewModel.playQueueWithItems(shuffled)
+                onMediaClick(firstItem, shuffled.map { it.id })
+            }
         },
         onAddItems = viewModel::addItems,
         onRemoveItem = viewModel::removeItem,

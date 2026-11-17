@@ -239,9 +239,9 @@ class FolderViewModel @Inject constructor(
 fun FolderRoute(
     folderId: String,
     folderTitle: String,
-    onMediaClick: (MediaItem) -> Unit,
+    onMediaClick: (MediaItem, List<String>?) -> Unit,
     onBackClick: () -> Unit,
-    onPlayAsAudio: (MediaItem) -> Unit = {},
+    onPlayAsAudio: (MediaItem, List<String>?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     viewModel: FolderViewModel = hiltViewModel(),
 ) {
@@ -281,8 +281,8 @@ fun FolderRoute(
         isLoading = isLoading,
         positions = positions,
         playlists = playlists,
-        onMediaClick = onMediaClick,
-        onPlayAsAudio = onPlayAsAudio,
+        onMediaClick = { item -> onMediaClick(item, items.map { it.id }) },
+        onPlayAsAudio = { item -> onPlayAsAudio(item, items.map { it.id }) },
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, mediaItems ->
             viewModel.addMultipleToPlaylist(playlist.id, mediaItems.map { it.id })
