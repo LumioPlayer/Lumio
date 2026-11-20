@@ -22,6 +22,7 @@ import org.lumio.core.model.appearance.ScrubberStyle
 import org.lumio.core.model.appearance.TimeDisplayMode
 
 enum class ThemeMode {
+    System,
     Light,
     Dark,
 }
@@ -124,7 +125,7 @@ fun ensureReadableAccent(color: Color, isDark: Boolean): Color {
 
 @Composable
 fun LumioTheme(
-    themeMode: ThemeMode = ThemeMode.Dark,
+    themeMode: ThemeMode = ThemeMode.System,
     dynamicColor: Boolean = false,
     customAccentColor: Color? = null,
     customFolderColor: Color? = null,
@@ -137,7 +138,12 @@ fun LumioTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val isDark = themeMode == ThemeMode.Dark
+    val isSystemDark = isSystemInDarkTheme()
+    val isDark = when (themeMode) {
+        ThemeMode.System -> isSystemDark
+        ThemeMode.Dark -> true
+        ThemeMode.Light -> false
+    }
 
     // Every one of these derivations used to be recomputed on every recomposition of the theme
     // wrapper (which sits at the root, so that is every frame in practice). Memoize them on
@@ -156,14 +162,41 @@ fun LumioTheme(
         }
     }
 
-    val colorScheme = remember(rawColorScheme, safeAccentColor, dynamicColor) {
+    val colorScheme = remember(rawColorScheme, safeAccentColor, dynamicColor, isDark, pureBlackOled) {
         if (safeAccentColor != null && !dynamicColor) {
             val dynamicOnPrimary = if (safeAccentColor.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
-            rawColorScheme.copy(
+            val base = rawColorScheme.copy(
                 primary = safeAccentColor,
                 onPrimary = dynamicOnPrimary,
                 primaryContainer = safeAccentColor.copy(alpha = 0.22f),
                 onPrimaryContainer = safeAccentColor,
+                secondaryContainer = safeAccentColor.copy(alpha = 0.15f),
+                outlineVariant = safeAccentColor.copy(alpha = 0.35f),
+            )
+            if (isDark && pureBlackOled) {
+                base.copy(
+                    surface = Color.Black,
+                    background = Color.Black,
+                    surfaceContainerLowest = Color.Black,
+                    surfaceContainerLow = Color(0xFF0C0C0C),
+                    surfaceContainer = Color(0xFF141414),
+                    surfaceContainerHigh = Color(0xFF1C1C1C),
+                    surfaceContainerHighest = Color(0xFF242424),
+                    outlineVariant = Color(0xFF333333),
+                )
+            } else {
+                base
+            }
+        } else if (isDark && pureBlackOled) {
+            rawColorScheme.copy(
+                surface = Color.Black,
+                background = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF0C0C0C),
+                surfaceContainer = Color(0xFF141414),
+                surfaceContainerHigh = Color(0xFF1C1C1C),
+                surfaceContainerHighest = Color(0xFF242424),
+                outlineVariant = Color(0xFF333333),
             )
         } else {
             rawColorScheme
@@ -222,6 +255,7 @@ fun LumioTheme(
                 surfaceContainer = Color(0xFF121212),
                 surfaceContainerHigh = Color(0xFF181818),
                 surfaceContainerHighest = Color(0xFF262626),
+                outlineVariant = Color(0xFF333333),
                 scrim = Color(0xCC000000),
             )
         } else {

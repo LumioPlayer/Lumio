@@ -13,7 +13,7 @@ class UserPreferencesTest {
     fun defaultUserPreferences_hasSensibleDefaults() {
         val prefs = UserPreferences()
 
-        assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.DARK)
+        assertThat(prefs.appearance.theme).isEqualTo(ThemeConfig.SYSTEM)
         assertThat(prefs.appearance.dynamicColor).isFalse()
         assertThat(prefs.appearance.pureBlackOled).isFalse()
         assertThat(prefs.profile.avatarFrameId).isEqualTo("none")

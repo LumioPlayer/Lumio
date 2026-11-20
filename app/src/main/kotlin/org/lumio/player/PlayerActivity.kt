@@ -139,8 +139,9 @@ class PlayerActivity : FragmentActivity() {
                 initialValue = userDataRepository.getCachedPreferences(),
             )
             val themeMode = when (preferences.appearance.theme) {
+                ThemeConfig.SYSTEM -> ThemeMode.System
                 ThemeConfig.LIGHT -> ThemeMode.Light
-                else -> ThemeMode.Dark
+                ThemeConfig.DARK -> ThemeMode.Dark
             }
 
             val customAccent = preferences.appearance.customAccentColorHex?.let {

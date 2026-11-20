@@ -226,8 +226,9 @@ fun SettingsScreen(
                     SettingsClickableItem(
                         title = "Theme",
                         subtitle = when (prefs.appearance.theme) {
+                            ThemeConfig.SYSTEM -> "Follow System"
                             ThemeConfig.LIGHT -> "Light Canvas"
-                            else -> "Pure Black AMOLED"
+                            ThemeConfig.DARK -> "Dark / AMOLED"
                         },
                         onClick = { activeDialog = SettingsDialog.Theme },
                     )
@@ -728,8 +729,16 @@ private fun ThemePickerDialog(
 
     val themeItems = listOf(
         ThemeOption(
+            theme = ThemeConfig.SYSTEM,
+            title = "Follow System",
+            subtitle = "Automatically match system dark or light appearance",
+            background = Color(0xFF1E293B),
+            surface = Color(0xFF334155),
+            accent = LumioTheme.colors.primary,
+        ),
+        ThemeOption(
             theme = ThemeConfig.DARK,
-            title = "Pure Black AMOLED",
+            title = "Dark / AMOLED",
             subtitle = "True black (#000000) with calibrated gray layers and contrast",
             background = Color(0xFF000000),
             surface = Color(0xFF0C0C0E),

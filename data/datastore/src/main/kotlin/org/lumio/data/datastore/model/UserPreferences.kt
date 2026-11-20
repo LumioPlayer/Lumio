@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class ThemeConfig {
+    SYSTEM,
     DARK,
     LIGHT,
 }
@@ -64,7 +65,7 @@ data class GesturePreferences(
 
 @Serializable
 data class AppearancePreferences(
-    val theme: ThemeConfig = ThemeConfig.DARK,
+    val theme: ThemeConfig = ThemeConfig.SYSTEM,
     val dynamicColor: Boolean = false,
     val customAccentColorHex: String? = null,
     val customFolderColorHex: String? = null,
