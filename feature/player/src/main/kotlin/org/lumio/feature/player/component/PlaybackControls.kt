@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -273,6 +274,7 @@ fun PlaybackControls(
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -556,6 +558,7 @@ fun PlaybackControls(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
+                        .displayCutoutPadding()
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {

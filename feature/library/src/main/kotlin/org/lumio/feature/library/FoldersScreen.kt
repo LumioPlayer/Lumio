@@ -1027,14 +1027,14 @@ fun FoldersScreen(
 
     // Dialog state for Rename
     var renameDialogItem by remember { mutableStateOf<MediaItem?>(null) }
-    var renameInputText by remember { mutableStateOf("") }
+    var renameInputText by rememberSaveable { mutableStateOf("") }
 
     // Dialog state for M3U playlist import
     var m3uItemPendingImport by remember { mutableStateOf<MediaItem?>(null) }
 
     // Dialog state for Copy / Move destination picker
-    var folderPickerMode by remember { mutableStateOf<String?>(null) } // "COPY" or "MOVE"
-    var folderPickerSelectedPath by remember { mutableStateOf<String?>(null) }
+    var folderPickerMode by rememberSaveable { mutableStateOf<String?>(null) } // "COPY" or "MOVE"
+    var folderPickerSelectedPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val isSelectionActive = selectedItemIds.isNotEmpty()
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
@@ -1054,7 +1054,7 @@ fun FoldersScreen(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val gridColumns = when (viewMode) {
-        "GRID_2" -> GridCells.Fixed(2)
+        "GRID_2" -> if (configuration.screenWidthDp >= 600) GridCells.Adaptive(minSize = 200.dp) else GridCells.Fixed(2)
         else -> if (isPortrait && configuration.screenWidthDp < 600) {
             GridCells.Fixed(3)
         } else {
@@ -1790,7 +1790,7 @@ fun FoldersScreen(
                 else -> {
                     val isFolderMediaGrid = !isAtRoot && displayedSubfolders.isEmpty()
                     val gridCells = when {
-                        viewMode == "GRID_2" -> GridCells.Fixed(2)
+                        viewMode == "GRID_2" -> if (configuration.screenWidthDp >= 600) GridCells.Adaptive(minSize = 200.dp) else GridCells.Fixed(2)
                         isFolderMediaGrid -> GridCells.Fixed(3)
                         else -> if (isPortrait && configuration.screenWidthDp < 600) {
                             GridCells.Fixed(3)

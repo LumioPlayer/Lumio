@@ -367,7 +367,7 @@ private fun LumioMiniPlayerLayout(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .height(64.dp)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -491,12 +491,12 @@ private fun LumioMiniPlayerContent(
             )
         }
 
-        // Main Content Row (Height 56dp)
+        // Main Content Row (Height 64dp with vertical breathing padding)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .padding(start = 8.dp, end = 8.dp),
+                .height(64.dp)
+                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Thumbnail: 40x40 with RoundedCornerShape(4.dp)
@@ -607,7 +607,7 @@ private fun LumioMiniPlayerContent(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // Controls Row: [ Previous 44dp ] [ Play/Pause Hero 44dp ] [ Next 44dp ]
+            // Controls Row: [ Previous 48dp ] [ Play/Pause Hero 48dp ] [ Next 48dp ]
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -615,7 +615,7 @@ private fun LumioMiniPlayerContent(
                 if (onPreviousClick != null) {
                     IconButton(
                         onClick = onPreviousClick,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
@@ -629,7 +629,7 @@ private fun LumioMiniPlayerContent(
                 IconButton(
                     onClick = onPlayPauseClick,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(
                             if (uri != null) {
@@ -653,7 +653,7 @@ private fun LumioMiniPlayerContent(
                 if (onNextClick != null) {
                     IconButton(
                         onClick = onNextClick,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
@@ -271,7 +272,7 @@ fun LumioApp(
 
     val isAudioActive by playerViewModel.isAudioActive.collectAsStateWithLifecycle()
     val isCastingMedia by playerViewModel.isCastingMedia.collectAsStateWithLifecycle()
-    val miniPlayerListPadding = if ((isAudioActive || isCastingMedia) && !shouldSuppressMiniPlayer && !hasBottomBarSlot) 80.dp else 0.dp
+    val miniPlayerListPadding = if ((isAudioActive || isCastingMedia) && !shouldSuppressMiniPlayer && !hasBottomBarSlot) 88.dp else 0.dp
 
     LaunchedEffect(isPlayerScreen, isAudioPlayerExpanded) {
         onPlayerActiveChanged(isPlayerScreen || isAudioPlayerExpanded)
@@ -619,17 +620,23 @@ private fun CastOverlaySection(
 ) {
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     var showCastRemoteSheet by remember { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val railStartOffset = if (isWideScreen) 80.dp else 0.dp
 
     if (playerUiState.isCastingMedia && !shouldSuppressMiniPlayer) {
         val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottomOffset = if (miniPlayerDocked) 49.dp + navBarInset else navBarInset
         Box(
             modifier = Modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                .padding(start = railStartOffset),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Box(
-                modifier = Modifier.padding(bottom = bottomOffset),
+                modifier = Modifier
+                    .padding(bottom = bottomOffset)
+                    .widthIn(max = 680.dp),
             ) {
                 CastMiniController(
                     uiState = playerUiState,

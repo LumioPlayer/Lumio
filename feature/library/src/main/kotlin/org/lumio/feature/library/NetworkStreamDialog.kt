@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -170,7 +172,11 @@ fun NetworkStreamDialog(
             }
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text(
                     text = "Enter any direct video URL, download link (.mp4, .mkv), HLS (.m3u8), DASH (.mpd), or RTSP link to stream directly in Lumio.",
                     style = LumioTheme.typography.bodyMedium,
@@ -298,13 +304,12 @@ fun NetworkStreamDialog(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    LazyColumn(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 140.dp),
+                            .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        items(recentStreams, key = { it }) { streamUrl ->
+                        recentStreams.take(5).forEach { streamUrl ->
                             Surface(
                                 shape = LumioTheme.customShapes.control,
                                 color = LumioTheme.colors.surfaceContainer,

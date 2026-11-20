@@ -77,7 +77,8 @@ fun CastMiniController(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
+                    .height(64.dp)
+                    .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -149,7 +150,7 @@ fun CastMiniController(
                 // Play / Pause Icon Button
                 IconButton(
                     onClick = { onAction(PlayerAction.TogglePlayPause) },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     if (uiState.isRemoteBuffering) {
                         CircularProgressIndicator(
@@ -170,7 +171,7 @@ fun CastMiniController(
                 // Disconnect / Stop Casting Button
                 IconButton(
                     onClick = { onAction(PlayerAction.StopCasting) },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,

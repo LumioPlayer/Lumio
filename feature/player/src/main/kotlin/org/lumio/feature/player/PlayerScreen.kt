@@ -915,7 +915,7 @@ fun PlayerScreen(
         if (uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
             lastOrientedMediaId = currentMediaId
             try {
-                if (!isInPip && activity?.isInPictureInPictureMode != true) {
+                if (!isInPip && activity?.isInPictureInPictureMode != true && activity?.isInMultiWindowMode != true) {
                     val targetOrientation = if (effW > effH) {
                         android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     } else if (effH > effW) {
@@ -1614,11 +1614,13 @@ fun PlayerScreen(
                 onResetActiveSync = { onAction(PlayerAction.ResetActiveSync) },
                 onToggleOrientation = {
                     try {
-                        val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                        activity?.requestedOrientation = if (isLandscape) {
-                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        } else {
-                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        if (activity?.isInMultiWindowMode != true) {
+                            val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                            activity?.requestedOrientation = if (isLandscape) {
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
                         }
                     } catch (_: Throwable) {}
                 },

@@ -498,7 +498,7 @@ fun AudioScreen(
 
     // Dialog state for Rename
     var renameDialogItem by remember { mutableStateOf<MediaItem?>(null) }
-    var renameInputText by remember { mutableStateOf("") }
+    var renameInputText by rememberSaveable { mutableStateOf("") }
     var pendingRenameItem by remember { mutableStateOf<Pair<MediaItem, String>?>(null) }
 
     val renameConsentLauncher = rememberLauncherForActivityResult(

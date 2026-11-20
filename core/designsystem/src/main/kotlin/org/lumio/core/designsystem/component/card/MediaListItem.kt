@@ -307,7 +307,7 @@ fun MediaListItem(
         Spacer(modifier = Modifier.width(8.dp))
 
         if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "Options",

@@ -246,6 +246,7 @@ fun LumioTheme(
     val spacing = remember { LumioSpacing() }
     val customShapes = remember { LumioCustomShapes() }
     val customTypography = remember { LumioCustomTypography() }
+    val adaptiveTokens = rememberAdaptiveLayoutTokens()
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -271,6 +272,7 @@ fun LumioTheme(
         LocalLumioTimeDisplayMode provides timeDisplayMode,
         LocalLumioScrubberStyle provides scrubberStyle,
         LocalLumioShowTechnicalBadges provides showTechnicalBadges,
+        LocalAdaptiveTokens provides adaptiveTokens,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -326,6 +328,11 @@ object LumioTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalMiniPlayerPadding.current
+
+    val adaptive: AdaptiveLayoutTokens
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAdaptiveTokens.current
 
     val spacing: LumioSpacing
         @Composable

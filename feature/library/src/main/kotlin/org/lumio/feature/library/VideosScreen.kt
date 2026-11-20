@@ -87,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -451,16 +452,26 @@ fun VideosScreen(
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listBottomPaddingDp = 16.dp + LumioTheme.miniPlayerPadding + navBarInset
 
-    var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
-    var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var activeBottomSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistTargetItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     val context = LocalContext.current
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
     // Dialog state for Rename
-    var renameDialogItem by remember { mutableStateOf<MediaItem?>(null) }
-    var renameInputText by remember { mutableStateOf("") }
+    var renameDialogItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameInputText by rememberSaveable { mutableStateOf("") }
     var pendingRenameItem by remember { mutableStateOf<Pair<MediaItem, String>?>(null) }
+
+    val activeBottomSheetItem: MediaItem? = remember(activeBottomSheetItemId, videos) {
+        activeBottomSheetItemId?.let { id -> videos.find { it.id == id } }
+    }
+    val playlistTargetItem: MediaItem? = remember(playlistTargetItemId, videos) {
+        playlistTargetItemId?.let { id -> videos.find { it.id == id } }
+    }
+    val renameDialogItem: MediaItem? = remember(renameDialogItemId, videos) {
+        renameDialogItemId?.let { id -> videos.find { it.id == id } }
+    }
 
     val renameConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -525,7 +536,7 @@ fun VideosScreen(
         }
     }
     val onItemMoreClick = remember {
-        { item: MediaItem -> activeBottomSheetItem = item }
+        { item: MediaItem -> activeBottomSheetItemId = item.id }
     }
     val dividerColor = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f)
 
@@ -545,7 +556,7 @@ fun VideosScreen(
     // Rename Dialog
     renameDialogItem?.let { itemToRename ->
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { renameDialogItem = null },
+            onDismissRequest = { renameDialogItemId = null },
             title = { Text(text = "Rename File", style = LumioTheme.typography.titleMedium) },
             text = {
                 Column {
@@ -583,7 +594,7 @@ fun VideosScreen(
                                     }
                                 }
                             }
-                            renameDialogItem = null
+                            renameDialogItemId = null
                             selectedItemIds = emptySet()
                         }
                     },
@@ -592,7 +603,7 @@ fun VideosScreen(
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { renameDialogItem = null }) {
+                androidx.compose.material3.TextButton(onClick = { renameDialogItemId = null }) {
                     Text("Cancel", color = LumioTheme.colors.onSurfaceVariant)
                 }
             },
@@ -622,51 +633,51 @@ fun VideosScreen(
             playlists = playlists,
             onSelectPlaylist = { playlist ->
                 onAddToPlaylist(playlist, target)
-                playlistTargetItem = null
+                playlistTargetItemId = null
             },
             onCreatePlaylist = { name ->
                 onCreatePlaylistAndAdd(name, listOf(target))
-                playlistTargetItem = null
+                playlistTargetItemId = null
             },
-            onDismiss = { playlistTargetItem = null },
+            onDismiss = { playlistTargetItemId = null },
         )
     }
 
     activeBottomSheetItem?.let { item ->
         MediaActionBottomSheet(
             mediaItem = item,
-            onDismiss = { activeBottomSheetItem = null },
+            onDismiss = { activeBottomSheetItemId = null },
             onPlay = {
-                activeBottomSheetItem = null
+                activeBottomSheetItemId = null
                 playFromList(item)
             },
             onPlayAsAudio = {
-                activeBottomSheetItem = null
+                activeBottomSheetItemId = null
                 onPlayAsAudio(item)
             },
             onShare = {
-                activeBottomSheetItem = null
+                activeBottomSheetItemId = null
                 shareMediaItems(context, listOf(item))
             },
             onAddToPlaylist = {
-                activeBottomSheetItem = null
-                playlistTargetItem = item
+                activeBottomSheetItemId = null
+                playlistTargetItemId = item.id
             },
             onRename = {
-                activeBottomSheetItem = null
-                renameDialogItem = item
+                activeBottomSheetItemId = null
+                renameDialogItemId = item.id
                 renameInputText = item.title
             },
             onOpenWith = {
-                activeBottomSheetItem = null
+                activeBottomSheetItemId = null
                 org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onDelete = {
-                activeBottomSheetItem = null
+                activeBottomSheetItemId = null
                 onDeleteMediaItem(item)
             },
             onDetails = {
-                activeBottomSheetItem = null
+                activeBottomSheetItemId = null
                 onMediaDetailsClick(item)
             },
         )
@@ -742,9 +753,10 @@ fun VideosScreen(
                     }
                 }
                 "GRID_2" -> {
+                    val configuration = LocalConfiguration.current
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Fixed(2),
+                        columns = if (configuration.screenWidthDp >= 600) GridCells.Adaptive(minSize = 200.dp) else GridCells.Fixed(2),
                         contentPadding = PaddingValues(
                             start = LumioTheme.spacing.marginMobile,
                             end = LumioTheme.spacing.marginMobile,
@@ -953,7 +965,7 @@ fun VideosScreen(
                     if (singleItem != null) {
                         val srcFile = java.io.File(singleItem.path.ifBlank { singleItem.uri })
                         renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
-                        renameDialogItem = singleItem
+                        renameDialogItemId = singleItem.id
                     }
                 },
                 onShare = {
