@@ -41,7 +41,7 @@ fun LumioBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor: Color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.90f),
+    containerColor: Color = LumioTheme.colors.surfaceContainerHigh,
     maxHeight: androidx.compose.ui.unit.Dp? = null,
     dragHandle: @Composable (() -> Unit)? = {
         BottomSheetDefaults.DragHandle(

@@ -36,6 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -78,8 +80,13 @@ fun LumioTopBar(
     ),
     windowInsets: androidx.compose.foundation.layout.WindowInsets = TopAppBarDefaults.windowInsets,
 ) {
-    AnimatedContent(
-        targetState = isSearchActive,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(LumioTheme.colors.background),
+    ) {
+        AnimatedContent(
+            targetState = isSearchActive,
         transitionSpec = {
             fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(150))
         },
@@ -157,7 +164,7 @@ fun LumioTopBar(
                 },
                 colors = colors,
                 windowInsets = windowInsets,
-                modifier = modifier,
+                modifier = Modifier.fillMaxWidth(),
             )
         } else {
             TopAppBar(
@@ -197,6 +204,7 @@ fun LumioTopBar(
                                     text = targetTitle,
                                     style = LumioTheme.typography.titleLarge.copy(
                                         fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.5).sp,
                                     ),
                                     color = LumioTheme.colors.onSurface,
                                     maxLines = 1,
@@ -249,8 +257,13 @@ fun LumioTopBar(
                 actions = actions,
                 colors = colors,
                 windowInsets = windowInsets,
-                modifier = modifier,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = LumioTheme.colors.outlineVariant,
+    )
+}
 }

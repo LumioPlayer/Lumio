@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -107,6 +107,7 @@ fun MediaListItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (mediaItem.isAudio) Modifier.height(56.dp) else Modifier)
             .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .then(
                 if (isSelected) {
@@ -119,98 +120,92 @@ fun MediaListItem(
                 onClick = { onClick(mediaItem) },
                 onLongClick = onLongClick?.let { { it(mediaItem) } },
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (mediaItem.isAudio) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {
-            checkIsNewMedia(mediaItem, progress)
-        }
-        val hasSubtitles = remember(mediaItem.id, mediaItem.path, position?.subtitleTrackId) {
-            checkHasSubtitles(mediaItem, position?.subtitleTrackId)
-        }
+        val isNew = mediaItem.isNew && progress < 0.02f
+        val hasSubtitles = mediaItem.hasSubtitles || position?.subtitleTrackId != null
 
         // Thumbnail Container: 16:9 for video, 1:1 for audio
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            modifier = if (mediaItem.isVideo) Modifier.size(width = 68.dp, height = 42.dp) else Modifier.size(46.dp),
+        val thumbnailShape = if (mediaItem.isVideo) LumioTheme.customShapes.control else RoundedCornerShape(8.dp)
+        Box(
+            modifier = (if (mediaItem.isVideo) Modifier.size(width = 68.dp, height = 42.dp) else Modifier.size(48.dp))
+                .clip(thumbnailShape)
+                .then(if (isSelected) Modifier.border(1.5.dp, LumioTheme.colors.primary, thumbnailShape) else Modifier),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
-                var isImageLoaded by remember(model) { mutableStateOf(false) }
+            val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+            var isImageLoaded by remember(model) { mutableStateOf(false) }
 
-                if (!isImageLoaded) {
-                    MediaArtworkPlaceholder(
-                        mediaItem = mediaItem,
-                        modifier = Modifier.fillMaxSize(),
-                        isCompact = true,
-                    )
-                }
+            if (!isImageLoaded) {
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = true,
+                )
+            }
 
-                if (model != null) {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    // Tiny, RGB_565 row request. The frame itself is extracted once and shared
-                    // with the grid, so this only bounds the row's retained memory.
-                    val request = remember(model, mediaItem.isVideo) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(model)
-                            .size(if (mediaItem.isVideo) 176 else 124)
-                            .allowRgb565(true)
-                            .crossfade(false)
-                            .build()
+            if (model != null) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val request = remember(model, mediaItem.isVideo) {
+                    val builder = coil.request.ImageRequest.Builder(context)
+                        .data(model)
+                        .allowHardware(true)
+                        .crossfade(false)
+                    if (mediaItem.isVideo) {
+                        builder.size(176, 100)
+                    } else {
+                        builder.size(124, 124)
                     }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = mediaItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        onState = { state ->
-                            isImageLoaded = state is AsyncImagePainter.State.Success
-                        },
-                    )
+                    builder.build()
                 }
+                AsyncImage(
+                    model = request,
+                    contentDescription = mediaItem.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onState = { state ->
+                        isImageLoaded = state is AsyncImagePainter.State.Success
+                    },
+                )
+            }
 
-                if (isNew) {
-                    Surface(
-                        shape = RoundedCornerShape(2.dp),
-                        color = Color(0xFFFF2A6D),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(2.5.dp),
-                    ) {
-                        Text(
-                            text = "NEW",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Black,
-                                fontSize = 7.5.sp,
-                                letterSpacing = 0.4.sp,
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp),
-                        )
-                    }
-                }
+            if (isNew) {
+                Text(
+                    text = "NEW",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 7.5.sp,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(2.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFFFF2A6D))
+                        .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                )
+            }
 
-                if (hasSubtitles && !mediaItem.isAudio) {
-                    Surface(
-                        shape = RoundedCornerShape(2.dp),
-                        color = Color.Black.copy(alpha = 0.78f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(2.5.dp),
-                    ) {
-                        Text(
-                            text = "SRT",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 7.5.sp,
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp),
-                        )
-                    }
-                }
+            if (hasSubtitles && !mediaItem.isAudio) {
+                val srtShape = RoundedCornerShape(2.dp)
+                Text(
+                    text = "SRT",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 7.5.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(2.5.dp)
+                        .clip(srtShape)
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), srtShape)
+                        .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                )
+            }
 
                 if (progress > 0f) {
                     LinearProgressIndicator(
@@ -240,7 +235,6 @@ fun MediaListItem(
                     }
                 }
             }
-        }
 
         Spacer(modifier = Modifier.width(14.dp))
 
@@ -248,7 +242,7 @@ fun MediaListItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = mediaItem.title,
-                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
+                style = LumioTheme.typography.bodyMedium.copy(fontWeight = if (mediaItem.isAudio) FontWeight.Bold else FontWeight.Normal),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -260,38 +254,36 @@ fun MediaListItem(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (mediaItem.sizeBytes > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(3.dp),
-                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
-                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = formatBytes(mediaItem.sizeBytes),
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                            )
-                        }
+                        val badgeShape = RoundedCornerShape(3.dp)
+                        Text(
+                            text = mediaItem.formattedFileSize,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
                     }
                     if (mediaItem.addedAt > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(3.dp),
-                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
-                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = formatDate(mediaItem.addedAt),
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                            )
-                        }
+                        val badgeShape = RoundedCornerShape(3.dp)
+                        Text(
+                            text = mediaItem.formattedDate,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
                     }
                 }
             } else {
@@ -299,12 +291,12 @@ fun MediaListItem(
                     mediaItem.artist?.let { append(it) }
                     if (mediaItem.durationMs > 0) {
                         if (isNotEmpty()) append(" • ")
-                        append(TimeFormatter.formatDuration(mediaItem.durationMs))
+                        append(mediaItem.formattedDuration)
                     }
                 }.ifBlank { "Audio Track" }
                 Text(
                     text = subtitle,
-                    style = LumioTheme.typography.labelSmall,
+                    style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -315,12 +307,12 @@ fun MediaListItem(
         Spacer(modifier = Modifier.width(8.dp))
 
         if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "Options",
                     tint = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -362,115 +354,106 @@ fun MediaDetailedListItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val isNew = remember(mediaItem.id, mediaItem.lastPlayedAt, mediaItem.playCount, mediaItem.addedAt, progress) {
-            checkIsNewMedia(mediaItem, progress)
-        }
-        val hasSubtitles = remember(mediaItem.id, mediaItem.path, position?.subtitleTrackId) {
-            checkHasSubtitles(mediaItem, position?.subtitleTrackId)
-        }
+        val isNew = mediaItem.isNew && progress < 0.02f
+        val hasSubtitles = mediaItem.hasSubtitles || position?.subtitleTrackId != null
 
         // Larger Thumbnail (16:9 for video, 1:1 for audio)
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            modifier = if (mediaItem.isVideo) Modifier.size(width = 88.dp, height = 52.dp) else Modifier.size(62.dp),
+        val thumbnailShape = LumioTheme.customShapes.control
+        Box(
+            modifier = (if (mediaItem.isVideo) Modifier.size(width = 88.dp, height = 52.dp) else Modifier.size(62.dp))
+                .clip(thumbnailShape)
+                .then(if (isSelected) Modifier.border(1.5.dp, LumioTheme.colors.primary, thumbnailShape) else Modifier),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
-                var isImageLoaded by remember(model) { mutableStateOf(false) }
+            val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+            var isImageLoaded by remember(model) { mutableStateOf(false) }
 
-                if (!isImageLoaded) {
-                    MediaArtworkPlaceholder(
-                        mediaItem = mediaItem,
-                        modifier = Modifier.fillMaxSize(),
-                        isCompact = true,
-                    )
-                }
+            if (!isImageLoaded) {
+                MediaArtworkPlaceholder(
+                    mediaItem = mediaItem,
+                    modifier = Modifier.fillMaxSize(),
+                    isCompact = true,
+                )
+            }
 
-                if (model != null) {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    // Tiny, RGB_565 row request. The frame itself is extracted once and shared
-                    // with the grid, so this only bounds the row's retained memory.
-                    val request = remember(model, mediaItem.isVideo) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(model)
-                            .size(if (mediaItem.isVideo) 176 else 124)
-                            .allowRgb565(true)
-                            .crossfade(false)
-                            .build()
+            if (model != null) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val request = remember(model, mediaItem.isVideo) {
+                    val builder = coil.request.ImageRequest.Builder(context)
+                        .data(model)
+                        .allowHardware(true)
+                        .crossfade(false)
+                    if (mediaItem.isVideo) {
+                        builder.size(176, 100)
+                    } else {
+                        builder.size(124, 124)
                     }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = mediaItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        onState = { state ->
-                            isImageLoaded = state is AsyncImagePainter.State.Success
-                        },
-                    )
+                    builder.build()
                 }
+                AsyncImage(
+                    model = request,
+                    contentDescription = mediaItem.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onState = { state ->
+                        isImageLoaded = state is AsyncImagePainter.State.Success
+                    },
+                )
+            }
 
-                if (isNew) {
-                    Surface(
-                        shape = RoundedCornerShape(3.dp),
-                        color = Color(0xFFFF2A6D),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(3.5.dp),
-                    ) {
-                        Text(
-                            text = "NEW",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Black,
-                                fontSize = 8.5.sp,
-                                letterSpacing = 0.4.sp,
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
-                        )
-                    }
-                }
+            if (isNew) {
+                Text(
+                    text = "NEW",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.5.sp,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(3.5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(0xFFFF2A6D))
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                )
+            }
 
-                if (hasSubtitles && !mediaItem.isAudio) {
-                    Surface(
-                        shape = RoundedCornerShape(3.dp),
-                        color = Color.Black.copy(alpha = 0.78f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(3.5.dp),
-                    ) {
-                        Text(
-                            text = "SRT",
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 8.sp,
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
-                        )
-                    }
-                }
+            if (hasSubtitles && !mediaItem.isAudio) {
+                val srtShape = RoundedCornerShape(3.dp)
+                Text(
+                    text = "SRT",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(3.5.dp)
+                        .clip(srtShape)
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), srtShape)
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                )
+            }
 
-                if (mediaItem.isVideo && mediaItem.durationMs > 0) {
-                    Surface(
-                        shape = LumioTheme.customShapes.indicator,
-                        color = Color.Black.copy(alpha = 0.8f),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(3.5.dp),
-                    ) {
-                        Text(
-                            text = TimeFormatter.formatDuration(mediaItem.durationMs),
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
-                    }
-                }
+            if (mediaItem.isVideo && mediaItem.durationMs > 0) {
+                Text(
+                    text = mediaItem.formattedDuration,
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.5.dp)
+                        .clip(LumioTheme.customShapes.indicator)
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
 
                 if (progress > 0f) {
                     LinearProgressIndicator(
@@ -500,7 +483,6 @@ fun MediaDetailedListItem(
                     }
                 }
             }
-        }
 
         Spacer(modifier = Modifier.width(14.dp))
 
@@ -522,61 +504,58 @@ fun MediaDetailedListItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (mediaItem.sizeBytes > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
-                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = formatBytes(mediaItem.sizeBytes),
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 10.sp,
-                                    letterSpacing = 0.2.sp,
-                                ),
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
+                        val badgeShape = RoundedCornerShape(4.dp)
+                        Text(
+                            text = mediaItem.formattedFileSize,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
 
                     if (mediaItem.addedAt > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f),
-                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = formatDate(mediaItem.addedAt),
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 10.sp,
-                                    letterSpacing = 0.2.sp,
-                                ),
-                                color = LumioTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
+                        val badgeShape = RoundedCornerShape(4.dp)
+                        Text(
+                            text = mediaItem.formattedDate,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
 
                     val res = mediaItem.formattedResolution
                     if (!res.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.40f),
-                            border = BorderStroke(0.5.dp, LumioTheme.colors.primary.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = res,
-                                style = LumioTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 10.sp,
-                                    letterSpacing = 0.2.sp,
-                                ),
-                                color = LumioTheme.colors.primary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
+                        val resShape = RoundedCornerShape(4.dp)
+                        Text(
+                            text = res,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LumioTheme.colors.primary,
+                            modifier = Modifier
+                                .clip(resShape)
+                                .background(LumioTheme.colors.primaryContainer.copy(alpha = 0.40f))
+                                .border(0.5.dp, LumioTheme.colors.primary.copy(alpha = 0.35f), resShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
             } else {
@@ -602,9 +581,9 @@ fun MediaDetailedListItem(
 
                 val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
                     val metaParts = mutableListOf<String>()
-                    if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
-                    if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
-                    if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
+                    if (mediaItem.sizeBytes > 0) metaParts.add(mediaItem.formattedFileSize)
+                    if (mediaItem.addedAt > 0) metaParts.add(mediaItem.formattedDate)
+                    if (mediaItem.durationMs > 0) metaParts.add(mediaItem.formattedDuration)
                     metaParts.joinToString("  •  ")
                 }
 
@@ -623,12 +602,12 @@ fun MediaDetailedListItem(
         Spacer(modifier = Modifier.width(8.dp))
 
         if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "Options",
                     tint = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -768,7 +747,7 @@ fun FolderDetailedListItem(
                     if (folder.itemCount > 0) append("${folder.itemCount} items")
                     if (folder.totalSizeBytes > 0) {
                         if (isNotEmpty()) append("  •  ")
-                        append(formatBytes(folder.totalSizeBytes))
+                        append(folder.formattedSize)
                     }
                 }
             }

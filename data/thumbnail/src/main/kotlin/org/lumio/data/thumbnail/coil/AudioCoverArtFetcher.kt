@@ -51,7 +51,10 @@ class AudioCoverArtFetcher(
         // The embedded cover art was scaled for a smaller slot than this one, so no amount of
         // re-decoding can sharpen it. Ask the media provider for a bigger rendering instead.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            loadThumbnail(targetPx)?.let { return drawable(it, DataSource.DISK) }
+            loadThumbnail(targetPx)?.let { bitmap ->
+                cache.putInMemory(cacheKey, bitmap)
+                return drawable(bitmap, DataSource.DISK)
+            }
         }
         return null
     }
@@ -82,17 +85,6 @@ class AudioCoverArtFetcher(
 
     private suspend fun loadCoverBytes(): ByteArray? {
         val context = options.context
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                context.contentResolver.loadThumbnail(data, Size(LIST_THUMBNAIL_PX, LIST_THUMBNAIL_PX), null)
-                    ?.let { report ->
-                        return java.io.ByteArrayOutputStream().also {
-                            report.compress(Bitmap.CompressFormat.JPEG, 95, it)
-                        }.toByteArray()
-                    }
-            } catch (_: Throwable) {}
-        }
 
         try {
             val albumId = getAlbumId(data, context)
@@ -141,7 +133,11 @@ class AudioCoverArtFetcher(
 
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Bitmap.Config.HARDWARE
+            } else {
+                Bitmap.Config.ARGB_8888
+            }
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     } catch (_: Throwable) {
@@ -201,8 +197,6 @@ class AudioCoverArtFetcher(
 
         /** Size used before Coil knows the slot; large enough to look right in any list row. */
         private const val DEFAULT_DECODE_PX = 384
-
-        private const val LIST_THUMBNAIL_PX = 512
 
         private val AUDIO_EXTENSIONS = setOf(
             "mp3", "flac", "m4a", "aac", "ogg", "opus", "wav",

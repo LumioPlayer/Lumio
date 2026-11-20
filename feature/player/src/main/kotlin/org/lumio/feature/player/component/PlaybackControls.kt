@@ -1,5 +1,7 @@
 package org.lumio.feature.player.component
 
+import android.content.Context
+import android.os.BatteryManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -17,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,6 +52,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryFull
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.material.icons.filled.Bluetooth
@@ -93,9 +100,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.slider.LumioThinSlider
 import org.lumio.core.designsystem.component.player.PlayPauseMorphIcon
@@ -180,6 +194,37 @@ fun PlaybackControls(
     var isAudioTrackMenuOpen by remember { mutableStateOf(false) }
     var isSubtitleMenuOpen by remember { mutableStateOf(false) }
     var isAspectRatioMenuOpen by remember { mutableStateOf(false) }
+
+    var currentTime by remember { mutableStateOf("") }
+    var batteryPercent by remember { mutableIntStateOf(-1) }
+    var isBatteryCharging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        while (isActive) {
+            currentTime = timeFormat.format(Date())
+            if (batteryManager != null) {
+                batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                val status = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS)
+                isBatteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+            }
+            delay(5000L)
+        }
+    }
+
+    val batteryIcon = when {
+        isBatteryCharging -> Icons.Default.BatteryChargingFull
+        batteryPercent in 0..15 -> Icons.Default.BatteryAlert
+        else -> Icons.Default.BatteryFull
+    }
+
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+    val dockButtonSize = if (isPortrait) 34.dp else 38.dp
+    val dockIconSize = if (isPortrait) 18.dp else 20.dp
+    val dockPadding = if (isPortrait) 2.dp else 4.dp
 
     val isAnyMenuOpen = isAudioTrackMenuOpen || isSubtitleMenuOpen || isAspectRatioMenuOpen
 
@@ -276,17 +321,56 @@ fun PlaybackControls(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val resolution = uiState.mediaItem?.formattedResolution
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val resolution = uiState.mediaItem?.formattedResolution
                         if (!resolution.isNullOrBlank()) {
                             Text(
                                 text = resolution,
                                 style = LumioTheme.typography.labelSmall,
                                 color = VideoOverlayAccent,
                             )
+                        }
+
+                        if (currentTime.isNotBlank()) {
+                            if (!resolution.isNullOrBlank()) {
+                                Text(
+                                    text = "•",
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.4f),
+                                )
+                            }
+                            Text(
+                                text = currentTime,
+                                style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
+
+                        if (batteryPercent >= 0) {
+                            Text(
+                                text = "•",
+                                style = LumioTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.4f),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = batteryIcon,
+                                    contentDescription = "Battery",
+                                    tint = if (isBatteryCharging) VideoOverlayAccent else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "$batteryPercent%",
+                                    style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = Color.White.copy(alpha = 0.85f),
+                                )
+                            }
                         }
                     }
                 }
@@ -309,23 +393,7 @@ fun PlaybackControls(
                         )
                     }
 
-                    IconButton(
-                        onClick = {
-                            if (uiState.isCastingMedia || uiState.isExternalDisplayConnected) {
-                                onShowSheet(ActiveSheet.SCREENCAST)
-                            } else {
-                                onCastClick()
-                            }
-                        },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cast,
-                            contentDescription = "Cast",
-                            tint = if (uiState.isCastingMedia || uiState.isExternalDisplayConnected) VideoOverlayAccent else Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    ScreencastButton(modifier = Modifier.size(36.dp))
 
                     IconButton(
                         onClick = { onShowSheet(ActiveSheet.MORE_OPTIONS) },
@@ -545,8 +613,9 @@ fun PlaybackControls(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (isPortrait) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                             .padding(horizontal = LumioTheme.spacing.space4),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = if (isPortrait) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // Cluster 1: Dynamic Customizable Quick-Action Bar
@@ -558,7 +627,7 @@ fun PlaybackControls(
                                 shadowElevation = 6.dp,
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = dockPadding, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     uiState.quickActions.forEachIndexed { index, action ->
@@ -583,13 +652,13 @@ fun PlaybackControls(
                                                             onToggleSubtitles()
                                                         }
                                                     },
-                                                    modifier = Modifier.size(38.dp),
+                                                    modifier = Modifier.size(dockButtonSize),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.ClosedCaption,
                                                         contentDescription = if (hasSubtitle) "Turn Subtitles Off" else "Turn Subtitles On",
                                                         tint = if (hasSubtitle) VideoOverlayAccent else Color.White.copy(alpha = 0.55f),
-                                                        modifier = Modifier.size(20.dp),
+                                                        modifier = Modifier.size(dockIconSize),
                                                     )
                                                 }
 
@@ -735,13 +804,13 @@ fun PlaybackControls(
                                             Box {
                                                 IconButton(
                                                     onClick = { isAudioTrackMenuOpen = true },
-                                                    modifier = Modifier.size(38.dp),
+                                                    modifier = Modifier.size(dockButtonSize),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Audiotrack,
                                                         contentDescription = "Audio Tracks",
                                                         tint = if (hasMultiAudio) VideoOverlayAccent else Color.White,
-                                                        modifier = Modifier.size(20.dp),
+                                                        modifier = Modifier.size(dockIconSize),
                                                     )
                                                 }
 
@@ -865,7 +934,7 @@ fun PlaybackControls(
                                             val isCustomSpeed = uiState.playbackSpeed != 1.0f
                                             TextButton(
                                                 onClick = { onShowSheet(ActiveSheet.SPEED) },
-                                                modifier = Modifier.height(38.dp),
+                                                modifier = Modifier.height(dockButtonSize),
                                                 contentPadding = PaddingValues(horizontal = 8.dp),
                                             ) {
                                                 Text(
@@ -884,7 +953,7 @@ fun PlaybackControls(
                                             }
                                             TextButton(
                                                 onClick = onToggleABRepeat,
-                                                modifier = Modifier.height(38.dp),
+                                                modifier = Modifier.height(dockButtonSize),
                                                 contentPadding = PaddingValues(horizontal = 8.dp),
                                             ) {
                                                 Text(
@@ -897,13 +966,13 @@ fun PlaybackControls(
                                         PlayerQuickAction.EQUALIZER -> {
                                             IconButton(
                                                 onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
-                                                modifier = Modifier.size(38.dp),
+                                                modifier = Modifier.size(dockButtonSize),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.GraphicEq,
                                                     contentDescription = "Equalizer",
                                                     tint = VideoOverlayAccent,
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(dockIconSize),
                                                 )
                                             }
                                         }
@@ -911,26 +980,26 @@ fun PlaybackControls(
                                             val isTimerActive = uiState.sleepTimerRemainingMinutes != null
                                             IconButton(
                                                 onClick = { onShowSheet(ActiveSheet.SLEEP_TIMER) },
-                                                modifier = Modifier.size(38.dp),
+                                                modifier = Modifier.size(dockButtonSize),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Timer,
                                                     contentDescription = "Sleep Timer",
                                                     tint = if (isTimerActive) VideoOverlayAccent else Color.White,
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(dockIconSize),
                                                 )
                                             }
                                         }
                                         PlayerQuickAction.LOCK -> {
                                             IconButton(
                                                 onClick = onToggleLock,
-                                                modifier = Modifier.size(38.dp),
+                                                modifier = Modifier.size(dockButtonSize),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Lock,
                                                     contentDescription = "Lock",
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(dockIconSize),
                                                 )
                                             }
                                         }
@@ -940,32 +1009,33 @@ fun PlaybackControls(
                                                 currentMode = uiState.resizeMode,
                                                 onSelectMode = onSelectResizeMode,
                                                 onCycleMode = onCycleResizeMode,
+                                                buttonHeight = dockButtonSize,
                                                 onMenuOpenChange = { isAspectRatioMenuOpen = it },
                                             )
                                         }
                                         PlayerQuickAction.SCREENSHOT -> {
                                             IconButton(
                                                 onClick = onTakeScreenshot,
-                                                modifier = Modifier.size(38.dp),
+                                                modifier = Modifier.size(dockButtonSize),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.CameraAlt,
                                                     contentDescription = "Screenshot",
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(dockIconSize),
                                                 )
                                             }
                                         }
                                         PlayerQuickAction.AUDIO_MODE -> {
                                             IconButton(
                                                 onClick = onToggleAudioMode,
-                                                modifier = Modifier.size(38.dp),
+                                                modifier = Modifier.size(dockButtonSize),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Headphones,
                                                     contentDescription = "Audio-Only Mode",
                                                     tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(dockIconSize),
                                                 )
                                             }
                                         }
@@ -988,13 +1058,14 @@ fun PlaybackControls(
                             shadowElevation = 6.dp,
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = dockPadding, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 AspectRatioMenuButton(
                                     currentMode = uiState.resizeMode,
                                     onSelectMode = onSelectResizeMode,
                                     onCycleMode = onCycleResizeMode,
+                                    buttonHeight = dockButtonSize,
                                     onMenuOpenChange = { isAspectRatioMenuOpen = it },
                                 )
 
@@ -1007,13 +1078,13 @@ fun PlaybackControls(
 
                                 IconButton(
                                     onClick = onToggleOrientation,
-                                    modifier = Modifier.size(38.dp),
+                                    modifier = Modifier.size(dockButtonSize),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ScreenRotation,
                                         contentDescription = "Rotate Screen",
                                         tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(dockIconSize),
                                     )
                                 }
 
@@ -1048,13 +1119,13 @@ fun PlaybackControls(
                                                 android.util.Log.w("PlaybackControls", "Failed to enter PiP: ${e.message}")
                                             }
                                         },
-                                        modifier = Modifier.size(38.dp),
+                                        modifier = Modifier.size(dockButtonSize),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.PictureInPicture,
                                             contentDescription = "Picture in Picture",
                                             tint = Color.White,
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(dockIconSize),
                                         )
                                     }
                                 }
@@ -1293,6 +1364,7 @@ private fun AspectRatioMenuButton(
     onSelectMode: (VideoResizeMode) -> Unit,
     onCycleMode: () -> Unit = {},
     modifier: Modifier = Modifier,
+    buttonHeight: androidx.compose.ui.unit.Dp = 36.dp,
     onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -1316,7 +1388,7 @@ private fun AspectRatioMenuButton(
             color = Color.Transparent,
             border = null,
             modifier = Modifier
-                .height(36.dp)
+                .height(buttonHeight)
                 .combinedClickable(
                     onClick = { onCycleMode() },
                     onLongClick = { showMenu = true },

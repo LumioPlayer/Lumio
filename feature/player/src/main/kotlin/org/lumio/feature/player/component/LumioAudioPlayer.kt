@@ -259,20 +259,19 @@ fun LumioAudioPlayer(
 
     val isDark = LumioTheme.colors.background.luminance() < 0.5f
     val backgroundBrush = if (isDark) {
-        // Pristine OLED backdrop with a soft, subtle ambient tint at the top app bar
+        // Pristine backdrop with subtle ambient glow easing into background
         Brush.verticalGradient(
-            0.0f to animatedDominant.copy(alpha = 0.16f),
-            0.25f to animatedSecondary.copy(alpha = 0.06f),
-            0.55f to Color.Transparent,
-            1.0f to Color.Transparent,
+            0.0f to animatedDominant.copy(alpha = 0.22f),
+            0.30f to animatedSecondary.copy(alpha = 0.08f),
+            0.65f to LumioTheme.colors.background.copy(alpha = 0.70f),
+            1.0f to LumioTheme.colors.background,
         )
     } else {
-        // Luminous modern light aesthetic with a soft ambient aura
         Brush.verticalGradient(
-            0.0f to animatedDominant.copy(alpha = 0.14f),
-            0.30f to animatedSecondary.copy(alpha = 0.05f),
-            0.60f to Color.Transparent,
-            1.0f to Color.Transparent,
+            0.0f to animatedDominant.copy(alpha = 0.18f),
+            0.30f to animatedSecondary.copy(alpha = 0.06f),
+            0.65f to LumioTheme.colors.background.copy(alpha = 0.70f),
+            1.0f to LumioTheme.colors.background,
         )
     }
 
@@ -406,6 +405,14 @@ fun LumioAudioPlayer(
             }
 
             val albumArtCard: @Composable (Modifier) -> Unit = { sizeModifier ->
+                val playingScale by animateFloatAsState(
+                    targetValue = if (uiState.isPlaying) 1.0f else 0.90f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    label = "artworkPlayingScale",
+                )
                 // 2A. Coordinated Album Art Card with Ambient Glow & Floating Side Volume Bar
                 Box(
                     modifier = Modifier
@@ -494,8 +501,8 @@ fun LumioAudioPlayer(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    scaleX = 1.35f
-                                    scaleY = 1.35f
+                                    scaleX = 1.35f * playingScale
+                                    scaleY = 1.35f * playingScale
                                 }
                                 .background(
                                     Brush.radialGradient(
@@ -515,7 +522,7 @@ fun LumioAudioPlayer(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    val artScale = (1f - (dragProgress * 0.18f)).coerceIn(0.80f, 1f)
+                                    val artScale = (1f - (dragProgress * 0.18f)).coerceIn(0.80f, 1f) * playingScale
                                     scaleX = artScale
                                     scaleY = artScale
                                 }
@@ -1473,14 +1480,17 @@ private fun AudioTimelineSection(
             val formattedDuration = remember(durSec) {
                 TimeFormatter.formatDuration(duration.inWholeMilliseconds)
             }
+            val timestampStyle = LumioTheme.typography.labelSmall.copy(
+                fontFeatureSettings = "tnum",
+            )
             Text(
                 text = formattedElapsed,
-                style = LumioTheme.typography.labelSmall,
+                style = timestampStyle,
                 color = LumioTheme.colors.onSurfaceVariant,
             )
             Text(
                 text = formattedDuration,
-                style = LumioTheme.typography.labelSmall,
+                style = timestampStyle,
                 color = LumioTheme.colors.onSurfaceVariant,
             )
         }

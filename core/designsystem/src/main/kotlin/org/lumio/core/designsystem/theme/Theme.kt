@@ -215,14 +215,14 @@ fun LumioTheme(
     val oledAdjustedPalette = remember(isDark, pureBlackOled, lumioPalette) {
         if (isDark && pureBlackOled) {
             lumioPalette.copy(
-                background = Color.Black,
-                surface = Color.Black,
-                surfaceContainerLowest = Color.Black,
-                surfaceContainerLow = Color(0xFF080808),
-                surfaceContainer = Color(0xFF111111),
+                background = Color(0xFF000000),
+                surface = Color(0xFF000000),
+                surfaceContainerLowest = Color(0xFF000000),
+                surfaceContainerLow = Color(0xFF0A0A0A),
+                surfaceContainer = Color(0xFF121212),
                 surfaceContainerHigh = Color(0xFF181818),
-                surfaceContainerHighest = Color(0xFF222222),
-                scrim = Color.Black,
+                surfaceContainerHighest = Color(0xFF262626),
+                scrim = Color(0xCC000000),
             )
         } else {
             lumioPalette

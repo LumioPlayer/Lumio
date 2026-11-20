@@ -3,8 +3,12 @@ package org.lumio.feature.library
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +75,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.core.designsystem.component.card.CardFormat
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.profile.CircularAvatarView
@@ -327,14 +332,16 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
-            // 1. Unboxed Profile Header (YouTube style: spacious, zero container box, no filler status)
+            // 1. Sleek Modern Media Profile Hub Header
             item(key = "profile_header") {
-                ProfileHeaderUnboxed(
+                ModernProfileHeader(
                     username = username,
                     avatarId = avatarId,
                     customAvatarUri = customAvatarUri,
-                    ringId = avatarFrameId,
+                    stats = stats,
                     onEditClick = { showEditProfileSheet = true },
+                    onCustomizeClick = onCustomizeClick,
+                    onSettingsClick = onSettingsClick,
                 )
             }
 
@@ -377,7 +384,7 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
-                            items(recentHistory, key = { it.id }) { item ->
+                            items(recentHistory, key = { it.id }, contentType = { "history_item" }) { item ->
                                 MediaCard(
                                     mediaItem = item,
                                     onClick = onPlayStream,
@@ -391,7 +398,7 @@ fun ProfileScreen(
                 }
             }
 
-            // 3. Collections Group (Exact SettingsScreen row height: 14dp padding, matched typography)
+            // 3. Collections Group (Playlists, Favorites, Watch History, Network Streams)
             item(key = "collections_group") {
                 ProfileSectionGroup(header = "Collections") {
                     ProfileRowItem(
@@ -414,39 +421,54 @@ fun ProfileScreen(
                         count = stats.historyCount,
                         onClick = onHistoryClick,
                     )
+                    ProfileDivider()
+                    ProfileRowItem(
+                        icon = Icons.Default.Language,
+                        title = "Network Streams",
+                        subtitle = "Live feeds, IPTV & direct links",
+                        onClick = onStreamClick,
+                    )
                 }
             }
 
-            // 4. Preferences Group (Exact SettingsScreen row height: 14dp padding, matched typography)
-            item(key = "preferences_group") {
-                val accentColorHex = preferences.appearance.customAccentColorHex ?: "#ACC7FF"
-                val accentColor = remember(accentColorHex) {
-                    runCatching { Color(android.graphics.Color.parseColor(accentColorHex)) }
-                        .getOrElse { Color(0xFFACC7FF) }
-                }
-
-                ProfileSectionGroup(header = "Preferences") {
-                    ProfileRowItem(
-                        icon = Icons.Default.Palette,
-                        title = "Customizer",
-                        subtitle = "Accent, folder & background palette",
-                        onClick = onCustomizeClick,
-                        trailingContent = {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor),
-                            )
-                        },
-                    )
-                    ProfileDivider()
-                    ProfileRowItem(
-                        icon = Icons.Default.Settings,
-                        title = "Settings",
-                        subtitle = "Playback, video, audio & gestures",
-                        onClick = onSettingsClick,
-                    )
+            item(key = "sikkim_footer") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 28.dp, bottom = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = "#MadeWith",
+                            style = LumioTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                letterSpacing = 0.5.sp,
+                            ),
+                            color = Color(0xFFE4E4E7),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Love",
+                            tint = Color(0xFF22C55E),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "InSikkim",
+                            style = LumioTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                letterSpacing = 0.5.sp,
+                            ),
+                            color = Color(0xFFE4E4E7),
+                        )
+                    }
                 }
             }
 
@@ -459,91 +481,133 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileHeaderUnboxed(
-    username: String,
-    avatarId: String,
-    customAvatarUri: String?,
-    ringId: String,
-    onEditClick: () -> Unit,
+private fun ProfileActionButton(
+    text: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val editInteractionSource = remember { MutableInteractionSource() }
-    val normalizedRingId = remember(ringId) { mapLegacyFrameId(ringId) }
-    val ringColor = when (normalizedRingId) {
-        "blue" -> LumioTheme.colors.primary
-        "silver" -> Color(0xFFD4D4D8)
-        "gold" -> Color(0xFFFFD700)
-        else -> Color.Transparent
-    }
-    val hasRing = normalizedRingId != "none"
-
-    Row(
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = LumioTheme.colors.surfaceContainerHigh,
         modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .tactilePressEffect(interactionSource, LumioMotion.ButtonPressScale),
     ) {
-        CircularAvatarView(
-            avatarId = avatarId,
-            customAvatarUri = customAvatarUri,
-            frameId = "none",
-            size = 68.dp,
-            showBorderRing = hasRing,
-            ringColor = ringColor,
-        )
-
-        Spacer(modifier = Modifier.width(18.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                text = username,
-                style = LumioTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
+                text = text,
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
                 ),
                 color = LumioTheme.colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Surface(
-                shape = CircleShape,
-                color = LumioTheme.colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = editInteractionSource,
-                        indication = null,
-                        onClick = onEditClick,
-                    )
-                    .tactilePressEffect(editInteractionSource, LumioMotion.ButtonPressScale),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Edit profile",
-                        style = LumioTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
-                        ),
-                        color = LumioTheme.colors.onSurface,
-                    )
-                }
-            }
         }
     }
 }
+
+@Composable
+private fun ModernProfileHeader(
+    username: String,
+    avatarId: String,
+    customAvatarUri: String?,
+    stats: LibraryStats,
+    onEditClick: () -> Unit,
+    onCustomizeClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .border(
+                        width = 2.dp,
+                        color = LumioTheme.colors.primary,
+                        shape = CircleShape,
+                    )
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularAvatarView(
+                    avatarId = avatarId,
+                    customAvatarUri = customAvatarUri,
+                    frameId = "none",
+                    size = 62.dp,
+                    showBorderRing = false,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = username,
+                    style = LumioTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                    ),
+                    color = LumioTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val subtitle = "Lumio Media Hub • ${stats.totalMediaCount} items in library"
+                Text(
+                    text = subtitle,
+                    style = LumioTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                    ),
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ProfileActionButton(
+                text = "Edit Profile",
+                onClick = onEditClick,
+                modifier = Modifier.weight(1f),
+            )
+            ProfileActionButton(
+                text = "Customizer",
+                onClick = onCustomizeClick,
+                modifier = Modifier.weight(1f),
+            )
+            ProfileActionButton(
+                text = "Settings",
+                onClick = onSettingsClick,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 
 @Composable
 private fun ProfileSectionGroup(
@@ -915,7 +979,7 @@ private fun EditProfileBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                items(ProfileIdentity.Presets, key = { it.id }) { preset ->
+                items(ProfileIdentity.Presets, key = { it.id }, contentType = { "preset_item" }) { preset ->
                     val isSelected = selectedAvatarId == preset.id && selectedCustomUri == null
                     val presetInteractionSource = remember { MutableInteractionSource() }
 

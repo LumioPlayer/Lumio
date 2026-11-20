@@ -155,18 +155,14 @@ fun Modifier.tactilePressEffect(
     label: String = "tactilePressScale",
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale = remember { Animatable(1f) }
-
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
-            scale.animateTo(pressedScale, LumioMotion.springPress())
-        } else if (scale.value != 1f) {
-            scale.animateTo(1f, LumioMotion.springPress())
-        }
-    }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = LumioMotion.springPress(),
+        label = label,
+    )
 
     return this.graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
+        scaleX = scale
+        scaleY = scale
     }
 }

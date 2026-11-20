@@ -17,13 +17,13 @@ val LumioShapes = Shapes(
 
 @Immutable
 data class LumioCustomShapes(
-    val indicator: Shape = RoundedCornerShape(4.dp),
-    val control: Shape = RoundedCornerShape(6.dp),
-    val mediaCard: Shape = RoundedCornerShape(6.dp),
-    val posterCard: Shape = RoundedCornerShape(6.dp),
-    val cardLarge: Shape = RoundedCornerShape(10.dp),
-    val sheet: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-    val dock: Shape = RoundedCornerShape(16.dp),
+    val indicator: Shape = RoundedCornerShape(2.dp),
+    val control: Shape = RoundedCornerShape(8.dp),
+    val mediaCard: Shape = RoundedCornerShape(0.dp),
+    val posterCard: Shape = RoundedCornerShape(0.dp),
+    val cardLarge: Shape = RoundedCornerShape(8.dp),
+    val sheet: Shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+    val dock: Shape = RoundedCornerShape(0.dp),
     val pill: Shape = RoundedCornerShape(9999.dp),
 )
 

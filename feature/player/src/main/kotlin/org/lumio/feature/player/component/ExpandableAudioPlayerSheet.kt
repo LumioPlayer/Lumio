@@ -146,9 +146,9 @@ fun ExpandableAudioPlayerSheet(
     viewModel: PlayerViewModel,
     hasBottomBar: Boolean,
     modifier: Modifier = Modifier,
-    useFloatingPill: Boolean = !hasBottomBar,
+    useFloatingPill: Boolean = false,
     isVisible: Boolean = true,
-    bottomBarHeight: Dp = 54.dp,
+    bottomBarHeight: Dp = 49.dp,
     onSearchClick: () -> Unit = {},
     onVideoModeRequested: ((MediaItem) -> Unit)? = null,
 ) {
@@ -163,7 +163,7 @@ fun ExpandableAudioPlayerSheet(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
 
-    val targetMiniHeight = if (hasBottomBar) 64.dp else 52.dp
+    val targetMiniHeight = 56.dp
     val animatedMiniHeightDp by animateDpAsState(
         targetValue = targetMiniHeight,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
@@ -174,23 +174,22 @@ fun ExpandableAudioPlayerSheet(
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
 
-    // Adaptive geometry morphing: Docked Bar (hasBottomBar) ↔ Floating Island (!hasBottomBar)
-    val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 18.dp
+    // Adaptive geometry: Docked Bar (hasBottomBar) ↔ Flush against navigation bar (!hasBottomBar)
+    val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 0.dp
     val animatedBottomMargin by animateDpAsState(
         targetValue = targetBottomMargin,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerBottomMargin",
     )
 
-    val targetCornerRadius = if (hasBottomBar) 0.dp else 26.dp
+    val targetCornerRadius = 0.dp
     val animatedCornerRadiusDp by animateDpAsState(
         targetValue = targetCornerRadius,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "miniPlayerCornerRadius",
     )
 
-    val screenWidthDp = configuration.screenWidthDp.dp
-    val targetHorizontalPadding = if (hasBottomBar) 0.dp else ((screenWidthDp - 264.dp).coerceAtLeast(16.dp) / 2)
+    val targetHorizontalPadding = 0.dp
     val animatedHorizontalPaddingDp by animateDpAsState(
         targetValue = targetHorizontalPadding,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
@@ -226,11 +225,7 @@ fun ExpandableAudioPlayerSheet(
 
         val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
         val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
-        // Shape and surface follow the structural mode (pill vs docked), never the transient
-        // docking offset, so the keyboard appearing cannot morph the pill into a bar.
-        val baseSurfaceColor = if (useFloatingPill) {
-            Color.Transparent
-        } else if (LumioTheme.cardGlassmorphism) {
+        val baseSurfaceColor = if (LumioTheme.cardGlassmorphism) {
             LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
         } else {
             LumioTheme.colors.surfaceContainerLow
@@ -240,7 +235,7 @@ fun ExpandableAudioPlayerSheet(
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = if (animatedCornerRadiusDp > 0.dp && useFloatingPill) lerp(8.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else 0.dp
+    val elevation = 0.dp
     val border: BorderStroke? = null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
@@ -367,7 +362,7 @@ fun ExpandableAudioPlayerSheet(
             color = containerColor,
             border = border,
             shadowElevation = elevation,
-            tonalElevation = if (animatedCornerRadiusDp > 0.dp) 2.dp else 0.dp,
+            tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Layer 1: Full Audio Player

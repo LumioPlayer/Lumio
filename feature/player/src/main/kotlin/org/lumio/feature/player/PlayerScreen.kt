@@ -42,7 +42,10 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
+import org.lumio.core.designsystem.theme.LumioCyan
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.ZoomIn
@@ -141,6 +144,7 @@ import org.lumio.feature.player.component.AudioQualityBadge
 import org.lumio.feature.player.component.AudioTrackSheet
 import org.lumio.feature.player.component.ChannelListSheet
 import org.lumio.feature.player.component.CastRemotePanel
+import org.lumio.feature.player.component.CastRemoteSheet
 import org.lumio.feature.player.component.GestureOverlay
 import org.lumio.feature.player.component.LumioAudioPlayer
 import org.lumio.feature.player.component.LyricsSheet
@@ -514,7 +518,14 @@ fun PlayerRoute(
                             scrubPositionMs = null
                         }
                         PlayerAction.ToggleDebugOverlay -> viewModel.toggleDebugOverlay()
-                        PlayerAction.ToggleAudioMode -> viewModel.toggleAudioMode()
+                        PlayerAction.ToggleAudioMode -> {
+                            viewModel.toggleAudioMode()
+                            if (onAudioModeMinimized != null) {
+                                onAudioModeMinimized()
+                            } else {
+                                handleBack()
+                            }
+                        }
                         PlayerAction.DeleteClick -> executeDelete()
                         PlayerAction.ToggleABRepeat -> viewModel.toggleABRepeat()
                         PlayerAction.ResumePlayback -> viewModel.resumePlayback()
@@ -744,7 +755,15 @@ fun PlayerRoute(
                     onToggleStats = viewModel::toggleDebugOverlay,
                     onTakeScreenshot = { viewModel.captureScreenshot(context) },
                     onToggleQuickAction = viewModel::toggleQuickAction,
-                    onToggleAudioMode = viewModel::toggleAudioMode,
+                    onToggleAudioMode = {
+                        viewModel.dismissSheet()
+                        viewModel.toggleAudioMode()
+                        if (onAudioModeMinimized != null) {
+                            onAudioModeMinimized()
+                        } else {
+                            handleBack()
+                        }
+                    },
                     onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
                     // The Cast SDK owns discovery and session control through its own
                     // chooser/controller dialogs, opened from the sheet's Cast tile.
@@ -827,6 +846,15 @@ fun PlayerScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var doubleTapFeedback by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
+    var lastDoubleTapDirection by remember { mutableStateOf<Boolean?>(null) }
+    var lastDoubleTapSeconds by remember { mutableStateOf(10) }
+
+    LaunchedEffect(doubleTapFeedback) {
+        doubleTapFeedback?.let { (isForward, seconds) ->
+            lastDoubleTapDirection = isForward
+            lastDoubleTapSeconds = seconds
+        }
+    }
     var doubleTapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var isFastForwardingActive by remember { mutableStateOf(false) }
     var speedBeforeFastForward by remember { mutableStateOf(1.0f) }
@@ -1112,7 +1140,7 @@ fun PlayerScreen(
                     Box(
                         modifier = scaledVideoModifier
                             .fillMaxSize()
-                            .background(Color.Black),
+                            .background(Color(0xFF050505)),
                         contentAlignment = Alignment.Center,
                     ) {
                         val artworkUri = uiState.mediaItem?.path?.ifBlank { uiState.mediaItem?.uri } ?: uiState.mediaItem?.uri ?: ""
@@ -1126,7 +1154,7 @@ fun PlayerScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .alpha(0.22f)
+                                    .alpha(0.28f)
                                     .blur(32.dp),
                             )
                         }
@@ -1137,17 +1165,102 @@ fun PlayerScreen(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color.Black.copy(alpha = 0.65f),
-                                            Color.Black.copy(alpha = 0.88f),
+                                            Color(0xFF050505).copy(alpha = 0.70f),
+                                            Color(0xFF050505).copy(alpha = 0.92f),
                                         ),
                                     ),
                                 ),
                         )
 
-                        CastRemotePanel(
-                            uiState = uiState,
-                            onAction = onAction,
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, LumioCyan.copy(alpha = 0.40f)),
+                                modifier = Modifier.padding(bottom = 20.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CastConnected,
+                                        contentDescription = null,
+                                        tint = LumioCyan,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Casting to ${uiState.castDeviceName ?: "TV"}",
+                                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.72f)
+                                    .widthIn(max = 380.dp)
+                                    .aspectRatio(16f / 9f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = 1.12f
+                                            scaleY = 1.12f
+                                        }
+                                        .background(
+                                            Brush.radialGradient(
+                                                colors = listOf(
+                                                    LumioCyan.copy(alpha = 0.25f),
+                                                    Color.Transparent,
+                                                ),
+                                            ),
+                                        ),
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = LumioTheme.colors.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, LumioCyan.copy(alpha = 0.35f)),
+                                    shadowElevation = 8.dp,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    if (artworkUri.isNotBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(LocalContext.current)
+                                                .data(artworkUri)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = uiState.mediaItem?.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Cast,
+                                                contentDescription = null,
+                                                tint = LumioCyan.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(48.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
                     key(uiState.videoSurfaceGeneration) {
@@ -1457,8 +1570,15 @@ fun PlayerScreen(
         }
 
         // Layer 3: Controls Overlay
-        if (!isInPip && !uiState.isCastingMedia) {
-            PlaybackControls(
+        if (!isInPip) {
+            if (uiState.isCastingMedia) {
+                CastRemoteSheet(
+                    uiState = uiState,
+                    onAction = onAction,
+                    onDismiss = { onAction(PlayerAction.Back) },
+                )
+            } else {
+                PlaybackControls(
                 uiState = uiState,
                 positionStream = positionStream,
                 positionProvider = positionProvider,
@@ -1508,6 +1628,7 @@ fun PlayerScreen(
                 onToggleSubtitles = { onAction(PlayerAction.ToggleSubtitles) },
                 onUserInteraction = { onAction(PlayerAction.ResetControlsHide) },
             )
+            }
         }
 
         // Layer 3.4: YouTube-Style 2.0x Fast Forward Pill
@@ -1845,18 +1966,20 @@ fun PlayerScreen(
         }
 
         // YouTube-style curved side ripple background
+        val isDoubleTapForward = (doubleTapFeedback?.first ?: lastDoubleTapDirection) == true
+        val doubleTapSeconds = doubleTapFeedback?.second ?: lastDoubleTapSeconds
+
         AnimatedVisibility(
             visible = doubleTapFeedback != null && !isInPip,
             enter = fadeIn(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
             exit = fadeOut(tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            val isForward = doubleTapFeedback?.first == true
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val cx = if (isForward) size.width else 0f
+                        val cx = if (isDoubleTapForward) size.width else 0f
                         val cy = size.height / 2f
                         val radius = size.height * 0.55f
                         drawCircle(
@@ -1891,32 +2014,30 @@ fun PlayerScreen(
                 targetScale = 0.85f,
             ) + fadeOut(tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
             modifier = Modifier
-                .align(if (doubleTapFeedback?.first == true) Alignment.CenterEnd else Alignment.CenterStart)
+                .align(if (isDoubleTapForward) Alignment.CenterEnd else Alignment.CenterStart)
                 .padding(horizontal = 48.dp),
         ) {
-            doubleTapFeedback?.let { (isForward, seconds) ->
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.50f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                    shadowElevation = 0.dp,
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.50f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                shadowElevation = 0.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        CascadingSeekChevrons(isForward = isForward)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${if (isForward) "+" else "-"}${seconds}s",
-                            color = Color.White,
-                            style = LumioTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp,
-                            ),
-                        )
-                    }
+                    CascadingSeekChevrons(isForward = isDoubleTapForward)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${if (isDoubleTapForward) "+" else "-"}${doubleTapSeconds}s",
+                        color = Color.White,
+                        style = LumioTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                        ),
+                    )
                 }
             }
         }

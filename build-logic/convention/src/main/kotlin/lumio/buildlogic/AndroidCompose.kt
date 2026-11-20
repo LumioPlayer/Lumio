@@ -15,10 +15,16 @@ internal fun Project.configureAndroidCompose(
         }
     }
 
+    val stabilityConfigFile = rootProject.file("compose-stability.conf").absolutePath
+
     tasks.withType<KotlinCompile>().configureEach {
         compilerOptions {
             freeCompilerArgs.addAll(
                 "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+                "-P",
+                "plugin:androidx.compose.compiler.plugins.kotlin:stabilityConfigurationPath=$stabilityConfigFile",
+                "-P",
+                "plugin:androidx.compose.compiler.plugins.kotlin:featureFlag=StrongSkipping",
             )
         }
     }

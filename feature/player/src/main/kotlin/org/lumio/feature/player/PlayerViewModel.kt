@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.NonCancellable
@@ -28,6 +30,7 @@ import org.lumio.core.model.media.Lyrics
 import org.lumio.core.model.media.MediaItem
 import org.lumio.feature.player.cast.CastPlaybackManager
 import org.lumio.feature.player.cast.CastSessionEndEvent
+import org.lumio.feature.player.model.PlayerAction
 import org.lumio.core.model.playback.ActiveDecoder
 import org.lumio.core.model.playback.DecoderPriority
 import org.lumio.core.model.playback.PlaybackPosition
@@ -66,6 +69,10 @@ class PlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context? = null,
 ) : ViewModel() {
 
+    private var pendingCastSeekTargetMs: Long? = null
+    private var preSeekCastPositionMs: Long = 0L
+    private var castSeekTimeoutMs: Long = 0L
+
     private val _uiState = MutableStateFlow(
         PlayerUiState(
             mediaItem = playbackEngine.currentMedia.value,
@@ -84,6 +91,21 @@ class PlayerViewModel @Inject constructor(
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
     val positionStream: StateFlow<Duration> = playbackEngine.position
+
+    val isAudioActive: StateFlow<Boolean> = _uiState.map { state ->
+        state.mediaItem != null && (state.forceAudioMode || state.mediaItem?.isAudio == true)
+    }.distinctUntilChanged().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = _uiState.value.mediaItem != null && (_uiState.value.forceAudioMode || _uiState.value.mediaItem?.isAudio == true)
+    )
+
+    val isCastingMedia: StateFlow<Boolean> = _uiState.map { it.isCastingMedia }
+        .distinctUntilChanged().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = _uiState.value.isCastingMedia
+        )
 
     private var _externalSubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
     private var _secondarySubtitleCues: List<org.lumio.media.subtitles.SubtitleCue> = emptyList()
@@ -514,12 +536,25 @@ class PlayerViewModel @Inject constructor(
                     RemotePlaybackSnapshot(isPlaying, posMs, durMs, isBuffering, volume)
                 }.collect { remote ->
                     if (_uiState.value.isCastingMedia) {
-                        _uiState.update {
-                            it.copy(
+                        _uiState.update { currentState ->
+                            val target = pendingCastSeekTargetMs
+                            val now = System.currentTimeMillis()
+                            val isSeekPending = target != null && now <= castSeekTimeoutMs &&
+                                if (target >= preSeekCastPositionMs) {
+                                    remote.positionMs < target
+                                } else {
+                                    remote.positionMs > target
+                                }
+                            if (!isSeekPending) {
+                                pendingCastSeekTargetMs = null
+                            }
+                            val effectivePosition = if (isSeekPending) currentState.currentPosition else remote.positionMs.milliseconds
+
+                            currentState.copy(
                                 isRemotePlaying = remote.isPlaying,
                                 isRemoteBuffering = remote.isBuffering,
-                                currentPosition = remote.positionMs.milliseconds,
-                                duration = if (remote.durationMs > 0) remote.durationMs.milliseconds else it.duration,
+                                currentPosition = effectivePosition,
+                                duration = if (remote.durationMs > 0) remote.durationMs.milliseconds else currentState.duration,
                                 // The TV's volume, so the remote slider matches what is
                                 // actually audible even when it was changed on the TV.
                                 systemVolume = remote.volume,
@@ -1123,8 +1158,14 @@ class PlayerViewModel @Inject constructor(
 
     fun seekTo(position: Duration, fastSync: Boolean = false) {
         if (_uiState.value.isCastingMedia) {
+            val targetMs = position.inWholeMilliseconds
+            preSeekCastPositionMs = _uiState.value.currentPosition.inWholeMilliseconds
+            pendingCastSeekTargetMs = targetMs
+            castSeekTimeoutMs = System.currentTimeMillis() + 2500L
             _uiState.update { it.copy(currentPosition = position) }
-            castPlaybackManager?.seekTo(position.inWholeMilliseconds)
+            if (!fastSync) {
+                castPlaybackManager?.seekTo(targetMs)
+            }
             return
         }
         _uiState.update { it.copy(currentPosition = position, error = null) }
@@ -1153,15 +1194,12 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setSpeed(speed: Float) {
-        // The Default Media Receiver exposes only a toggle menu, not arbitrary rates, and the
-        // local engine is paused while casting. Clamp to the rates the receiver accepts.
-        val effective = if (_uiState.value.isCastingMedia) {
-            if (speed > 1.0f) 2.0f else 1.0f
+        if (_uiState.value.isCastingMedia) {
+            castPlaybackManager?.setPlaybackRate(speed)
         } else {
-            speed
+            playbackEngine.setSpeed(speed)
         }
-        if (!_uiState.value.isCastingMedia) playbackEngine.setSpeed(effective)
-        _uiState.update { it.copy(playbackSpeed = effective) }
+        _uiState.update { it.copy(playbackSpeed = speed) }
     }
 
     fun selectAudioTrack(trackId: String) {
@@ -1934,6 +1972,12 @@ class PlayerViewModel @Inject constructor(
         val cpm = castPlaybackManager ?: return
         if (!cpm.isCastConnected.value) return
 
+        val codecCheck = cpm.checkCodecSupport(item)
+        if (codecCheck is CastPlaybackManager.CodecSupportResult.Unsupported) {
+            _uiState.update { it.copy(subtitleNotificationMessage = codecCheck.reason) }
+            return
+        }
+
         val currentPosMs = playbackEngine.position.value.inWholeMilliseconds
         val isEnginePlaying = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true
         val wasPlaying = _uiState.value.isPlaying || isEnginePlaying || cpm.isRemotePlaying.value
@@ -1946,7 +1990,13 @@ class PlayerViewModel @Inject constructor(
             // A cast load always starts by buffering on the receiver; seed the flag so the
             // companion view shows progress before the first status callback lands.
             _uiState.update {
-                it.copy(isCastingMedia = true, isRemotePlaying = wasPlaying, isRemoteBuffering = true)
+                it.copy(
+                    isCastingMedia = true,
+                    isRemotePlaying = wasPlaying,
+                    isRemoteBuffering = true,
+                    systemVolume = cpm.remoteVolume.value,
+                    isMuted = cpm.remoteVolume.value <= 0.001f,
+                )
             }
         } else {
             // The local streaming server could not bind (no LAN address, or the receiver is
@@ -2118,6 +2168,7 @@ class PlayerViewModel @Inject constructor(
             it.copy(
                 seekPreviewPosition = position,
                 seekPreviewDeltaMs = deltaMs,
+                currentPosition = if (it.isCastingMedia) position else it.currentPosition,
                 isControlsVisible = if (deltaMs != null) false else it.isControlsVisible,
             )
         }
@@ -2125,7 +2176,7 @@ class PlayerViewModel @Inject constructor(
             cancelControlsHide()
         }
 
-        if (liveFrame) {
+        if (liveFrame && !_uiState.value.isCastingMedia) {
             if (!isSeekInFlight) {
                 isSeekInFlight = true
                 playbackEngine.seekTo(position, fastSync = true)
@@ -2638,6 +2689,28 @@ class PlayerViewModel @Inject constructor(
 
     fun removeQueueItem(index: Int) {
         playbackEngine.removeQueueItem(index)
+    }
+
+    fun handleAction(action: PlayerAction) {
+        when (action) {
+            is PlayerAction.SeekTo -> seekTo(action.position)
+            is PlayerAction.SeekBy -> seekBy(action.delta)
+            is PlayerAction.SeekByFast -> seekBy(action.delta, action.fast)
+            PlayerAction.TogglePlayPause -> togglePlayPause()
+            PlayerAction.PlayNext -> playNext()
+            PlayerAction.PlayPrevious -> playPrevious()
+            PlayerAction.ToggleLock -> toggleLock()
+            is PlayerAction.ShowSheet -> showSheet(action.sheet)
+            is PlayerAction.SetSpeed -> setSpeed(action.speed)
+            PlayerAction.ToggleMute -> toggleMute()
+            is PlayerAction.SetVolume -> setSystemVolume(action.fraction)
+            PlayerAction.StartCasting -> startCastingCurrentMedia()
+            PlayerAction.StopCasting -> stopCasting()
+            is PlayerAction.SelectSubtitleTrack -> selectSubtitleTrack(action.trackId)
+            is PlayerAction.SelectAudioTrack -> selectAudioTrack(action.trackId)
+            is PlayerAction.SetSleepTimer -> setSleepTimer(action.minutes)
+            else -> {}
+        }
     }
 
     public override fun onCleared() {

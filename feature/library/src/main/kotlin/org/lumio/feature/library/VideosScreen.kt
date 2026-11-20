@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -15,6 +16,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import org.lumio.core.designsystem.component.topbar.TranslucentStatusBarScrim
+import org.lumio.core.designsystem.component.topbar.rememberScrollDrivenBarState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -303,6 +312,7 @@ fun VideosRoute(
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onPlayAsAudio: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    onScrollBarsVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: VideosViewModel = hiltViewModel(),
 ) {
@@ -344,6 +354,7 @@ fun VideosRoute(
         onMediaDetailsClick = onMediaDetailsClick,
         onPlayAsAudio = onPlayAsAudio,
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
+        onScrollBarsVisibilityChanged = onScrollBarsVisibilityChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, items ->
             viewModel.addMultipleToPlaylist(playlist.id, items.map { it.id })
@@ -390,6 +401,7 @@ fun VideosScreen(
     onMediaDetailsClick: (MediaItem) -> Unit,
     onPlayAsAudio: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    onScrollBarsVisibilityChanged: (Boolean) -> Unit = {},
     onDeleteMediaItem: (MediaItem) -> Unit,
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
@@ -397,6 +409,34 @@ fun VideosScreen(
     onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val isAtTop by remember(viewMode) {
+        derivedStateOf {
+            if (viewMode == "LIST" || viewMode == "DETAILED") {
+                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            } else {
+                gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+            }
+        }
+    }
+    val isScrolled by remember(viewMode) {
+        derivedStateOf {
+            if (viewMode == "LIST" || viewMode == "DETAILED") {
+                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            } else {
+                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
+            }
+        }
+    }
+
+    var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+
+    val scrollDrivenState = rememberScrollDrivenBarState(
+        forceVisible = isAtTop || selectedItemIds.isNotEmpty() || isSearchActive,
+        onVisibilityChange = onScrollBarsVisibilityChanged,
+    )
+
     val streamsIconOffsetX = remember(fromFolders) {
         Animatable(if (fromFolders) -48f else 0f)
     }
@@ -413,7 +453,6 @@ fun VideosScreen(
 
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
-    var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     val context = LocalContext.current
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -441,8 +480,6 @@ fun VideosScreen(
     }
 
     val isSelectionActive = selectedItemIds.isNotEmpty()
-    var isSearchActive by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val displayedVideos = remember(videos, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
@@ -635,143 +672,32 @@ fun VideosScreen(
         )
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-        if (selectedItemIds.isNotEmpty()) {
-            MultiSelectTopBar(
-                selectedCount = selectedItemIds.size,
-                totalCount = videos.size,
-                onClearSelection = { selectedItemIds = emptySet() },
-                onToggleSelectAll = {
-                    selectedItemIds = if (selectedItemIds.size == videos.size) emptySet() else videos.map { it.id }.toSet()
-                },
-                onShare = {
-                    val selected = videos.filter { it.id in selectedItemIds }
-                    shareMediaItems(context, selected)
-                    selectedItemIds = emptySet()
-                },
-                onAddToPlaylist = {
-                    batchPlaylistTargetItems = videos.filter { it.id in selectedItemIds }
-                },
-                onDelete = {
-                    val selected = videos.filter { it.id in selectedItemIds }
-                    onDeleteMediaItems(selected)
-                    selectedItemIds = emptySet()
-                },
-            )
-        } else {
-            LumioTopBar(
-                title = "Videos",
-                subtitle = "${videos.size} videos",
-                isSearchActive = isSearchActive,
-                searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
-                onSearchActiveChange = { isSearchActive = it },
-                searchPlaceholder = "Search videos & folders...",
-                onSearchImeAction = {
-                    if (searchQuery.isNotBlank()) {
-                        onSearchClick(searchQuery)
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onStreamClick,
-                        modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = "Network Streams",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topBarHeightDp = statusBarTopDp + 64.dp
+    val density = LocalDensity.current
+    val topBarHeightPx = with(density) { topBarHeightDp.toPx() }
 
-                    IconButton(
-                        onClick = { isSearchActive = true },
-                        modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search Videos",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
+    val isTopBarVisible = scrollDrivenState.isBarsVisible || isSelectionActive || isSearchActive || searchQuery.isNotBlank()
+    val topBarTranslationY by animateFloatAsState(
+        targetValue = if (isTopBarVisible) 0f else -topBarHeightPx,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "topBarTranslation",
+    )
 
-                    IconButton(
-                        onClick = {
-                            val nextMode = when (viewMode) {
-                                "GRID" -> "LIST"
-                                "LIST" -> "DETAILED"
-                                else -> "GRID"
-                            }
-                            onViewModeChange(nextMode)
-                        },
-                    ) {
-                        val icon = when (viewMode) {
-                            "LIST" -> Icons.AutoMirrored.Filled.ViewList
-                            "DETAILED" -> Icons.Default.ViewStream
-                            else -> Icons.Default.GridView
-                        }
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = "View Mode",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
-                },
-            )
-        }
-
-        // Search in All Media Library Bridge Banner (VLC style)
-        if (isSearchActive && searchQuery.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = LumioTheme.colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
-                    .clickable { onSearchClick(searchQuery) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = LumioTheme.colors.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Search for \"$searchQuery\" in all library",
-                            style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = LumioTheme.colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = LumioTheme.colors.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollDrivenState.nestedScrollConnection),
+    ) {
+        // Layer 1: Scrollable content (never remeasures on top bar animation)
         if (isLoading && displayedVideos.isEmpty()) {
-            MediaListItemSkeleton()
+            MediaListItemSkeleton(modifier = Modifier.padding(top = topBarHeightDp))
         } else if (displayedVideos.isEmpty()) {
             val emptySubtitle = if (isSearchActive && searchQuery.isNotBlank()) "No videos matching '$searchQuery'" else "No videos found on this device."
             EmptyState(
                 title = "No Videos",
                 description = emptySubtitle,
+                modifier = Modifier.padding(top = topBarHeightDp),
             )
         } else {
             when (viewMode) {
@@ -779,16 +705,17 @@ fun VideosScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         state = listState,
-                        contentPadding = PaddingValues(bottom = listBottomPaddingDp),
+                        contentPadding = PaddingValues(top = topBarHeightDp, bottom = listBottomPaddingDp),
                     ) {
                         items(displayedVideos, key = { it.id }, contentType = { "media_list_item" }) { item ->
-                            MediaListItem(
-                                mediaItem = item,
+                            VideoItemRow(
+                                item = item,
+                                positions = positions,
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
+                                onMoreClick = onItemMoreClick,
                                 isSelected = item.id in selectedItemIds,
-                                onMoreClick = { onItemMoreClick(item) },
-                                position = positions.value[item.id],
+                                detailed = false,
                             )
                             HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
                         }
@@ -798,51 +725,220 @@ fun VideosScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         state = listState,
-                        contentPadding = PaddingValues(bottom = listBottomPaddingDp),
+                        contentPadding = PaddingValues(top = topBarHeightDp, bottom = listBottomPaddingDp),
                     ) {
                         items(displayedVideos, key = { it.id }, contentType = { "media_detailed_list_item" }) { item ->
-                            MediaDetailedListItem(
-                                mediaItem = item,
+                            VideoItemRow(
+                                item = item,
+                                positions = positions,
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
+                                onMoreClick = onItemMoreClick,
                                 isSelected = item.id in selectedItemIds,
-                                onMoreClick = { onItemMoreClick(item) },
-                                position = positions.value[item.id],
+                                detailed = true,
                             )
                             HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
+                        }
+                    }
+                }
+                "GRID_2" -> {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = topBarHeightDp + 8.dp,
+                            bottom = listBottomPaddingDp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(displayedVideos, key = { it.id }, contentType = { "media_card_grid2" }) { item ->
+                            VideoItemCard(
+                                item = item,
+                                positions = positions,
+                                onClick = onItemClick,
+                                onLongClick = onItemLongClick,
+                                onMoreClick = onItemMoreClick,
+                                isSelected = item.id in selectedItemIds,
+                                format = CardFormat.LANDSCAPE,
+                            )
                         }
                     }
                 }
                 else -> {
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Adaptive(160.dp),
+                        columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(
-                            start = LumioTheme.spacing.marginMobile,
-                            end = LumioTheme.spacing.marginMobile,
-                            top = 8.dp,
+                            top = topBarHeightDp + 2.dp,
                             bottom = listBottomPaddingDp,
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(displayedVideos, key = { it.id }, contentType = { "media_card" }) { item ->
-                            MediaCard(
-                                mediaItem = item,
+                            VideoItemCard(
+                                item = item,
+                                positions = positions,
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
-                                onMoreClick = { onItemMoreClick(item) },
+                                onMoreClick = onItemMoreClick,
                                 isSelected = item.id in selectedItemIds,
-                                format = CardFormat.LANDSCAPE,
-                                position = positions.value[item.id],
+                                format = CardFormat.SQUARE,
                             )
                         }
                     }
                 }
             }
         }
-    }
+
+        // Layer 2: Top bar overlay
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .graphicsLayer { translationY = topBarTranslationY }
+                .background(LumioTheme.colors.background),
+        ) {
+            if (isSelectionActive) {
+                MultiSelectTopBar(
+                    selectedCount = selectedItemIds.size,
+                    totalCount = videos.size,
+                    onClearSelection = { selectedItemIds = emptySet() },
+                    onToggleSelectAll = {
+                        selectedItemIds = if (selectedItemIds.size == videos.size) emptySet() else videos.map { it.id }.toSet()
+                    },
+                    onShare = {
+                        val selected = videos.filter { it.id in selectedItemIds }
+                        shareMediaItems(context, selected)
+                        selectedItemIds = emptySet()
+                    },
+                    onAddToPlaylist = {
+                        batchPlaylistTargetItems = videos.filter { it.id in selectedItemIds }
+                    },
+                    onDelete = {
+                        val selected = videos.filter { it.id in selectedItemIds }
+                        onDeleteMediaItems(selected)
+                        selectedItemIds = emptySet()
+                    },
+                )
+            } else {
+                LumioTopBar(
+                    title = "Videos",
+                    subtitle = "${videos.size} videos",
+                    isSearchActive = isSearchActive,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    onSearchActiveChange = { isSearchActive = it },
+                    searchPlaceholder = "Search videos & folders...",
+                    onSearchImeAction = {
+                        if (searchQuery.isNotBlank()) {
+                            onSearchClick(searchQuery)
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onStreamClick,
+                            modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = "Network Streams",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { isSearchActive = true },
+                            modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search Videos",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val nextMode = when (viewMode) {
+                                    "GRID" -> "GRID_2"
+                                    "GRID_2" -> "LIST"
+                                    "LIST" -> "DETAILED"
+                                    else -> "GRID"
+                                }
+                                onViewModeChange(nextMode)
+                            },
+                        ) {
+                            val icon = when (viewMode) {
+                                "GRID_2" -> Icons.Default.GridView
+                                "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                                "DETAILED" -> Icons.Default.ViewStream
+                                else -> Icons.Default.GridView
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = "View Mode",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (isSearchActive && searchQuery.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
+                        .clickable { onSearchClick(searchQuery) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Search for \"$searchQuery\" in all library",
+                                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = LumioTheme.colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Layer 3: TranslucentStatusBarScrim pinned at TopCenter
+        TranslucentStatusBarScrim(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         AnimatedVisibility(
             visible = selectedItemIds.isNotEmpty(),
@@ -876,4 +972,58 @@ fun VideosScreen(
             )
         }
     }
+}
+
+@Composable
+private fun VideoItemRow(
+    item: MediaItem,
+    positions: State<Map<String, PlaybackPosition>>,
+    onClick: (MediaItem) -> Unit,
+    onLongClick: ((MediaItem) -> Unit)?,
+    onMoreClick: (MediaItem) -> Unit,
+    isSelected: Boolean,
+    detailed: Boolean = false,
+) {
+    val position = positions.value[item.id]
+    if (detailed) {
+        MediaDetailedListItem(
+            mediaItem = item,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            isSelected = isSelected,
+            onMoreClick = { onMoreClick(item) },
+            position = position,
+        )
+    } else {
+        MediaListItem(
+            mediaItem = item,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            isSelected = isSelected,
+            onMoreClick = { onMoreClick(item) },
+            position = position,
+        )
+    }
+}
+
+@Composable
+private fun VideoItemCard(
+    item: MediaItem,
+    positions: State<Map<String, PlaybackPosition>>,
+    onClick: (MediaItem) -> Unit,
+    onLongClick: ((MediaItem) -> Unit)?,
+    onMoreClick: (MediaItem) -> Unit,
+    isSelected: Boolean,
+    format: CardFormat,
+) {
+    val position = positions.value[item.id]
+    MediaCard(
+        mediaItem = item,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        onMoreClick = { onMoreClick(item) },
+        isSelected = isSelected,
+        format = format,
+        position = position,
+    )
 }

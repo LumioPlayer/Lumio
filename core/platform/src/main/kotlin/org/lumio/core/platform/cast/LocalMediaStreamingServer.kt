@@ -2,7 +2,10 @@ package org.lumio.core.platform.cast
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.lumio.core.logging.LumioLog
@@ -30,7 +33,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "LocalMediaStreamingServer"
-private const val BUFFER_SIZE = 64 * 1024 // 64KB buffer for smooth streaming
+private const val BUFFER_SIZE = 64 * 1024
 
 @Singleton
 class LocalMediaStreamingServer @Inject constructor(
@@ -58,10 +61,13 @@ class LocalMediaStreamingServer @Inject constructor(
         }
         stop()
 
-        val bindAddress = resolveBindAddress() ?: run {
+        val bindAddress = bindAddressOverride ?: "0.0.0.0"
+        val localIp = getLocalIpAddress()
+        if (localIp == null && bindAddressOverride == null) {
             LumioLog.w(TAG, "No LAN address available; refusing to start streaming server")
             return -1
         }
+
         val ss = ServerSocket(0, 50, InetAddress.getByName(bindAddress))
         ss.reuseAddress = true
         serverSocket = ss
@@ -84,7 +90,6 @@ class LocalMediaStreamingServer @Inject constructor(
                         try {
                             handleClient(clientSocket)
                         } catch (_: SocketException) {
-                            // Client disconnected / seek aborted stream
                         } catch (e: Exception) {
                             LumioLog.w(TAG, "Error serving stream client: ${e.message}")
                         } finally {
@@ -95,7 +100,6 @@ class LocalMediaStreamingServer @Inject constructor(
                         }
                     }
                 } catch (_: SocketException) {
-                    // ServerSocket closed
                     break
                 } catch (e: Exception) {
                     if (running) {
@@ -141,9 +145,38 @@ class LocalMediaStreamingServer @Inject constructor(
 
     fun getLocalIpAddress(): String? {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                if (connectivityManager != null) {
+                    val activeNetwork = connectivityManager.activeNetwork
+                    if (activeNetwork != null) {
+                        val caps = connectivityManager.getNetworkCapabilities(activeNetwork)
+                        val linkProps = connectivityManager.getLinkProperties(activeNetwork)
+                        if (caps != null && linkProps != null) {
+                            val isVpn = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                            val isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                            val ifaceName = linkProps.interfaceName?.lowercase().orEmpty()
+                            val isCellularName = ifaceName.contains("rmnet") || ifaceName.contains("ccmni") || ifaceName.contains("cellular")
+                            if (!isVpn && !isCellular && !isCellularName) {
+                                for (linkAddress in linkProps.linkAddresses) {
+                                    val address = linkAddress.address
+                                    if (address is Inet4Address && !address.isLoopbackAddress && !address.isLinkLocalAddress) {
+                                        return address.hostAddress
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "ConnectivityManager IP resolution failed: ${e.message}")
+        }
+
+        try {
             val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
             val nonLoopbackIpv4 = mutableListOf<Pair<String, Inet4Address>>()
-            val ignoredPrefixesOrKeywords = listOf("tun", "tap", "dummy", "p2p", "ppp", "vboxnet")
+            val ignoredPrefixesOrKeywords = listOf("tun", "tap", "dummy", "p2p", "ppp", "vboxnet", "rmnet", "ccmni")
 
             for (iface in interfaces) {
                 if (iface.isLoopback || !iface.isUp || iface.isVirtual) continue
@@ -158,7 +191,6 @@ class LocalMediaStreamingServer @Inject constructor(
                 }
             }
 
-            // Prefer wlan0 / Wi-Fi interfaces
             val wifiAddr = nonLoopbackIpv4.firstOrNull { (name, _) ->
                 name.startsWith("wlan", ignoreCase = true) || name.startsWith("ap", ignoreCase = true)
             }?.second
@@ -167,7 +199,6 @@ class LocalMediaStreamingServer @Inject constructor(
                 return wifiAddr.hostAddress
             }
 
-            // Prefer eth0 / ethernet interfaces
             val ethAddr = nonLoopbackIpv4.firstOrNull { (name, _) ->
                 name.startsWith("eth", ignoreCase = true)
             }?.second
@@ -187,6 +218,15 @@ class LocalMediaStreamingServer @Inject constructor(
 
     fun getArtworkUrl(mediaUri: String): String? = buildUrl("artwork", mediaUri)
 
+    fun getSubtitleUrl(mediaUri: String, track: String? = null): String? {
+        val base = buildUrl("subtitles", mediaUri) ?: return null
+        return if (track != null) {
+            "$base&track=${URLEncoder.encode(track, "UTF-8")}"
+        } else {
+            base
+        }
+    }
+
     private fun buildUrl(endpoint: String, mediaUri: String): String? {
         val port = getPort() ?: return null
         val ip = resolveBindAddress() ?: return null
@@ -195,7 +235,6 @@ class LocalMediaStreamingServer @Inject constructor(
         return "http://$ip:$port/$endpoint?uri=$encodedUri&t=$token"
     }
 
-    /** Mints the token exactly once; concurrent callers must agree on a single value. */
     @Synchronized
     private fun ensureSessionToken(): String =
         sessionToken ?: newSessionToken().also { sessionToken = it }
@@ -225,8 +264,6 @@ class LocalMediaStreamingServer @Inject constructor(
             line = reader.readLine()
         }
 
-        // The session token gates every request, including CORS preflights, so an
-        // unauthenticated LAN host cannot probe which endpoints exist.
         val expectedToken = sessionToken
         val providedToken = path.substringAfter("t=", "").substringBefore('&')
         if (expectedToken == null || !MessageDigest.isEqual(
@@ -243,8 +280,10 @@ class LocalMediaStreamingServer @Inject constructor(
                 "Access-Control-Allow-Origin: *\r\n" +
                 "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
                 "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
                 "Access-Control-Max-Age: 86400\r\n" +
-                "Content-Length: 0\r\n\r\n"
+                "Content-Length: 0\r\n" +
+                "Connection: close\r\n\r\n"
             val out = socket.getOutputStream()
             out.write(response.toByteArray(Charsets.US_ASCII))
             out.flush()
@@ -258,6 +297,8 @@ class LocalMediaStreamingServer @Inject constructor(
 
         if (path.startsWith("/artwork")) {
             serveArtwork(socket, method, path)
+        } else if (path.startsWith("/subtitles")) {
+            serveSubtitles(socket, method, path)
         } else if (path.startsWith("/media")) {
             val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
             if (rawUri == null) {
@@ -309,6 +350,8 @@ class LocalMediaStreamingServer @Inject constructor(
             val header = "HTTP/1.1 200 OK\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
                 "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
                 "Content-Type: image/jpeg\r\n" +
                 "Content-Length: ${pictureBytes.size}\r\n" +
                 "Connection: close\r\n\r\n"
@@ -321,6 +364,74 @@ class LocalMediaStreamingServer @Inject constructor(
         } else {
             sendError(socket.getOutputStream(), 404, "Artwork not found")
         }
+    }
+
+    private fun readSubtitleText(uriString: String): String? {
+        return try {
+            if (uriString.startsWith("content://")) {
+                val parsedUri = Uri.parse(uriString)
+                context.contentResolver.openInputStream(parsedUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            } else {
+                val filePath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
+                File(filePath).readText(Charsets.UTF_8)
+            }
+        } catch (e: Exception) {
+            LumioLog.w(TAG, "Failed to read subtitle text from $uriString: ${e.message}")
+            null
+        }
+    }
+
+    private fun convertSrtToVtt(srtContent: String): String {
+        val normalized = srtContent.replace("\r\n", "\n").replace("\r", "\n")
+        val timestampRegex = Regex("""(\d{2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}),(\d{3})""")
+        val convertedTimestamps = timestampRegex.replace(normalized) { matchResult ->
+            "${matchResult.groupValues[1]}.${matchResult.groupValues[2]} --> ${matchResult.groupValues[3]}.${matchResult.groupValues[4]}"
+        }
+        val cleanContent = convertedTimestamps.trimStart('\uFEFF')
+        return if (cleanContent.startsWith("WEBVTT")) {
+            cleanContent
+        } else {
+            "WEBVTT\n\n$cleanContent"
+        }
+    }
+
+    private fun serveSubtitles(socket: Socket, method: String, path: String) {
+        val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
+        if (rawUri == null) {
+            sendError(socket.getOutputStream(), 400, "Missing subtitle uri parameter")
+            return
+        }
+
+        val subtitleUriString = try {
+            URLDecoder.decode(rawUri, "UTF-8")
+        } catch (_: Exception) {
+            rawUri
+        }
+
+        val rawContent = readSubtitleText(subtitleUriString)
+        if (rawContent == null) {
+            sendError(socket.getOutputStream(), 404, "Subtitle resource not found")
+            return
+        }
+
+        val vttContent = convertSrtToVtt(rawContent)
+        val vttBytes = vttContent.toByteArray(Charsets.UTF_8)
+
+        val header = "HTTP/1.1 200 OK\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+            "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+            "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
+            "Content-Type: text/vtt; charset=utf-8\r\n" +
+            "Content-Length: ${vttBytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+
+        val out = socket.getOutputStream()
+        out.write(header.toByteArray(Charsets.US_ASCII))
+        if (method == "GET") {
+            out.write(vttBytes)
+        }
+        out.flush()
     }
 
     private fun serveMedia(socket: Socket, method: String, uriString: String, rangeHeader: String?) {
@@ -365,18 +476,34 @@ class LocalMediaStreamingServer @Inject constructor(
             val out = BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE)
 
             if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-                // Parse Range: bytes=start-end or bytes=start-
                 val rangeValue = rangeHeader.removePrefix("bytes=").trim()
-                val parts = rangeValue.split("-")
-                val start = parts[0].toLongOrNull() ?: 0L
-                val end = if (parts.size > 1 && parts[1].isNotBlank()) {
-                    parts[1].toLongOrNull() ?: (totalLength - 1L)
-                } else {
-                    totalLength - 1L
-                }.coerceAtMost(totalLength - 1L)
+                val (start, end) = when {
+                    rangeValue.startsWith("-") -> {
+                        val n = rangeValue.removePrefix("-").trim().toLongOrNull() ?: 0L
+                        val computedStart = (totalLength - n).coerceAtLeast(0L)
+                        computedStart to (totalLength - 1L)
+                    }
+                    rangeValue.endsWith("-") -> {
+                        val s = rangeValue.removeSuffix("-").trim().toLongOrNull() ?: 0L
+                        s to (totalLength - 1L)
+                    }
+                    rangeValue.contains("-") -> {
+                        val parts = rangeValue.split("-", limit = 2)
+                        val s = parts[0].trim().toLongOrNull() ?: 0L
+                        val rawEnd = parts[1].trim().toLongOrNull() ?: (totalLength - 1L)
+                        s to rawEnd.coerceAtMost(totalLength - 1L)
+                    }
+                    else -> {
+                        0L to (totalLength - 1L)
+                    }
+                }
 
-                if (start > end || start >= totalLength) {
+                if (start > end || start >= totalLength || start < 0L) {
                     val response = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+                        "Access-Control-Allow-Origin: *\r\n" +
+                        "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                        "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                        "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
                         "Content-Range: bytes */$totalLength\r\n" +
                         "Connection: close\r\n\r\n"
                     out.write(response.toByteArray(Charsets.US_ASCII))
@@ -389,11 +516,12 @@ class LocalMediaStreamingServer @Inject constructor(
                     "Access-Control-Allow-Origin: *\r\n" +
                     "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
                     "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                    "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
                     "Content-Type: $mimeType\r\n" +
                     "Accept-Ranges: bytes\r\n" +
                     "Content-Range: bytes $start-$end/$totalLength\r\n" +
                     "Content-Length: $contentLength\r\n" +
-                    "Connection: keep-alive\r\n\r\n"
+                    "Connection: close\r\n\r\n"
                 out.write(header.toByteArray(Charsets.US_ASCII))
 
                 if (method == "GET") {
@@ -401,15 +529,15 @@ class LocalMediaStreamingServer @Inject constructor(
                 }
                 out.flush()
             } else {
-                // Full content
                 val header = "HTTP/1.1 200 OK\r\n" +
                     "Access-Control-Allow-Origin: *\r\n" +
                     "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
                     "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                    "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
                     "Content-Type: $mimeType\r\n" +
                     "Content-Length: $totalLength\r\n" +
                     "Accept-Ranges: bytes\r\n" +
-                    "Connection: keep-alive\r\n\r\n"
+                    "Connection: close\r\n\r\n"
                 out.write(header.toByteArray(Charsets.US_ASCII))
 
                 if (method == "GET") {
@@ -462,16 +590,17 @@ class LocalMediaStreamingServer @Inject constructor(
     private fun guessMimeType(pathOrUri: String): String {
         val lower = pathOrUri.lowercase()
         return when {
-            lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".aac") -> "audio/aac"
+            lower.endsWith(".m4a") -> "audio/mp4"
+            lower.endsWith(".ogg") || lower.endsWith(".oga") || lower.endsWith(".opus") -> "audio/ogg"
+            lower.endsWith(".wav") -> "audio/wav"
             lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
             lower.endsWith(".webm") -> "video/webm"
             lower.endsWith(".avi") -> "video/x-msvideo"
             lower.endsWith(".ts") -> "video/mp2t"
-            lower.endsWith(".mp3") -> "audio/mpeg"
-            lower.endsWith(".aac") -> "audio/aac"
-            lower.endsWith(".flac") -> "audio/flac"
-            lower.endsWith(".wav") -> "audio/wav"
-            lower.endsWith(".ogg") || lower.endsWith(".oga") -> "audio/ogg"
             else -> "video/mp4"
         }
     }

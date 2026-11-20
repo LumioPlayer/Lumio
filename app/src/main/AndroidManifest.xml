@@ -123,6 +123,12 @@
             </intent-filter>
         </service>
 
+        <!-- Foreground Service for local HTTP media streaming to Chromecast -->
+        <service
+            android:name="org.lumio.core.platform.cast.CastMediaServerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
     </application>
 
 </manifest>

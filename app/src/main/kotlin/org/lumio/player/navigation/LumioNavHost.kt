@@ -3,6 +3,13 @@ package org.lumio.player.navigation
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -81,6 +88,10 @@ import org.lumio.feature.library.VideosRoute
 import org.lumio.feature.player.PlayerRoute
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.PlayerViewModel
+import org.lumio.feature.player.component.CastMiniController
+import org.lumio.feature.player.component.CastRemoteSheet
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import org.lumio.feature.player.component.ExpandableAudioPlayerSheet
 import org.lumio.feature.player.component.MediaInfoSheet
 import org.lumio.feature.player.component.QueueSheet
@@ -258,10 +269,9 @@ fun LumioApp(
     // Transient: is the bar on screen right now? Drives the docking offset, never the shape.
     val miniPlayerDocked = hasBottomBarSlot && !isImeVisible
 
-    val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
-    val isAudioActive = playerUiState.mediaItem != null &&
-        (playerUiState.forceAudioMode || playerUiState.mediaItem?.isAudio == true)
-    val miniPlayerListPadding = if (isAudioActive && !shouldSuppressMiniPlayer && !hasBottomBarSlot) 80.dp else 0.dp
+    val isAudioActive by playerViewModel.isAudioActive.collectAsStateWithLifecycle()
+    val isCastingMedia by playerViewModel.isCastingMedia.collectAsStateWithLifecycle()
+    val miniPlayerListPadding = if ((isAudioActive || isCastingMedia) && !shouldSuppressMiniPlayer && !hasBottomBarSlot) 80.dp else 0.dp
 
     LaunchedEffect(isPlayerScreen, isAudioPlayerExpanded) {
         onPlayerActiveChanged(isPlayerScreen || isAudioPlayerExpanded)
@@ -580,9 +590,9 @@ fun LumioApp(
             sheetState = sheetState,
             viewModel = playerViewModel,
             hasBottomBar = miniPlayerDocked,
-            useFloatingPill = !hasBottomBarSlot,
-            isVisible = !shouldSuppressMiniPlayer,
-            bottomBarHeight = 54.dp,
+            useFloatingPill = false,
+            isVisible = !shouldSuppressMiniPlayer && !isCastingMedia,
+            bottomBarHeight = 49.dp,
             onSearchClick = {
                 sheetState.collapse(coroutineScope)
                 navController.navigate(Route.Search(filter = "AUDIO"))
@@ -591,6 +601,50 @@ fun LumioApp(
                 sheetState.collapse(coroutineScope)
                 org.lumio.player.PlayerActivity.start(context, videoItem.id)
             },
+        )
+
+        CastOverlaySection(
+            playerViewModel = playerViewModel,
+            miniPlayerDocked = miniPlayerDocked,
+            shouldSuppressMiniPlayer = shouldSuppressMiniPlayer,
+        )
+    }
+}
+
+@Composable
+private fun CastOverlaySection(
+    playerViewModel: PlayerViewModel,
+    miniPlayerDocked: Boolean,
+    shouldSuppressMiniPlayer: Boolean,
+) {
+    val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    var showCastRemoteSheet by remember { mutableStateOf(false) }
+
+    if (playerUiState.isCastingMedia && !shouldSuppressMiniPlayer) {
+        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomOffset = if (miniPlayerDocked) 49.dp + navBarInset else navBarInset
+        Box(
+            modifier = Modifier
+                .fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(
+                modifier = Modifier.padding(bottom = bottomOffset),
+            ) {
+                CastMiniController(
+                    uiState = playerUiState,
+                    onAction = playerViewModel::handleAction,
+                    onClick = { showCastRemoteSheet = true },
+                )
+            }
+        }
+    }
+
+    if (showCastRemoteSheet && playerUiState.isCastingMedia) {
+        CastRemoteSheet(
+            uiState = playerUiState,
+            onAction = playerViewModel::handleAction,
+            onDismiss = { showCastRemoteSheet = false },
         )
     }
 }
@@ -623,6 +677,11 @@ private fun MainTabsScreen(
     val coroutineScope = rememberCoroutineScope()
     var isSelectionModeActive by remember { mutableStateOf(false) }
     var previousPage by remember { mutableIntStateOf(pagerState.currentPage) }
+    var isScrollBarsVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        isScrollBarsVisible = true
+    }
 
     // Intercept Back button when not on Files tab (page 0): return to Files tab!
     BackHandler(enabled = pagerState.currentPage != 0 && !isSelectionModeActive) {
@@ -636,11 +695,10 @@ private fun MainTabsScreen(
     val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isImeVisible = WindowInsets.isImeVisible
 
-    val showBottomBar = !isImeVisible && !isSelectionModeActive && !isWideScreen
-    val hasAnyBottomBar = !isImeVisible && !isWideScreen
+    val showBottomBar = isScrollBarsVisible && !isImeVisible && !isSelectionModeActive && !isWideScreen
 
-    LaunchedEffect(hasAnyBottomBar) {
-        onBottomBarVisibilityChanged(hasAnyBottomBar)
+    LaunchedEffect(showBottomBar) {
+        onBottomBarVisibilityChanged(showBottomBar)
     }
 
     val pagerContent: @Composable () -> Unit = {
@@ -663,6 +721,7 @@ private fun MainTabsScreen(
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    onScrollBarsVisibilityChanged = { visible -> isScrollBarsVisible = visible },
                     isActive = pagerState.currentPage == 0,
                 )
                 1 -> VideosRoute(
@@ -674,6 +733,7 @@ private fun MainTabsScreen(
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    onScrollBarsVisibilityChanged = { visible -> isScrollBarsVisible = visible },
                 )
                 2 -> AudioRoute(
                     fromFolders = previousPage == 0,
@@ -683,6 +743,7 @@ private fun MainTabsScreen(
                     onSettingsClick = { navController.navigate(Route.Settings) },
                     onMediaDetailsClick = onMediaDetailsClick,
                     onSelectionModeActiveChanged = { active -> isSelectionModeActive = active },
+                    onScrollBarsVisibilityChanged = { visible -> isScrollBarsVisible = visible },
                 )
                 3 -> ProfileRoute(
                     onPlaylistsClick = { navController.navigate(Route.Playlists) },
@@ -734,11 +795,32 @@ private fun MainTabsScreen(
         ) {
             pagerContent()
 
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
-                exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
-                modifier = Modifier.align(Alignment.BottomCenter),
+            val density = LocalDensity.current
+            val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val bottomBarHeightPx = with(density) { (49.dp + navBarInset).toPx() }
+
+            val bottomBarTranslationY by animateFloatAsState(
+                targetValue = if (showBottomBar) 0f else bottomBarHeightPx,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+                label = "bottomNavTranslation",
+            )
+
+            // Permanent solid system navigation bar pinned at bottom edge
+            if (navBarInset > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(navBarInset)
+                        .background(LumioTheme.colors.background),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = bottomBarTranslationY },
             ) {
                 val currentTab = tabs[pagerState.currentPage]
                 LumioBottomNavigation(

@@ -7,7 +7,9 @@ import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadOptions
 import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -28,6 +30,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.util.Log
 import org.lumio.core.model.media.MediaItem
+import org.lumio.core.platform.cast.CastMediaServerService
 import org.lumio.core.platform.cast.LocalMediaStreamingServer
 import javax.inject.Inject
 import org.json.JSONObject
@@ -52,6 +55,12 @@ class CastPlaybackManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val streamingServer: LocalMediaStreamingServer,
 ) {
+    sealed interface CodecSupportResult {
+        data object Supported : CodecSupportResult
+        data class Unsupported(val reason: String) : CodecSupportResult
+        data class Warning(val message: String) : CodecSupportResult
+    }
+
     private val receiverMessageListener =
         Cast.MessageReceivedCallback { _, namespace, message ->
             if (namespace != MEDIA_NAMESPACE) return@MessageReceivedCallback
@@ -86,7 +95,7 @@ class CastPlaybackManager @Inject constructor(
     private val _remoteDurationMs = MutableStateFlow(0L)
     val remoteDurationMs: StateFlow<Long> = _remoteDurationMs.asStateFlow()
 
-    private val _remoteVolume = MutableStateFlow(1f)
+    private val _remoteVolume = MutableStateFlow(0.5f)
     /** The receiver's volume, kept current by [receiverMessageListener]. */
     val remoteVolume: StateFlow<Float> = _remoteVolume.asStateFlow()
 
@@ -115,8 +124,6 @@ class CastPlaybackManager @Inject constructor(
                 client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                 client.idleReason == MediaStatus.IDLE_REASON_FINISHED
             ) {
-                // Without this the companion view stays pinned to a finished track forever,
-                // because nothing else ever observes the receiver going idle.
                 Log.i(TAG, "Remote media finished, returning playback session to the phone")
                 _isRemotePlaying.value = false
                 _castErrorEvent.tryEmit(CastSessionEndEvent.Finished)
@@ -175,6 +182,14 @@ class CastPlaybackManager @Inject constructor(
         }
     }
 
+    fun checkCodecSupport(item: MediaItem): CodecSupportResult {
+        val path = (item.path.ifBlank { item.uri }).lowercase()
+        if (path.endsWith(".avi") || path.endsWith(".wmv") || path.endsWith(".flv")) {
+            return CodecSupportResult.Unsupported("Chromecast cannot play this file format (${path.substringAfterLast('.')}).")
+        }
+        return CodecSupportResult.Supported
+    }
+
     private fun onCastSessionConnected(session: CastSession) {
         currentCastSession = session
         _isCastConnected.value = true
@@ -185,17 +200,18 @@ class CastPlaybackManager @Inject constructor(
         remoteMediaClient = client
         client?.registerCallback(remoteMediaClientCallback)
 
-        // The receiver's volume can change without us (TV remote, another Cast sender), and
-        // CastSession has no getter for it, so mirror the Default Media Receiver's
-        // VOLUME_CHANGED message instead of letting the slider drift.
+        val tvVol = runCatching { session.volume.toFloat() }.getOrNull()
+        if (tvVol != null && !tvVol.isNaN()) {
+            _remoteVolume.value = tvVol.coerceIn(0f, 1f)
+        }
+
         runCatching {
             session.setMessageReceivedCallbacks(
                 MEDIA_NAMESPACE,
                 receiverMessageListener,
             )
         }.onFailure { Log.w(TAG, "Could not subscribe to receiver volume: ${it.message}") }
-        // VOLUME_CHANGED only arrives on *changes*; ask once for the current level so the
-        // phone does not show a default until the user touches the TV volume.
+
         runCatching {
             session.sendMessage(
                 MEDIA_NAMESPACE,
@@ -208,6 +224,7 @@ class CastPlaybackManager @Inject constructor(
     }
 
     private fun onCastSessionDisconnected() {
+        CastMediaServerService.stopService(context)
         runCatching {
             currentCastSession?.removeMessageReceivedCallbacks(
                 MEDIA_NAMESPACE,
@@ -219,10 +236,6 @@ class CastPlaybackManager @Inject constructor(
         _isCastConnected.value = false
         _castDeviceName.value = null
         _isRemotePlaying.value = false
-        // Position and duration are deliberately kept: the end-of-session event is consumed
-        // asynchronously, and whichever side reads the clock after teardown needs the last
-        // known value (e.g. to hand a failed item back to the phone without rewinding it).
-        // Both are overwritten by the next cast's first status update.
 
         stopProgressPolling()
         releaseLocks()
@@ -260,6 +273,10 @@ class CastPlaybackManager @Inject constructor(
                     val dur = client.streamDuration
                     if (dur > 0) {
                         _remoteDurationMs.value = dur
+                    }
+                    val tvVol = runCatching { session.volume.toFloat() }.getOrNull()
+                    if (tvVol != null && !tvVol.isNaN()) {
+                        _remoteVolume.value = tvVol.coerceIn(0f, 1f)
                     }
                 }
                 delay(1000L)
@@ -309,13 +326,57 @@ class CastPlaybackManager @Inject constructor(
             movieMetadata.addImage(WebImage(android.net.Uri.parse(artworkUrl)))
         }
 
-        val mimeType = if (mediaItem.isAudio) "audio/mp4" else "video/mp4"
-        val mediaInfo = MediaInfo.Builder(streamUrl)
+        val pathOrUri = mediaItem.path.ifBlank { mediaItem.uri }.lowercase()
+        val resolvedMimeType = when {
+            pathOrUri.endsWith(".mp3") -> "audio/mpeg"
+            pathOrUri.endsWith(".flac") -> "audio/flac"
+            pathOrUri.endsWith(".aac") -> "audio/aac"
+            pathOrUri.endsWith(".m4a") -> "audio/mp4"
+            pathOrUri.endsWith(".ogg") || pathOrUri.endsWith(".oga") || pathOrUri.endsWith(".opus") -> "audio/ogg"
+            pathOrUri.endsWith(".wav") -> "audio/wav"
+            pathOrUri.endsWith(".mkv") -> "video/mp4"
+            pathOrUri.endsWith(".mp4") || pathOrUri.endsWith(".m4v") -> "video/mp4"
+            pathOrUri.endsWith(".webm") -> "video/webm"
+            mediaItem.isAudio -> {
+                when (mediaItem.mimeType?.lowercase()) {
+                    "audio/mpeg", "audio/mp3" -> "audio/mpeg"
+                    "audio/flac", "audio/x-flac" -> "audio/flac"
+                    "audio/aac", "audio/aac-adts" -> "audio/aac"
+                    "audio/ogg", "audio/opus" -> "audio/ogg"
+                    "audio/wav", "audio/x-wav" -> "audio/wav"
+                    "audio/mp4", "audio/m4a" -> "audio/mp4"
+                    else -> mediaItem.mimeType?.ifBlank { null } ?: "audio/mpeg"
+                }
+            }
+            else -> {
+                if (mediaItem.mimeType?.contains("matroska", ignoreCase = true) == true) {
+                    "video/mp4"
+                } else {
+                    mediaItem.mimeType?.ifBlank { null } ?: "video/mp4"
+                }
+            }
+        }
+
+        val mediaInfoBuilder = MediaInfo.Builder(streamUrl)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-            .setContentType(mediaItem.mimeType?.ifBlank { null } ?: mimeType)
+            .setContentType(resolvedMimeType)
             .setMetadata(movieMetadata)
             .setStreamDuration(mediaItem.durationMs)
-            .build()
+
+        // Subtitle registration on MediaInfo.Builder
+        val subUrl = streamingServer.getSubtitleUrl(mediaItem.path.ifBlank { mediaItem.uri })
+        if (!subUrl.isNullOrBlank()) {
+            val subtitleTrack = MediaTrack.Builder(1L, MediaTrack.TYPE_TEXT)
+                .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                .setContentId(subUrl)
+                .setContentType("text/vtt")
+                .setName("Subtitles")
+                .setLanguage("en")
+                .build()
+            mediaInfoBuilder.setMediaTracks(listOf(subtitleTrack))
+        }
+
+        val mediaInfo = mediaInfoBuilder.build()
 
         val loadOptions = MediaLoadOptions.Builder()
             .setAutoplay(isPlaying)
@@ -331,11 +392,20 @@ class CastPlaybackManager @Inject constructor(
                 Log.i(TAG, "Cast load acknowledged successfully")
             }
         }
+
+        // Start Foreground Notification Service
+        CastMediaServerService.startService(
+            context,
+            session.castDevice?.friendlyName ?: "TV",
+            mediaItem.title,
+        )
+
         Log.i(TAG, "Casting started for ${mediaItem.title} at $streamUrl (pos: ${startPositionMs}ms)")
         return true
     }
 
     fun stopCasting() {
+        CastMediaServerService.stopService(context)
         try {
             remoteMediaClient?.stop()
         } catch (_: Throwable) {}
@@ -353,8 +423,16 @@ class CastPlaybackManager @Inject constructor(
         remoteMediaClient?.pause()
     }
 
+    fun setPlaybackRate(speed: Float) {
+        remoteMediaClient?.setPlaybackRate(speed.toDouble(), null)
+    }
+
     fun seekTo(positionMs: Long) {
-        remoteMediaClient?.seek(positionMs)
+        val options = MediaSeekOptions.Builder()
+            .setPosition(positionMs)
+            .setResumeState(MediaSeekOptions.RESUME_STATE_UNCHANGED)
+            .build()
+        remoteMediaClient?.seek(options)
     }
 
     fun setVolume(volume: Float) {
@@ -362,8 +440,6 @@ class CastPlaybackManager @Inject constructor(
         try {
             currentCastSession?.setVolume(clamped)
         } catch (_: Throwable) {}
-        // Optimistic local echo; a VOLUME_CHANGED message will correct it if the receiver
-        // refuses or snaps to a different level.
         _remoteVolume.value = clamped.toFloat()
     }
 

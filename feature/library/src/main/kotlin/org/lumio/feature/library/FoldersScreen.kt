@@ -1,6 +1,7 @@
 package org.lumio.feature.library
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Environment
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -27,10 +28,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +62,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import org.lumio.core.designsystem.component.topbar.TranslucentStatusBarScrim
+import org.lumio.core.designsystem.component.topbar.rememberScrollDrivenBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -827,6 +844,7 @@ fun FoldersRoute(
     onSettingsClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    onScrollBarsVisibilityChanged: (Boolean) -> Unit = {},
     isActive: Boolean = true,
     modifier: Modifier = Modifier,
     viewModel: FoldersViewModel = hiltViewModel(),
@@ -921,6 +939,7 @@ fun FoldersRoute(
             }
         },
         onMediaDetailsClick = onMediaDetailsClick,
+        onScrollBarsVisibilityChanged = onScrollBarsVisibilityChanged,
         isActive = isActive,
         modifier = modifier,
     )
@@ -953,6 +972,7 @@ fun FoldersScreen(
     onSettingsClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    onScrollBarsVisibilityChanged: (Boolean) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
@@ -975,6 +995,31 @@ fun FoldersScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+
+    val isAtTop by remember(viewMode) {
+        derivedStateOf {
+            if (viewMode == "LIST" || viewMode == "DETAILED") {
+                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            } else {
+                gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+            }
+        }
+    }
+
+    val isScrolled by remember(viewMode) {
+        derivedStateOf {
+            if (viewMode == "LIST" || viewMode == "DETAILED") {
+                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            } else {
+                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
+            }
+        }
+    }
+
+    val isAtRoot = contents.breadcrumbs.size <= 1 || contents.currentPath == Environment.getExternalStorageDirectory().absolutePath
+
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -995,6 +1040,43 @@ fun FoldersScreen(
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    val scrollDrivenState = rememberScrollDrivenBarState(
+        forceVisible = isAtRoot || isAtTop || isSelectionActive || isSearchActive,
+        onVisibilityChange = onScrollBarsVisibilityChanged,
+    )
+
+    LaunchedEffect(contents.currentPath) {
+        gridState.scrollToItem(0)
+        listState.scrollToItem(0)
+        scrollDrivenState.showBars()
+    }
+
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val gridColumns = when (viewMode) {
+        "GRID_2" -> GridCells.Fixed(2)
+        else -> if (isPortrait && configuration.screenWidthDp < 600) {
+            GridCells.Fixed(3)
+        } else {
+            GridCells.Adaptive(minSize = 100.dp)
+        }
+    }
+
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val density = LocalDensity.current
+    var topAssemblyHeightPx by remember { mutableFloatStateOf(0f) }
+
+    val isTopAssemblyVisible = scrollDrivenState.isBarsVisible || isSelectionActive || isSearchActive || searchQuery.isNotBlank() || isAtRoot
+    val topAssemblyTranslationY by animateFloatAsState(
+        targetValue = if (isTopAssemblyVisible) 0f else -topAssemblyHeightPx,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "foldersTopAssemblyTranslation",
+    )
+
+    val topContentPadding = if (topAssemblyHeightPx > 0f) with(density) { topAssemblyHeightPx.toDp() } else (statusBarTopDp + 116.dp)
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPaddingDp = 16.dp + LumioTheme.miniPlayerPadding + navBarInset + 120.dp
+
     val handleNavigateTo: (String) -> Unit = { path ->
         isSearchActive = false
         searchQuery = ""
@@ -1006,8 +1088,6 @@ fun FoldersScreen(
         searchQuery = ""
         onNavigateUp()
     }
-
-    val isAtRoot = contents.breadcrumbs.size <= 1 || contents.currentPath == Environment.getExternalStorageDirectory().absolutePath
 
     val displayedSubfolders = remember(contents.subfolders, isSearchActive, searchQuery) {
         if (isSearchActive && searchQuery.isNotBlank()) {
@@ -1472,7 +1552,8 @@ fun FoldersScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         listOf(
-                            Triple("GRID", "Grid", Icons.Default.GridView),
+                            Triple("GRID", "3", Icons.Default.GridView),
+                            Triple("GRID_2", "2", Icons.Default.GridView),
                             Triple("LIST", "List", Icons.AutoMirrored.Filled.ViewList),
                             Triple("DETAILED", "Cards", Icons.Default.ViewStream),
                         ).forEach { (modeKey, label, icon) ->
@@ -1562,8 +1643,272 @@ fun FoldersScreen(
         contents.breadcrumbs.lastOrNull()?.name ?: "Files"
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    val totalItems = displayedSubfolders.size + displayedMediaFiles.size
+    val folderSectionTitle = if (contents.breadcrumbs.size <= 1 && displayMode == FolderDisplayMode.MEDIA_FOLDERS) {
+        "Media Folders (${displayedSubfolders.size})"
+    } else {
+        "Folders (${displayedSubfolders.size})"
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollDrivenState.nestedScrollConnection),
+    ) {
+        // Layer 1: Content
+        if (contents.isLoading) {
+            FoldersSkeleton(
+                viewMode = viewMode,
+                modifier = Modifier.padding(top = topContentPadding),
+            )
+        } else if (totalItems == 0) {
+            val emptyDesc = if (isSearchActive && searchQuery.isNotBlank()) "No files or folders matching '$searchQuery'" else "No playable media files found in this location."
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topContentPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                EmptyState(
+                    title = if (isSearchActive && searchQuery.isNotBlank()) "No results found" else "No files found",
+                    description = emptyDesc,
+                )
+                if (isSearchActive && searchQuery.isNotBlank()) {
+                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
+                }
+            }
+        } else {
+            when (viewMode) {
+                "LIST" -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = topContentPadding, bottom = listBottomPaddingDp),
+                    ) {
+                        if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
+                            item(contentType = "section_header") {
+                                SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
+                            }
+                        }
+                        if (displayedSubfolders.isNotEmpty()) {
+                            items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_item" }) { folder ->
+                                FolderListItem(
+                                    folder = folder,
+                                    onClick = { handleNavigateTo(it.path) },
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+
+                        if (displayedMediaFiles.isNotEmpty()) {
+                            if (isSearchActive && searchQuery.isNotBlank()) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
+                                }
+                            } else if (isAtRoot) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
+                                }
+                            } else if (displayedSubfolders.isNotEmpty()) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Files (${displayedMediaFiles.size})")
+                                }
+                            }
+                            items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_item" }) { item ->
+                                MediaListItem(
+                                    mediaItem = item,
+                                    onClick = handleItemClick,
+                                    onLongClick = handleItemLongClick,
+                                    isSelected = item.id in selectedItemIds,
+                                    onMoreClick = { activeBottomSheetItem = item },
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+
+                        if (isSearchActive && searchQuery.isNotBlank()) {
+                            item(contentType = "search_footer") {
+                                OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
+                            }
+                        }
+                    }
+                }
+                "DETAILED" -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = topContentPadding, bottom = listBottomPaddingDp),
+                    ) {
+                        if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
+                            item(contentType = "section_header") {
+                                SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
+                            }
+                        }
+                        if (displayedSubfolders.isNotEmpty()) {
+                            items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_detailed_item" }) { folder ->
+                                FolderDetailedListItem(
+                                    folder = folder,
+                                    onClick = { handleNavigateTo(it.path) },
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+
+                        if (displayedMediaFiles.isNotEmpty()) {
+                            if (isSearchActive && searchQuery.isNotBlank()) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
+                                }
+                            } else if (isAtRoot) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
+                                }
+                            } else if (displayedSubfolders.isNotEmpty()) {
+                                item(contentType = "section_header") {
+                                    SectionHeader(title = "Files (${displayedMediaFiles.size})")
+                                }
+                            }
+                            items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_detailed_item" }) { item ->
+                                MediaDetailedListItem(
+                                    mediaItem = item,
+                                    onClick = handleItemClick,
+                                    onLongClick = handleItemLongClick,
+                                    isSelected = item.id in selectedItemIds,
+                                    onMoreClick = { activeBottomSheetItem = item },
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+
+                        if (isSearchActive && searchQuery.isNotBlank()) {
+                            item(contentType = "search_footer") {
+                                OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val isFolderMediaGrid = !isAtRoot && displayedSubfolders.isEmpty()
+                    val gridCells = when {
+                        viewMode == "GRID_2" -> GridCells.Fixed(2)
+                        isFolderMediaGrid -> GridCells.Fixed(3)
+                        else -> if (isPortrait && configuration.screenWidthDp < 600) {
+                            GridCells.Fixed(3)
+                        } else {
+                            GridCells.Adaptive(minSize = 140.dp)
+                        }
+                    }
+                    val gridPadding = when {
+                        viewMode == "GRID_2" -> PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = topContentPadding + 8.dp,
+                            bottom = listBottomPaddingDp,
+                        )
+                        isFolderMediaGrid -> PaddingValues(
+                            top = topContentPadding + 2.dp,
+                            bottom = listBottomPaddingDp,
+                        )
+                        else -> PaddingValues(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = topContentPadding + 8.dp,
+                            bottom = listBottomPaddingDp,
+                        )
+                    }
+                    val horizontalSpacing = when {
+                        viewMode == "GRID_2" -> 6.dp
+                        isFolderMediaGrid -> 1.dp
+                        else -> 6.dp
+                    }
+                    val verticalSpacing = when {
+                        viewMode == "GRID_2" -> 6.dp
+                        isFolderMediaGrid -> 1.dp
+                        else -> 8.dp
+                    }
+                    val folderIconSize = when {
+                        viewMode == "GRID_2" -> 108.dp
+                        !isPortrait || configuration.screenWidthDp >= 600 -> 104.dp
+                        else -> 88.dp
+                    }
+                    LazyVerticalGrid(
+                        columns = gridCells,
+                        state = gridState,
+                        contentPadding = gridPadding,
+                        horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
+                            }
+                        }
+                        if (displayedSubfolders.isNotEmpty()) {
+                            items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_card" }) { folder ->
+                                FolderCard(
+                                    folder = folder,
+                                    onClick = { handleNavigateTo(it.path) },
+                                    iconSize = folderIconSize,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+
+                        if (displayedMediaFiles.isNotEmpty()) {
+                            if (isSearchActive && searchQuery.isNotBlank()) {
+                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                    SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
+                                }
+                            } else if (isAtRoot) {
+                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                    SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
+                                }
+                            } else if (displayedSubfolders.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                                    SectionHeader(title = "Files (${displayedMediaFiles.size})")
+                                }
+                            }
+                            items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_card" }) { item ->
+                                val cardFormat = when {
+                                    item.isAudio -> CardFormat.POSTER
+                                    viewMode == "GRID_2" -> CardFormat.LANDSCAPE
+                                    else -> CardFormat.SQUARE
+                                }
+                                MediaCard(
+                                    mediaItem = item,
+                                    onClick = handleItemClick,
+                                    onLongClick = handleItemLongClick,
+                                    isSelected = item.id in selectedItemIds,
+                                    format = cardFormat,
+                                    onMoreClick = { activeBottomSheetItem = item },
+                                )
+                            }
+                        }
+
+                        if (isSearchActive && searchQuery.isNotBlank()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "search_footer") {
+                                OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Layer 2: Top assembly overlay
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .graphicsLayer { translationY = topAssemblyTranslationY }
+                .background(LumioTheme.colors.background)
+                .onGloballyPositioned { coordinates ->
+                    if (coordinates.size.height > 0) {
+                        topAssemblyHeightPx = coordinates.size.height.toFloat()
+                    }
+                },
+        ) {
             if (isSelectionActive) {
                 MultiSelectTopBar(
                     selectedCount = selectedItemIds.size,
@@ -1724,206 +2069,13 @@ fun FoldersScreen(
                     }
                 }
             }
-
-            val totalItems = displayedSubfolders.size + displayedMediaFiles.size
-            val folderSectionTitle = if (contents.breadcrumbs.size <= 1 && displayMode == FolderDisplayMode.MEDIA_FOLDERS) {
-                "Media Folders (${displayedSubfolders.size})"
-            } else {
-                "Folders (${displayedSubfolders.size})"
-            }
-
-            if (contents.isLoading) {
-                FoldersSkeleton(viewMode = viewMode)
-            } else if (totalItems == 0) {
-                val emptyDesc = if (isSearchActive && searchQuery.isNotBlank()) "No files or folders matching '$searchQuery'" else "No playable media files found in this location."
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    EmptyState(
-                        title = if (isSearchActive && searchQuery.isNotBlank()) "No results found" else "No files found",
-                        description = emptyDesc,
-                    )
-                    if (isSearchActive && searchQuery.isNotBlank()) {
-                        OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
-                    }
-                }
-            } else {
-                when (viewMode) {
-                    "LIST" -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = if (isSelectionActive) 100.dp else 168.dp),
-                        ) {
-                            if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
-                                item(contentType = "section_header") {
-                                    SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
-                                }
-                            }
-                            if (displayedSubfolders.isNotEmpty()) {
-                                items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_item" }) { folder ->
-                                    FolderListItem(
-                                        folder = folder,
-                                        onClick = { handleNavigateTo(it.path) },
-                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                                    )
-                                    HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                }
-                            }
-
-                            if (displayedMediaFiles.isNotEmpty()) {
-                                if (isSearchActive && searchQuery.isNotBlank()) {
-                                    item(contentType = "section_header") {
-                                        SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
-                                    }
-                                } else if (isAtRoot) {
-                                    item(contentType = "section_header") {
-                                        SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
-                                    }
-                                } else if (displayedSubfolders.isNotEmpty()) {
-                                    item(contentType = "section_header") {
-                                        SectionHeader(title = "Files (${displayedMediaFiles.size})")
-                                    }
-                                }
-                                items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_item" }) { item ->
-                                    MediaListItem(
-                                        mediaItem = item,
-                                        onClick = handleItemClick,
-                                        onLongClick = handleItemLongClick,
-                                        isSelected = item.id in selectedItemIds,
-                                        onMoreClick = { activeBottomSheetItem = item },
-                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                                    )
-                                    HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                }
-                            }
-
-                            if (isSearchActive && searchQuery.isNotBlank()) {
-                                item(contentType = "search_footer") {
-                                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
-                                }
-                            }
-                        }
-                    }
-                    "DETAILED" -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = if (isSelectionActive) 100.dp else 168.dp),
-                        ) {
-                            if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
-                                item(contentType = "section_header") {
-                                    SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
-                                }
-                            }
-                            if (displayedSubfolders.isNotEmpty()) {
-                                items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_detailed_item" }) { folder ->
-                                    FolderDetailedListItem(
-                                        folder = folder,
-                                        onClick = { handleNavigateTo(it.path) },
-                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                                    )
-                                    HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                }
-                            }
-
-                            if (displayedMediaFiles.isNotEmpty()) {
-                                if (isSearchActive && searchQuery.isNotBlank()) {
-                                    item(contentType = "section_header") {
-                                        SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
-                                    }
-                                } else if (isAtRoot) {
-                                    item(contentType = "section_header") {
-                                        SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
-                                    }
-                                } else if (displayedSubfolders.isNotEmpty()) {
-                                    item(contentType = "section_header") {
-                                        SectionHeader(title = "Files (${displayedMediaFiles.size})")
-                                    }
-                                }
-                                items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_detailed_item" }) { item ->
-                                    MediaDetailedListItem(
-                                        mediaItem = item,
-                                        onClick = handleItemClick,
-                                        onLongClick = handleItemLongClick,
-                                        isSelected = item.id in selectedItemIds,
-                                        onMoreClick = { activeBottomSheetItem = item },
-                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                                    )
-                                    HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                }
-                            }
-
-                            if (isSearchActive && searchQuery.isNotBlank()) {
-                                item(contentType = "search_footer") {
-                                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(150.dp),
-                            contentPadding = PaddingValues(
-                                start = LumioTheme.spacing.marginMobile,
-                                end = LumioTheme.spacing.marginMobile,
-                                top = LumioTheme.spacing.marginMobile,
-                                bottom = if (isSelectionActive) 100.dp else 168.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            if (isSearchActive && searchQuery.isNotBlank() && displayedSubfolders.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                                    SectionHeader(title = "Matching Folders (${displayedSubfolders.size})")
-                                }
-                            }
-                            if (displayedSubfolders.isNotEmpty()) {
-                                items(displayedSubfolders, key = { "f_${it.path}" }, contentType = { "folder_card" }) { folder ->
-                                    FolderCard(
-                                        folder = folder,
-                                        onClick = { handleNavigateTo(it.path) },
-                                        modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null),
-                                    )
-                                }
-                            }
-
-                            if (displayedMediaFiles.isNotEmpty()) {
-                                if (isSearchActive && searchQuery.isNotBlank()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                                        SectionHeader(title = "Matching Files (${displayedMediaFiles.size})")
-                                    }
-                                } else if (isAtRoot) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                                        SectionHeader(title = "Media Files (${displayedMediaFiles.size})")
-                                    }
-                                } else if (displayedSubfolders.isNotEmpty()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                                        SectionHeader(title = "Files (${displayedMediaFiles.size})")
-                                    }
-                                }
-                                items(displayedMediaFiles, key = { "m_${it.path}" }, contentType = { "media_card" }) { item ->
-                                    MediaCard(
-                                        mediaItem = item,
-                                        onClick = handleItemClick,
-                                        onLongClick = handleItemLongClick,
-                                        isSelected = item.id in selectedItemIds,
-                                        format = if (item.isAudio) CardFormat.POSTER else CardFormat.LANDSCAPE,
-                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                                    )
-                                }
-                            }
-
-                            if (isSearchActive && searchQuery.isNotBlank()) {
-                                item(span = { GridItemSpan(maxLineSpan) }, contentType = "search_footer") {
-                                    OpenInFullSearchFooter(searchQuery = searchQuery, onClick = { onSearchClick(searchQuery) })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
+
+        // Layer 3: TranslucentStatusBarScrim pinned at TopCenter
+        TranslucentStatusBarScrim(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         // Bottom selection action bar smoothly replacing bottom nav
         AnimatedVisibility(

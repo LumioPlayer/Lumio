@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -219,11 +220,11 @@ fun StreamsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Stream input capsule and quiet clipboard suggestion
+                // Hero search/URL pill input and minimal inline clipboard suggestion
                 item(key = "stream_input_section") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         StreamInputCapsule(
                             urlInput = urlInput,
@@ -242,69 +243,50 @@ fun StreamsScreen(
                             },
                         )
 
-                        // Subtle smart clipboard hint banner
+                        // Minimal dismissible clipboard chip
                         if (!isClipboardDismissed && detectedClipboardUrl != null && detectedClipboardUrl != trimmedUrl) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = LumioTheme.colors.surfaceContainerLow,
-                                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        urlInput = detectedClipboardUrl.orEmpty()
+                                        isClipboardDismissed = true
+                                    },
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Link,
                                         contentDescription = null,
                                         tint = LumioTheme.colors.primary,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(13.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Copied link detected: ",
-                                        style = LumioTheme.typography.bodySmall,
-                                        color = LumioTheme.colors.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = detectedClipboardUrl.orEmpty(),
+                                        text = "Paste: ${detectedClipboardUrl.orEmpty()}",
                                         style = LumioTheme.typography.bodySmall.copy(
+                                            fontSize = 11.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                         ),
-                                        color = LumioTheme.colors.onSurface,
+                                        color = LumioTheme.colors.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "[Use link]",
-                                        style = LumioTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = LumioTheme.colors.primary,
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.6f),
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable {
-                                                urlInput = detectedClipboardUrl.orEmpty()
-                                                isClipboardDismissed = true
-                                            }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                            .size(14.dp)
+                                            .clickable { isClipboardDismissed = true },
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    IconButton(
-                                        onClick = { isClipboardDismissed = true },
-                                        modifier = Modifier.size(20.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Dismiss",
-                                            tint = LumioTheme.colors.onSurfaceVariant,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -342,7 +324,7 @@ fun StreamsScreen(
                     }
                 }
 
-                // Filter Chips
+                // Clean Filter Pills: All, Favorites, Live Feeds, IPTV Playlists
                 item(key = "filter_chips") {
                     Row(
                         modifier = Modifier
@@ -361,14 +343,14 @@ fun StreamsScreen(
                             onClick = { onFilterChange(StreamFilter.FAVORITES) },
                         )
                         LumioPillFilterChip(
-                            label = "IPTV Playlists",
-                            selected = uiState.activeFilter == StreamFilter.IPTV,
-                            onClick = { onFilterChange(StreamFilter.IPTV) },
-                        )
-                        LumioPillFilterChip(
                             label = "Live Feeds",
                             selected = uiState.activeFilter == StreamFilter.LIVE,
                             onClick = { onFilterChange(StreamFilter.LIVE) },
+                        )
+                        LumioPillFilterChip(
+                            label = "IPTV Playlists",
+                            selected = uiState.activeFilter == StreamFilter.IPTV,
+                            onClick = { onFilterChange(StreamFilter.IPTV) },
                         )
                     }
                 }
@@ -448,21 +430,13 @@ private fun StreamInputCapsule(
     val actionInteractionSource = remember { MutableInteractionSource() }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(26.dp),
         color = LumioTheme.colors.surfaceContainer,
-        border = if (LumioTheme.cardGlassmorphism) {
-            BorderStroke(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.32f),
-                        Color.White.copy(alpha = 0.08f),
-                    ),
-                ),
-            )
-        } else {
-            BorderStroke(1.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.5f))
-        },
+        border = BorderStroke(
+            1.dp,
+            if (trimmedUrl.isNotEmpty()) LumioTheme.colors.primary.copy(alpha = 0.5f)
+            else LumioTheme.colors.outlineVariant.copy(alpha = 0.35f),
+        ),
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp),
@@ -470,13 +444,13 @@ private fun StreamInputCapsule(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .padding(start = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Default.Link,
+                imageVector = Icons.Default.Search,
                 contentDescription = null,
-                tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
+                tint = if (trimmedUrl.isNotEmpty()) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.size(20.dp),
             )
 
@@ -488,7 +462,7 @@ private fun StreamInputCapsule(
             ) {
                 if (urlInput.isEmpty()) {
                     Text(
-                        text = "Paste or enter stream URL...",
+                        text = "Enter or paste stream URL...",
                         style = LumioTheme.typography.bodyMedium,
                         color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f),
                         maxLines = 1,
@@ -508,72 +482,68 @@ private fun StreamInputCapsule(
             }
 
             if (trimmedUrl.isNotBlank() && detectedProtocol != null) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(4.dp),
                     color = LumioTheme.colors.surfaceContainerHighest,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.04f)),
                 ) {
                     Text(
                         text = detectedProtocol,
                         style = LumioTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
                         ),
-                        color = LumioTheme.colors.onSurfaceVariant,
+                        color = LumioTheme.colors.primary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
-            if (trimmedUrl.isBlank()) {
-                IconButton(
-                    onClick = onPaste,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .tactilePressEffect(
-                            interactionSource = actionInteractionSource,
-                            pressedScale = LumioMotion.ButtonPressScale,
-                        ),
-                    interactionSource = actionInteractionSource,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentPaste,
-                        contentDescription = "Paste from clipboard",
-                        tint = LumioTheme.colors.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = LumioTheme.colors.primary,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .tactilePressEffect(
-                            interactionSource = actionInteractionSource,
-                            pressedScale = LumioMotion.ButtonPressScale,
+            IconButton(
+                onClick = onPaste,
+                modifier = Modifier
+                    .size(36.dp)
+                    .tactilePressEffect(
+                        interactionSource = actionInteractionSource,
+                        pressedScale = LumioMotion.ButtonPressScale,
+                    ),
+                interactionSource = actionInteractionSource,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentPaste,
+                    contentDescription = "Paste from clipboard",
+                    tint = LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(2.dp))
+
+            Surface(
+                shape = CircleShape,
+                color = if (trimmedUrl.isNotBlank()) LumioTheme.colors.primary else LumioTheme.colors.surfaceContainerHighest,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = trimmedUrl.isNotBlank() && !isResolving, onClick = onPlay),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isResolving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = LumioTheme.colors.onPrimary,
                         )
-                        .clickable(enabled = !isResolving, onClick = onPlay),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isResolving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = LumioTheme.colors.onPrimary,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play stream",
-                                tint = LumioTheme.colors.onPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Play stream",
+                            tint = if (trimmedUrl.isNotBlank()) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
@@ -592,6 +562,7 @@ private fun StreamItemCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val favInteractionSource = remember { MutableInteractionSource() }
+    val playInteractionSource = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
 
     val infiniteTransition = rememberInfiniteTransition(label = "livePulse")
@@ -729,7 +700,7 @@ private fun StreamItemCard(
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             IconButton(
                 onClick = {
@@ -737,7 +708,7 @@ private fun StreamItemCard(
                     onToggleFavorite()
                 },
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .tactilePressEffect(
                         interactionSource = favInteractionSource,
                         pressedScale = LumioMotion.ButtonPressScale,
@@ -748,6 +719,26 @@ private fun StreamItemCard(
                     imageVector = if (stream.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = if (stream.isFavorite) "Remove from favorites" else "Add to favorites",
                     tint = if (stream.isFavorite) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.6f))
+                    .tactilePressEffect(
+                        interactionSource = playInteractionSource,
+                        pressedScale = LumioMotion.ButtonPressScale,
+                    ),
+                interactionSource = playInteractionSource,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Quick Play",
+                    tint = LumioTheme.colors.primary,
                     modifier = Modifier.size(18.dp),
                 )
             }

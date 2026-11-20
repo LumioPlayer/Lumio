@@ -204,9 +204,9 @@ fun SearchScreen(
                 .statusBarsPadding()
                 .padding(top = 8.dp),
         ) {
-        // Sleek Minimalist Search Bar (M3 Expressive)
+        // Sleek Minimalist Search Bar (Instagram Style)
         Surface(
-            shape = CircleShape,
+            shape = RoundedCornerShape(8.dp),
             color = LumioTheme.colors.surfaceContainerHigh,
             modifier = Modifier
                 .fillMaxWidth()
@@ -287,7 +287,7 @@ fun SearchScreen(
             contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(filters) { filter ->
+            items(filters, key = { it.name }, contentType = { "search_filter" }) { filter ->
                 val isSelected = filter == uiState.selectedFilter
                 FilterChip(
                     selected = isSelected,
@@ -493,7 +493,7 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = LumioTheme.spacing.marginMobile, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(uiState.matchingArtists) { (artist, count) ->
+                        items(uiState.matchingArtists, key = { it.first }, contentType = { "artist_result" }) { (artist, count) ->
                             Surface(
                                 shape = LumioTheme.customShapes.pill,
                                 color = LumioTheme.colors.surfaceContainerHigh,
@@ -531,7 +531,7 @@ fun SearchScreen(
                             }
                         }
 
-                        items(uiState.matchingAlbums) { (album, artist, _) ->
+                        items(uiState.matchingAlbums, key = { "${it.first}_${it.second}" }, contentType = { "album_result" }) { (album, artist, _) ->
                             Surface(
                                 shape = LumioTheme.customShapes.pill,
                                 color = LumioTheme.colors.surfaceContainerHigh,
@@ -577,7 +577,7 @@ fun SearchScreen(
                         ),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(uiState.results, key = { it.id }) { item ->
+                        items(uiState.results, key = { it.id }, contentType = { "media_result_list" }) { item ->
                             MediaListItem(
                                 mediaItem = item,
                                 onClick = onMediaClick,
@@ -588,24 +588,18 @@ fun SearchScreen(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 150.dp),
-                        contentPadding = PaddingValues(
-                            start = LumioTheme.spacing.marginMobile,
-                            end = LumioTheme.spacing.marginMobile,
-                            top = 4.dp,
-                            bottom = 168.dp,
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                        verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(bottom = 168.dp),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(uiState.results, key = { it.id }) { item ->
-                            val format = if (item.isAudio) CardFormat.SQUARE else CardFormat.LANDSCAPE
+                        items(uiState.results, key = { it.id }, contentType = { "media_result_grid" }) { item ->
                             MediaCard(
                                 mediaItem = item,
                                 onClick = onMediaClick,
                                 position = positions.value[item.id] ?: positions.value[item.path],
-                                format = format,
+                                format = CardFormat.SQUARE,
                             )
                         }
                     }

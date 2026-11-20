@@ -100,7 +100,7 @@ class FrameExtractor @Inject constructor(
                     )
                     val duration = System.currentTimeMillis() - startTime
                     LumioLog.d(TAG, "Frame extracted via ContentResolver in ${duration}ms for $uri")
-                    return toRgb565(bitmap)
+                    return bitmap
                 } catch (_: Exception) {
                     // Fallback to retriever below
                 }
@@ -118,7 +118,7 @@ class FrameExtractor @Inject constructor(
                         if (bitmap != null) {
                             val duration = System.currentTimeMillis() - startTime
                             LumioLog.d(TAG, "Frame extracted via MediaStore.Video.Thumbnails in ${duration}ms for $uri")
-                            return toRgb565(bitmap)
+                            return bitmap
                         }
                     } catch (_: Exception) {}
                 }
@@ -149,7 +149,7 @@ class FrameExtractor @Inject constructor(
                             )
                             val duration = System.currentTimeMillis() - startTime
                             LumioLog.d(TAG, "Frame resolved via MediaStore path query in ${duration}ms for $uri")
-                            return toRgb565(bitmap)
+                            return bitmap
                         }
                     }
                 } catch (_: Exception) {}
@@ -192,7 +192,7 @@ class FrameExtractor @Inject constructor(
                     if (bitmap != null) {
                         val duration = System.currentTimeMillis() - startTime
                         LumioLog.d(TAG, "Embedded artwork extracted in ${duration}ms for $uri")
-                        return toRgb565(bitmap)
+                        return bitmap
                     }
                 }
 
@@ -201,7 +201,7 @@ class FrameExtractor @Inject constructor(
                 if (sidecarBitmap != null) {
                     val duration = System.currentTimeMillis() - startTime
                     LumioLog.d(TAG, "Sidecar artwork extracted in ${duration}ms for $uri")
-                    return toRgb565(sidecarBitmap)
+                    return sidecarBitmap
                 }
 
                 // Check MediaStore album art URI if available
@@ -209,7 +209,7 @@ class FrameExtractor @Inject constructor(
                 if (mediaStoreArt != null) {
                     val duration = System.currentTimeMillis() - startTime
                     LumioLog.d(TAG, "MediaStore album art extracted in ${duration}ms for $uri")
-                    return toRgb565(mediaStoreArt)
+                    return mediaStoreArt
                 }
             }
 
@@ -235,7 +235,7 @@ class FrameExtractor @Inject constructor(
             val frame = grabFrame(retriever, targetTimeUs, targetWidth, targetHeight)
             val duration = System.currentTimeMillis() - startTime
             LumioLog.d(TAG, "Video frame extracted via MediaMetadataRetriever in ${duration}ms for $uri (success=${frame != null})")
-            toRgb565(scaleDown(frame, targetWidth, targetHeight))
+            scaleDown(frame, targetWidth, targetHeight)
         } catch (e: Exception) {
             val duration = System.currentTimeMillis() - startTime
             LumioLog.w(TAG, "Frame extraction failed after ${duration}ms for $uri: ${e.message}")
@@ -291,26 +291,6 @@ class FrameExtractor @Inject constructor(
         return scaled
     }
 
-    /**
-     * Thumbnails are only ever shown at small sizes, so re-encode extracted frames as RGB_565
-     * (half the heap of ARGB_8888) before caching. Colour fidelity matters far less here than
-     * keeping the grid's bitmap working set — and therefore GC pressure — small.
-     */
-    private fun toRgb565(bitmap: Bitmap?): Bitmap? {
-        val bmp = bitmap ?: return null
-        if (bmp.config == Bitmap.Config.RGB_565) return bmp
-        return try {
-            val converted = bmp.copy(Bitmap.Config.RGB_565, false)
-            if (converted != null && converted !== bmp) {
-                bmp.recycle()
-                converted
-            } else {
-                bmp
-            }
-        } catch (_: Exception) {
-            bmp
-        }
-    }
 
     private fun calculateInSampleSize(options: android.graphics.BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
         val height = options.outHeight
@@ -332,17 +312,16 @@ class FrameExtractor @Inject constructor(
         val parent = file.parentFile ?: return null
         if (!parent.exists() || !parent.isDirectory) return null
 
-        val candidateNames = arrayOf(
-            "cover.jpg", "cover.png", "cover.jpeg", "cover.webp",
-            "folder.jpg", "folder.png", "folder.jpeg", "folder.webp",
-            "albumart.jpg", "albumart.png", "albumart.jpeg",
-            "album.jpg", "album.png",
-            "front.jpg", "front.png", "front.jpeg",
-        )
+        val matchingFiles = parent.listFiles { _, name ->
+            name.lowercase() in SIDECAR_CANDIDATE_SET
+        } ?: return null
 
-        for (name in candidateNames) {
-            val candidate = java.io.File(parent, name)
-            if (candidate.exists() && candidate.isFile && candidate.length() > 512) {
+        if (matchingFiles.isEmpty()) return null
+
+        val fileMap = matchingFiles.associateBy { it.name.lowercase() }
+        for (name in SIDECAR_CANDIDATE_NAMES) {
+            val candidate = fileMap[name] ?: continue
+            if (candidate.isFile && candidate.length() > 512) {
                 val decoded = decodeSampledBitmapFromFile(candidate.absolutePath, targetWidth, targetHeight)
                 if (decoded != null) return decoded
             }
@@ -439,5 +418,13 @@ class FrameExtractor @Inject constructor(
         private val VIDEO_EXTENSIONS = setOf(
             "mp4", "mkv", "webm", "avi", "mov", "3gp", "ts", "flv", "m4v", "wmv",
         )
+        private val SIDECAR_CANDIDATE_NAMES = listOf(
+            "cover.jpg", "cover.png", "cover.jpeg", "cover.webp",
+            "folder.jpg", "folder.png", "folder.jpeg", "folder.webp",
+            "albumart.jpg", "albumart.png", "albumart.jpeg",
+            "album.jpg", "album.png",
+            "front.jpg", "front.png", "front.jpeg",
+        )
+        private val SIDECAR_CANDIDATE_SET = SIDECAR_CANDIDATE_NAMES.toSet()
     }
 }
