@@ -1126,10 +1126,31 @@ private fun ColumnScope.PlayerTimelineSection(
 
     var isUserSeeking by remember { mutableStateOf(false) }
     var seekSliderValue by remember { mutableFloatStateOf(0f) }
+    var pendingSeekTargetMs by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(currentPosMs, isUserSeeking) {
-        if (!isUserSeeking) {
+    val displayPosMs = when {
+        isUserSeeking -> seekSliderValue
+        pendingSeekTargetMs != null -> pendingSeekTargetMs!!.toFloat()
+        else -> currentPosMs
+    }
+
+    LaunchedEffect(currentPosMs, isUserSeeking, pendingSeekTargetMs) {
+        if (!isUserSeeking && pendingSeekTargetMs == null) {
             seekSliderValue = currentPosMs
+        }
+    }
+
+    LaunchedEffect(currentPosMs, pendingSeekTargetMs) {
+        val target = pendingSeekTargetMs
+        if (target != null && abs(currentPosMs - target.toFloat()) <= 1500f) {
+            pendingSeekTargetMs = null
+        }
+    }
+
+    LaunchedEffect(pendingSeekTargetMs) {
+        if (pendingSeekTargetMs != null) {
+            delay(1000L)
+            pendingSeekTargetMs = null
         }
     }
 
@@ -1161,6 +1182,7 @@ private fun ColumnScope.PlayerTimelineSection(
                     style = LumioTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum",
                     ),
                     color = Color.White,
                 )
@@ -1170,6 +1192,7 @@ private fun ColumnScope.PlayerTimelineSection(
                         style = LumioTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
                         ),
                         color = VideoOverlayAccent,
                     )
@@ -1184,7 +1207,7 @@ private fun ColumnScope.PlayerTimelineSection(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        val elapsedTargetMs = if (isUserSeeking) seekSliderValue.toLong() else currentPosition.inWholeMilliseconds
+        val elapsedTargetMs = displayPosMs.toLong()
         val elapsedSec = elapsedTargetMs / 1000L
         val formattedElapsed = remember(elapsedSec) {
             TimeFormatter.formatDuration(elapsedTargetMs)
@@ -1214,7 +1237,7 @@ private fun ColumnScope.PlayerTimelineSection(
         }
 
         LumioThinSlider(
-            value = if (isUserSeeking) seekSliderValue else currentPosMs,
+            value = displayPosMs,
             onValueChange = { value ->
                 isUserSeeking = true
                 seekSliderValue = value
@@ -1233,9 +1256,11 @@ private fun ColumnScope.PlayerTimelineSection(
                 }
             },
             onValueChangeFinished = {
-                onSeekTo(seekSliderValue.toLong().milliseconds)
+                val targetMs = seekSliderValue.toLong()
+                onSeekTo(targetMs.milliseconds)
                 onSeekPreview(null)
                 isUserSeeking = false
+                pendingSeekTargetMs = targetMs
             },
             valueRange = 0f..durationMs,
             trackHeight = sliderTrackHeight,
@@ -1252,7 +1277,7 @@ private fun ColumnScope.PlayerTimelineSection(
         )
 
         val timeDisplayMode = LumioTheme.timeDisplayMode
-        val remainingMs = (duration - currentPosition).inWholeMilliseconds.coerceAtLeast(0L)
+        val remainingMs = (duration.inWholeMilliseconds - displayPosMs.toLong()).coerceAtLeast(0L)
         val remainingSec = remainingMs / 1000L
         val totalSec = duration.inWholeSeconds
         val formattedRemaining = remember(remainingSec, showRemainingTime, totalSec, timeDisplayMode) {
@@ -1266,7 +1291,9 @@ private fun ColumnScope.PlayerTimelineSection(
             shape = LumioTheme.customShapes.pill,
             color = Color.Black.copy(alpha = 0.50f),
             border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
-            modifier = Modifier.clickable { onToggleRemainingTime() },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable { onToggleRemainingTime() },
         ) {
             Text(
                 text = formattedRemaining,
@@ -1302,6 +1329,7 @@ private fun ColumnScope.PlayerTimelineSection(
             color = badgeColor.copy(alpha = 0.22f),
             border = BorderStroke(0.6.dp, badgeColor.copy(alpha = 0.65f)),
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(4.dp))
                 .clickable { onCycleDecoderPriority() },
         ) {
