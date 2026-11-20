@@ -1855,44 +1855,54 @@ fun PlayerScreen(
                     vol.coerceIn(0f, 1f)
                 }
 
-                Column(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(180.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = LumioTheme.customShapes.pill,
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
+                    shadowElevation = 8.dp,
                 ) {
-                    Icon(
-                        imageVector = if (vol <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = null,
-                        tint = activeColor,
-                        modifier = Modifier.size(24.dp),
-                    )
-
-                    // Vertical Progress Level Bar (Sleek MX Player Style)
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .width(6.dp)
-                            .weight(1f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color.Black.copy(alpha = 0.50f)),
-                        contentAlignment = Alignment.BottomCenter,
+                            .width(44.dp)
+                            .height(180.dp)
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Icon(
+                            imageVector = if (vol <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            tint = activeColor,
+                            modifier = Modifier.size(24.dp),
+                        )
+
+                        // Vertical Progress Level Bar (Sleek MX Player Style)
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(fillFraction)
+                                .width(6.dp)
+                                .weight(1f)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(activeColor),
+                                .background(Color.Black.copy(alpha = 0.50f)),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(fillFraction)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(activeColor),
+                            )
+                        }
+
+                        Text(
+                            text = "$percentInt%",
+                            color = activeColor,
+                            fontWeight = FontWeight.Bold,
+                            style = LumioTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
                         )
                     }
-
-                    Text(
-                        text = "$percentInt%",
-                        color = activeColor,
-                        fontWeight = FontWeight.Bold,
-                        style = LumioTheme.typography.labelMedium,
-                    )
                 }
             }
         }
@@ -1925,44 +1935,54 @@ fun PlayerScreen(
                     "${(bright * 100).toInt()}%"
                 }
 
-                Column(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(180.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = LumioTheme.customShapes.pill,
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
+                    shadowElevation = 8.dp,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.BrightnessMedium,
-                        contentDescription = null,
-                        tint = activeColor,
-                        modifier = Modifier.size(24.dp),
-                    )
-
-                    // Vertical Progress Level Bar (Sleek MX Player Style)
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .width(6.dp)
-                            .weight(1f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color.Black.copy(alpha = 0.50f)),
-                        contentAlignment = Alignment.BottomCenter,
+                            .width(44.dp)
+                            .height(180.dp)
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.BrightnessMedium,
+                            contentDescription = null,
+                            tint = activeColor,
+                            modifier = Modifier.size(24.dp),
+                        )
+
+                        // Vertical Progress Level Bar (Sleek MX Player Style)
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(fillFraction)
+                                .width(6.dp)
+                                .weight(1f)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(activeColor),
+                                .background(Color.Black.copy(alpha = 0.50f)),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(fillFraction)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(activeColor),
+                            )
+                        }
+
+                        Text(
+                            text = labelText,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = LumioTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
                         )
                     }
-
-                    Text(
-                        text = labelText,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        style = LumioTheme.typography.labelMedium,
-                    )
                 }
             }
         }

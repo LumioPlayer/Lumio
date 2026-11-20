@@ -61,7 +61,7 @@ fun GestureOverlay(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val edgeMarginPx = with(density) { 28.dp.toPx() }
+    val edgeMarginPx = with(density) { 38.dp.toPx() }
     val dragSlopPx = with(density) { 14.dp.toPx() }
 
     val anyDragEnabled = volumeGestureEnabled || brightnessGestureEnabled || seekGestureEnabled
