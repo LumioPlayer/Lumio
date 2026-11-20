@@ -54,26 +54,28 @@ fun LumioBottomSheet(
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val effectiveMaxHeight = maxHeight ?: if (isLandscape) (configuration.screenHeightDp * 0.82f).dp else 520.dp
+    val isSideSheet = isLandscape || configuration.screenWidthDp >= 600
+    val effectiveMaxHeight = (maxHeight ?: if (isSideSheet) (configuration.screenHeightDp * 0.88f).dp else 520.dp)
+        .coerceAtMost((configuration.screenHeightDp * 0.92f).dp)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
             .fillMaxWidth()
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(max = 520.dp),
+            .wrapContentWidth(if (isSideSheet) Alignment.End else Alignment.CenterHorizontally)
+            .widthIn(max = if (isSideSheet) 420.dp else 520.dp),
         sheetState = sheetState,
         shape = LumioTheme.customShapes.sheet,
         containerColor = containerColor,
         contentColor = LumioTheme.colors.onSurface,
         tonalElevation = 0.dp,
-        scrimColor = Color.Black.copy(alpha = 0.40f),
+        scrimColor = if (isSideSheet) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.40f),
         dragHandle = dragHandle,
         content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 520.dp)
+                    .widthIn(max = if (isSideSheet) 420.dp else 520.dp)
                     .heightIn(max = effectiveMaxHeight)
                     .background(containerColor),
                 content = content,

@@ -41,7 +41,7 @@ fun SpeedSheet(
 
     LumioBottomSheet(
         onDismissRequest = onDismiss,
-        maxHeight = 200.dp,
+        maxHeight = 220.dp,
     ) {
         Column(
             modifier = Modifier
@@ -61,7 +61,10 @@ fun SpeedSheet(
                 )
                 Text(
                     text = "%.2fx".format(currentSpeed),
-                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
                     color = LumioTheme.colors.primary,
                 )
             }
@@ -78,7 +81,7 @@ fun SpeedSheet(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .height(44.dp)
                             .clip(LumioTheme.customShapes.pill)
                             .clickable {
                                 onSpeedSelect(speed)
@@ -99,6 +102,7 @@ fun SpeedSheet(
                                 text = "${speed}x",
                                 style = LumioTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontFeatureSettings = "tnum",
                                 ),
                                 color = if (isSelected) LumioTheme.colors.onPrimary else LumioTheme.colors.onSurface,
                             )

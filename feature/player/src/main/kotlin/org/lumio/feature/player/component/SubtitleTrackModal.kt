@@ -392,7 +392,10 @@ fun SubtitleTrackModal(
                         ) {
                             Text(
                                 text = "${if (uiState.subtitleDelayMs > 0) "+" else ""}${uiState.subtitleDelayMs} ms",
-                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = LumioTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
@@ -415,12 +418,15 @@ fun SubtitleTrackModal(
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = LumioTheme.colors.surfaceContainerHighest,
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "-250",
-                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = LumioTheme.colors.onSurface,
                                 )
                             }
@@ -434,12 +440,15 @@ fun SubtitleTrackModal(
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = LumioTheme.colors.surfaceContainerHighest,
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "-50",
-                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = LumioTheme.colors.onSurface,
                                 )
                             }
@@ -454,13 +463,14 @@ fun SubtitleTrackModal(
                             shape = RoundedCornerShape(8.dp),
                             color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.2f) else LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f),
                             border = if (uiState.subtitleDelayMs != 0L) BorderStroke(1.dp, LumioTheme.colors.primary.copy(alpha = 0.5f)) else null,
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "Reset",
                                     style = LumioTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
                                         color = if (uiState.subtitleDelayMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
                                     ),
                                 )
@@ -475,12 +485,15 @@ fun SubtitleTrackModal(
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = LumioTheme.colors.surfaceContainerHighest,
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "+50",
-                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = LumioTheme.colors.onSurface,
                                 )
                             }
@@ -494,12 +507,15 @@ fun SubtitleTrackModal(
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = LumioTheme.colors.surfaceContainerHighest,
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "+250",
-                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = LumioTheme.colors.onSurface,
                                 )
                             }

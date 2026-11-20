@@ -838,31 +838,37 @@ fun PlaybackControls(
                                                                 Text(
                                                                     text = "${if (uiState.audioDelayMs > 0) "+" else ""}${uiState.audioDelayMs}ms",
                                                                     color = if (uiState.audioDelayMs != 0L) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
-                                                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                    style = LumioTheme.typography.labelSmall.copy(
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        fontFeatureSettings = "tnum",
+                                                                    ),
                                                                 )
                                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                                     Surface(
                                                                         onClick = { onAdjustAudioDelay(-50L) },
                                                                         shape = RoundedCornerShape(4.dp),
                                                                         color = Color.White.copy(alpha = 0.15f),
+                                                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                                                     ) {
-                                                                        Text("-50ms", color = Color.White, style = LumioTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                                        Text("-50ms", color = Color.White, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
                                                                     }
                                                                     if (uiState.audioDelayMs != 0L) {
                                                                         Surface(
                                                                             onClick = onResetAudioDelay,
                                                                             shape = RoundedCornerShape(4.dp),
                                                                             color = VideoOverlayAccent.copy(alpha = 0.2f),
+                                                                            modifier = Modifier.minimumInteractiveComponentSize(),
                                                                         ) {
-                                                                            Text("0", color = VideoOverlayAccent, style = LumioTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                                            Text("0", color = VideoOverlayAccent, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
                                                                         }
                                                                     }
                                                                     Surface(
                                                                         onClick = { onAdjustAudioDelay(50L) },
                                                                         shape = RoundedCornerShape(4.dp),
                                                                         color = Color.White.copy(alpha = 0.15f),
+                                                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                                                     ) {
-                                                                        Text("+50ms", color = Color.White, style = LumioTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                                        Text("+50ms", color = Color.White, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
                                                                     }
                                                                 }
                                                             }
