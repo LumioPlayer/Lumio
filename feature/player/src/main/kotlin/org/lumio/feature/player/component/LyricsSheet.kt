@@ -50,11 +50,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +98,12 @@ fun LyricsSheet(
     val lines = lyrics?.lines ?: emptyList()
     val isSynced = lyrics?.isSynchronized == true && lines.isNotEmpty()
 
+    var syncOffsetMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(uiState.mediaItem?.id) {
+        syncOffsetMs = 0L
+    }
+
     // The position stream ticks every ~200ms. Read it lazily inside a derived value so the sheet
     // only re-composes when the *active lyric line* changes, not on every tick (previously the
     // header and the whole lyrics list re-ran on each position update).
@@ -110,7 +118,8 @@ fun LyricsSheet(
             } else {
                 val pos = positionState.value
                 if (pos != null) {
-                    lines.indexOfLast { it.timestampMs <= pos.inWholeMilliseconds }
+                    val adjustedPos = pos.inWholeMilliseconds + syncOffsetMs
+                    lines.indexOfLast { it.timestampMs <= adjustedPos }
                 } else {
                     currentLyricIndex
                 }
@@ -293,6 +302,93 @@ fun LyricsSheet(
                     }
                 }
 
+                if (isSynced) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.70f),
+                            border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.30f)),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        syncOffsetMs -= 500L
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Transparent,
+                                ) {
+                                    Text(
+                                        text = "-0.5s",
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+
+                                val syncLabel = if (syncOffsetMs == 0L) {
+                                    "Sync"
+                                } else {
+                                    val seconds = syncOffsetMs / 1000.0
+                                    val sign = if (syncOffsetMs > 0L) "+" else ""
+                                    "$sign${String.format(Locale.US, "%.1fs", seconds)}"
+                                }
+                                Surface(
+                                    onClick = {
+                                        if (syncOffsetMs != 0L) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            syncOffsetMs = 0L
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = if (syncOffsetMs != 0L) LumioTheme.colors.primary.copy(alpha = 0.15f) else Color.Transparent,
+                                ) {
+                                    Text(
+                                        text = syncLabel,
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = if (syncOffsetMs != 0L) LumioTheme.colors.primary else LumioTheme.colors.onSurface,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        syncOffsetMs += 500L
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Transparent,
+                                ) {
+                                    Text(
+                                        text = "+0.5s",
+                                        style = LumioTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = LumioTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
                 when {
@@ -342,6 +438,11 @@ fun LyricsSheet(
                                     animationSpec = tween(250),
                                     label = "lyricTextColor",
                                 )
+                                val lineBgColor by animateColorAsState(
+                                    targetValue = if (isActive) LumioTheme.colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                    animationSpec = tween(250),
+                                    label = "lyricBgColor",
+                                )
 
                                 Text(
                                     text = line.text.ifBlank { "♪" },
@@ -361,14 +462,16 @@ fun LyricsSheet(
                                     color = textColor,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(lineBgColor)
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             isManualScrollingPaused = false
                                             showJumpButton = false
-                                            onSeekTo(line.timestampMs.milliseconds)
+                                            val seekTarget = ((line.timestampMs - syncOffsetMs).coerceAtLeast(0L)).milliseconds
+                                            onSeekTo(seekTarget)
                                         }
-                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                        .padding(vertical = 6.dp, horizontal = 8.dp),
                                 )
                             }
                         }
@@ -428,7 +531,7 @@ fun LyricsSheet(
                                         containerColor = LumioTheme.colors.surfaceContainerHighest,
                                         contentColor = LumioTheme.colors.primary,
                                     ),
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = CircleShape,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
@@ -448,28 +551,52 @@ fun LyricsSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(240.dp),
+                                .height(260.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Audiotrack,
                                     contentDescription = null,
                                     tint = LumioTheme.colors.primary.copy(alpha = 0.35f),
                                     modifier = Modifier.size(48.dp),
                                 )
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "No lyrics found",
                                     style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = LumioTheme.colors.onSurface,
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Place an .lrc file in the song folder or connect to internet",
                                     style = LumioTheme.typography.bodySmall,
                                     color = LumioTheme.colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 24.dp),
                                 )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = onRetry,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = LumioTheme.colors.surfaceContainerHighest,
+                                        contentColor = LumioTheme.colors.primary,
+                                    ),
+                                    shape = CircleShape,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Search again",
+                                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
                             }
                         }
                     }

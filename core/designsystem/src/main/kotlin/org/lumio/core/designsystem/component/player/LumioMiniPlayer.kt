@@ -1,5 +1,6 @@
 package org.lumio.core.designsystem.component.player
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -407,11 +409,20 @@ private fun LumioMiniPlayerContent(
     val haptic = LocalHapticFeedback.current
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
-    val currentProgress = if (isScrubbing) scrubFraction else progressProvider().coerceIn(0f, 1f)
 
+    val context = LocalContext.current
     val uri = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
     val isDark = LumioTheme.colors.background.luminance() < 0.5f
     val scrimColor = if (isDark) Color(0xFF050505).copy(alpha = 0.65f) else Color(0xFFFFFFFF).copy(alpha = 0.75f)
+
+    val isBlurSupported = remember(context) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+            false
+        } else {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            am?.isLowRamDevice != true
+        }
+    }
 
     Box(
         modifier = modifier
@@ -419,8 +430,7 @@ private fun LumioMiniPlayerContent(
             .clipToBounds(),
     ) {
         // Cover art glass blur background for docked mode
-        if (uri != null) {
-            val context = LocalContext.current
+        if (isBlurSupported && uri != null) {
             val blurRequest = remember(uri) {
                 ImageRequest.Builder(context)
                     .data(uri)
@@ -441,53 +451,16 @@ private fun LumioMiniPlayerContent(
                     .matchParentSize()
                     .background(scrimColor),
             )
-        }
-
-        // Flush Hairline Progress Bar along the top edge
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isScrubbing) 3.dp else 1.5.dp)
-                .align(Alignment.TopCenter)
-                .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)),
-        ) {
+        } else if (!isBlurSupported) {
+            val fallbackBg = if (isDark) {
+                Color(0xFF121216).copy(alpha = 0.92f)
+            } else {
+                Color(0xFFF5F5F7).copy(alpha = 0.92f)
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(currentProgress)
-                    .fillMaxHeight()
-                    .background(LumioTheme.colors.primary),
-            )
-        }
-
-        // Interactive scrubber hit area at top edge (height 14dp)
-        if (onSeekProgress != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp)
-                    .align(Alignment.TopCenter)
-                    .pointerInput(onSeekProgress) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            isScrubbing = true
-                            scrubFraction = (down.position.x / size.width).coerceIn(0f, 1f)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                            val pointerId = down.id
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                if (!change.pressed) {
-                                    onSeekProgress(scrubFraction)
-                                    isScrubbing = false
-                                    break
-                                }
-                                change.consume()
-                                scrubFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                            }
-                        }
-                    },
+                    .matchParentSize()
+                    .background(fallbackBg),
             )
         }
 
@@ -664,6 +637,85 @@ private fun LumioMiniPlayerContent(
                     }
                 }
             }
+        }
+
+        // Flush Hairline Progress Bar along the bottom edge
+        MiniPlayerHairlineProgressBar(
+            progressProvider = progressProvider,
+            isScrubbing = isScrubbing,
+            scrubFraction = scrubFraction,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        // Interactive scrubber hit area at bottom edge (height 16dp)
+        if (onSeekProgress != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .align(Alignment.BottomCenter)
+                    .pointerInput(onSeekProgress) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            isScrubbing = true
+                            scrubFraction = (down.position.x / size.width).coerceIn(0f, 1f)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                            val pointerId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed) {
+                                    onSeekProgress(scrubFraction)
+                                    isScrubbing = false
+                                    break
+                                }
+                                change.consume()
+                                scrubFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                            }
+                        }
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerHairlineProgressBar(
+    progressProvider: () -> Float,
+    isScrubbing: Boolean,
+    scrubFraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    val trackColor = LumioTheme.colors.outlineVariant.copy(alpha = 0.25f)
+    val progressColor = LumioTheme.colors.primary
+    val barHeight = if (isScrubbing) 3.dp else 2.dp
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight),
+    ) {
+        val progress = if (isScrubbing) {
+            scrubFraction.coerceIn(0f, 1f)
+        } else {
+            progressProvider().coerceIn(0f, 1f)
+        }
+
+        drawRect(
+            color = trackColor,
+            size = size,
+        )
+
+        if (progress > 0f) {
+            drawRect(
+                color = progressColor,
+                size = Size(
+                    width = size.width * progress,
+                    height = size.height,
+                ),
+            )
         }
     }
 }

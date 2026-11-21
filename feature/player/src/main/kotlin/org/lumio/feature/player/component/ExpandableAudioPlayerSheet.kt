@@ -409,6 +409,7 @@ fun ExpandableAudioPlayerSheet(
                                 onToggleAudioMode = viewModel::toggleAudioMode,
                                 onDeleteClick = executeDelete,
                                 onSearchClick = onSearchClick,
+                                onTrackSelect = viewModel::playQueueIndex,
                                 onSetSpeed = viewModel::setSpeed,
                                 onSetSleepTimer = viewModel::setSleepTimer,
                                 enableBackHandler = false,
@@ -591,6 +592,10 @@ fun ExpandableAudioPlayerSheet(
                         onDismiss = viewModel::dismissSheet,
                         mediaItem = uiState.mediaItem,
                     )
+                }
+                ActiveSheet.AB_REPEAT -> {
+                    viewModel.toggleABRepeat()
+                    viewModel.dismissSheet()
                 }
                 else -> {}
             }

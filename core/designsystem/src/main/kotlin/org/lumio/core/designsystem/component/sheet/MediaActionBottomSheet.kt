@@ -172,7 +172,19 @@ fun MediaActionBottomSheet(
                         val formatPillText = if (!mediaItem.isAudio) {
                             mediaItem.formattedResolution ?: mediaItem.container?.uppercase(Locale.getDefault())
                         } else {
-                            mediaItem.container?.uppercase(Locale.getDefault()) ?: mediaItem.mimeType.substringAfterLast('/').uppercase(Locale.getDefault()).takeIf { it != "*" }
+                            val raw = mediaItem.container?.uppercase(Locale.getDefault())
+                                ?: mediaItem.mimeType.substringAfterLast('/').uppercase(Locale.getDefault())
+                            when {
+                                raw.contains("MPEG") || raw.contains("MP3") -> "MP3"
+                                raw.contains("FLAC") -> "FLAC"
+                                raw.contains("OPUS") -> "OPUS"
+                                raw.contains("OGG") || raw.contains("VORBIS") -> "OGG"
+                                raw.contains("WAV") -> "WAV"
+                                raw.contains("MATROSKA") || raw.contains("MKA") -> "MKA"
+                                raw.contains("MP4") || raw.contains("AAC") || raw.contains("M4A") -> "AAC"
+                                raw.contains("ALAC") -> "ALAC"
+                                else -> raw.removePrefix("AUDIO/").removePrefix("X-").takeIf { it != "*" } ?: "AUDIO"
+                            }
                         }
                         if (!formatPillText.isNullOrBlank()) {
                             Surface(
@@ -225,59 +237,102 @@ fun MediaActionBottomSheet(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                QuickActionItem(
-                    icon = Icons.Default.PlayArrow,
-                    label = "Play",
-                    iconTint = LumioTheme.colors.primary,
-                    onClick = {
-                        onDismiss()
-                        onPlay()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                if (onShare != null) {
+                if (mediaItem.isAudio) {
                     QuickActionItem(
-                        icon = Icons.Default.Share,
-                        label = "Share",
+                        icon = Icons.AutoMirrored.Filled.QueueMusic,
+                        label = "Play Next",
                         onClick = {
                             onDismiss()
-                            onShare()
+                            onPlayNext?.invoke()
                         },
+                        enabled = onPlayNext != null,
                         modifier = Modifier.weight(1f),
                     )
-                }
-                if (onToggleFavorite != null) {
                     QuickActionItem(
-                        icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        label = if (isFavorite) "Favorited" else "Favorite",
-                        iconTint = if (isFavorite) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                        icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        label = "Queue",
                         onClick = {
-                            onToggleFavorite()
+                            onDismiss()
+                            onAddToQueue?.invoke()
                         },
+                        enabled = onAddToQueue != null,
                         modifier = Modifier.weight(1f),
                     )
-                }
-                if (onAddToPlaylist != null) {
                     QuickActionItem(
                         icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                         label = "Playlist",
                         onClick = {
                             onDismiss()
-                            onAddToPlaylist()
+                            onAddToPlaylist?.invoke()
                         },
+                        enabled = onAddToPlaylist != null,
                         modifier = Modifier.weight(1f),
                     )
-                }
-                if (onAddToQueue != null) {
                     QuickActionItem(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
-                        label = "Queue",
+                        icon = Icons.Default.Share,
+                        label = "Share",
                         onClick = {
                             onDismiss()
-                            onAddToQueue()
+                            onShare?.invoke()
+                        },
+                        enabled = onShare != null,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    QuickActionItem(
+                        icon = Icons.Default.PlayArrow,
+                        label = "Play",
+                        iconTint = LumioTheme.colors.primary,
+                        onClick = {
+                            onDismiss()
+                            onPlay()
                         },
                         modifier = Modifier.weight(1f),
                     )
+                    if (onShare != null) {
+                        QuickActionItem(
+                            icon = Icons.Default.Share,
+                            label = "Share",
+                            onClick = {
+                                onDismiss()
+                                onShare()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onToggleFavorite != null) {
+                        QuickActionItem(
+                            icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            label = if (isFavorite) "Favorited" else "Favorite",
+                            iconTint = if (isFavorite) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant,
+                            onClick = {
+                                onToggleFavorite()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onAddToPlaylist != null) {
+                        QuickActionItem(
+                            icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            label = "Playlist",
+                            onClick = {
+                                onDismiss()
+                                onAddToPlaylist()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onAddToQueue != null) {
+                        QuickActionItem(
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            label = "Queue",
+                            onClick = {
+                                onDismiss()
+                                onAddToQueue()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -351,7 +406,11 @@ fun MediaActionBottomSheet(
                 MediaActionRow(
                     icon = Icons.Default.Info,
                     label = "File details",
-                    subtitle = "Codec, bit rate, dimensions and storage location",
+                    subtitle = if (mediaItem.isAudio) {
+                        "Codec, bit rate, sample rate and storage location"
+                    } else {
+                        "Codec, bit rate, dimensions and storage location"
+                    },
                     onClick = {
                         onDismiss()
                         onDetails()
@@ -382,11 +441,13 @@ private fun QuickActionItem(
     modifier: Modifier = Modifier,
     iconTint: Color = LumioTheme.colors.onSurfaceVariant,
     containerColor: Color = LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.5f),
+    enabled: Boolean = true,
 ) {
+    val alpha = if (enabled) 1f else 0.38f
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -395,13 +456,13 @@ private fun QuickActionItem(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(containerColor),
+                .background(containerColor.copy(alpha = containerColor.alpha * alpha)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = iconTint,
+                tint = iconTint.copy(alpha = iconTint.alpha * alpha),
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -412,7 +473,7 @@ private fun QuickActionItem(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            color = LumioTheme.colors.onSurfaceVariant,
+            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = LumioTheme.colors.onSurfaceVariant.alpha * alpha),
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -409,6 +409,9 @@ fun PlayerRoute(
                 onToggleAudioMode = viewModel::toggleAudioMode,
                 onDeleteClick = executeDelete,
                 onSearchClick = onSearchClick,
+                onTrackSelect = viewModel::playQueueIndex,
+                onSetSpeed = viewModel::setSpeed,
+                onSetSleepTimer = viewModel::setSleepTimer,
             )
             uiState.error?.let { err ->
                 Box(
@@ -800,6 +803,10 @@ fun PlayerRoute(
                     isPlaying = uiState.isPlaying,
                     playlistTitle = uiState.mediaItem?.album ?: "Channels",
                 )
+            }
+            ActiveSheet.AB_REPEAT -> {
+                viewModel.toggleABRepeat()
+                viewModel.dismissSheet()
             }
             ActiveSheet.NONE -> {}
         }

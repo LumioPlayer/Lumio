@@ -12,6 +12,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,18 +40,30 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import org.lumio.core.common.util.TimeFormatter
@@ -143,6 +159,21 @@ fun QueueSheet(
     val initialScrollIndex = remember(currentIndex, queue.size) {
         (currentIndex - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
     }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val isPlayingOffscreen by remember(currentIndex, queue) {
+        derivedStateOf {
+            if (currentIndex !in queue.indices) {
+                false
+            } else {
+                val playingKey = "${queue[currentIndex].id}_$currentIndex"
+                listState.layoutInfo.visibleItemsInfo.none { it.key == playingKey || it.index == currentIndex }
+            }
+        }
+    }
+
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -353,7 +384,10 @@ fun QueueSheet(
 
                                 Text(
                                     text = "${TimeFormatter.formatDuration(effectivePosition.inWholeMilliseconds)} / ${TimeFormatter.formatDuration(duration.inWholeMilliseconds)}",
-                                    style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = LumioTheme.colors.onSurfaceVariant,
                                 )
                             }
@@ -387,7 +421,10 @@ fun QueueSheet(
                             )
                             Text(
                                 text = "(${queue.size})",
-                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = LumioTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 color = LumioTheme.colors.primary,
                             )
                         }
@@ -501,11 +538,10 @@ fun QueueSheet(
                     )
                 }
             } else {
-                val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
-
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f, fill = true),
+                    contentPadding = PaddingValues(bottom = 80.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(
@@ -518,94 +554,245 @@ fun QueueSheet(
 
                         val activeBg = activePalette.dominantColor.copy(alpha = 0.16f)
 
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onTrackSelect(realIndex)
+                        if (onRemoveQueueItem != null) {
+                            val dismissState = rememberSwipeToDismissBoxState(
+                                confirmValueChange = { dismissValue ->
+                                    if (dismissValue == SwipeToDismissBoxValue.StartToEnd || dismissValue == SwipeToDismissBoxValue.EndToStart) {
+                                        onRemoveQueueItem(realIndex)
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = "Removed '${item.title}' from queue",
+                                                actionLabel = "Dismiss",
+                                                duration = SnackbarDuration.Short,
+                                            )
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
                                 },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isCurrentPlaying) activeBg else Color.Transparent,
-                            border = null,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.size(44.dp),
-                                ) {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        MediaArtworkPlaceholder(
-                                            mediaItem = item,
-                                            modifier = Modifier.fillMaxSize(),
-                                            isCompact = true,
-                                        )
-                                        val model = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
-                                        if (model != null) {
-                                            AsyncImage(
-                                                model = model,
-                                                contentDescription = item.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
+                            )
+
+                            SwipeToDismissBox(
+                                state = dismissState,
+                                backgroundContent = {
+                                    val direction = dismissState.dismissDirection
+                                    val isSwiping = direction != SwipeToDismissBoxValue.Settled
+                                    val alignment = when (direction) {
+                                        SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+                                        SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
+                                        else -> Alignment.Center
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isSwiping) LumioTheme.colors.error.copy(alpha = 0.85f) else Color.Transparent,
+                                            )
+                                            .padding(horizontal = 20.dp),
+                                        contentAlignment = alignment,
+                                    ) {
+                                        if (isSwiping) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Remove from queue",
+                                                tint = LumioTheme.colors.onError,
                                             )
                                         }
                                     }
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = LumioTheme.typography.bodyLarge.copy(
-                                            fontWeight = if (isCurrentPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                                        ),
-                                        color = if (isCurrentPlaying) LumioTheme.colors.onSurface else LumioTheme.colors.onSurface.copy(alpha = rowAlpha),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    val sub = item.artist ?: item.album
-                                    if (!sub.isNullOrBlank()) {
-                                        Text(
-                                            text = sub,
-                                            style = LumioTheme.typography.bodyMedium,
-                                            color = LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(start = 8.dp),
-                                ) {
-                                    if (isCurrentPlaying) {
-                                        MiniPlayingEqualizer()
-                                    }
-                                    if (item.durationMs > 0L) {
-                                        Text(
-                                            text = TimeFormatter.formatDuration(item.durationMs),
-                                            style = LumioTheme.typography.bodySmall,
-                                            color = if (isCurrentPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha * 0.75f),
-                                        )
-                                    }
-                                }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                QueueItemRow(
+                                    item = item,
+                                    realIndex = realIndex,
+                                    isCurrentPlaying = isCurrentPlaying,
+                                    rowAlpha = rowAlpha,
+                                    activeBg = activeBg,
+                                    onMoveQueueItem = onMoveQueueItem,
+                                    onTrackSelect = onTrackSelect,
+                                )
                             }
+                        } else {
+                            QueueItemRow(
+                                item = item,
+                                realIndex = realIndex,
+                                isCurrentPlaying = isCurrentPlaying,
+                                rowAlpha = rowAlpha,
+                                activeBg = activeBg,
+                                onMoveQueueItem = onMoveQueueItem,
+                                onTrackSelect = onTrackSelect,
+                            )
                         }
                     }
                 }
             }
         }
+
+        // Floating Capsule Pill: Jump to playing track
+        androidx.compose.animation.AnimatedVisibility(
+            visible = isPlayingOffscreen && queue.isNotEmpty() && snackbarHostState.currentSnackbarData == null,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(250)) { it },
+            exit = fadeOut(tween(200)) + slideOutVertically(tween(250)) { it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp),
+        ) {
+            Surface(
+                onClick = {
+                    coroutineScope.launch {
+                        listState.animateScrollToItem((currentIndex - 1).coerceAtLeast(0))
+                    }
+                },
+                shape = CircleShape,
+                color = LumioTheme.colors.primary,
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = null,
+                        tint = LumioTheme.colors.onPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Jump to playing track",
+                        style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LumioTheme.colors.onPrimary,
+                    )
+                }
+            }
+        }
+
+        // SnackbarHost for queue item removal feedback
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+                .padding(horizontal = LumioTheme.spacing.marginMobile),
+        ) { snackbarData ->
+            Snackbar(
+                snackbarData = snackbarData,
+                containerColor = LumioTheme.colors.surfaceContainerHighest,
+                contentColor = LumioTheme.colors.onSurface,
+                actionColor = LumioTheme.colors.primary,
+                shape = RoundedCornerShape(12.dp),
+            )
+        }
     }
 }
+}
+
+@Composable
+private fun QueueItemRow(
+    item: MediaItem,
+    realIndex: Int,
+    isCurrentPlaying: Boolean,
+    rowAlpha: Float,
+    activeBg: Color,
+    onMoveQueueItem: ((fromIndex: Int, toIndex: Int) -> Unit)?,
+    onTrackSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable {
+                onTrackSelect(realIndex)
+            },
+        shape = RoundedCornerShape(14.dp),
+        color = if (isCurrentPlaying) activeBg else LumioTheme.colors.surfaceContainerLowest,
+        border = null,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.size(44.dp),
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    MediaArtworkPlaceholder(
+                        mediaItem = item,
+                        modifier = Modifier.fillMaxSize(),
+                        isCompact = true,
+                    )
+                    val model = item.uri.ifBlank { item.path }.takeIf { it.isNotBlank() }
+                    if (model != null) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = LumioTheme.typography.bodyLarge.copy(
+                        fontWeight = if (isCurrentPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                    color = if (isCurrentPlaying) LumioTheme.colors.onSurface else LumioTheme.colors.onSurface.copy(alpha = rowAlpha),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val sub = item.artist ?: item.album
+                if (!sub.isNullOrBlank()) {
+                    Text(
+                        text = sub,
+                        style = LumioTheme.typography.bodyMedium,
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                if (isCurrentPlaying) {
+                    MiniPlayingEqualizer()
+                }
+                if (item.durationMs > 0L) {
+                    Text(
+                        text = TimeFormatter.formatDuration(item.durationMs),
+                        style = LumioTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (isCurrentPlaying) LumioTheme.colors.primary else LumioTheme.colors.onSurfaceVariant.copy(alpha = rowAlpha * 0.75f),
+                    )
+                }
+                if (onMoveQueueItem != null) {
+                    Icon(
+                        imageVector = Icons.Default.DragHandle,
+                        contentDescription = "Reorder",
+                        tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.50f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**
