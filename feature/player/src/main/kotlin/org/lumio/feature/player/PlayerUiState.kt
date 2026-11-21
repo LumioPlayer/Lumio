@@ -32,7 +32,6 @@ enum class ActiveSheet {
     DECODER,
     MORE_OPTIONS,
     AUDIO_OUTPUT,
-    SCREENCAST,
     CHANNELS,
 }
 

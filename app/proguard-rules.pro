@@ -25,3 +25,8 @@
 
 # Keep Data Models in :core:model
 -keep class org.lumio.core.model.** { *; }
+
+# Google Cast Framework OptionsProvider
+-keep class org.lumio.player.cast.LumioCastOptionsProvider { *; }
+-keep class * implements com.google.android.gms.cast.framework.OptionsProvider { *; }
+

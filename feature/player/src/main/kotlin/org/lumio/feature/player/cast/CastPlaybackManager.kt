@@ -113,6 +113,13 @@ class CastPlaybackManager @Inject constructor(
     private val remoteMediaClientCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
             val client = remoteMediaClient
+            if (client != null) {
+                val state = client.playerState
+                val idleReason = client.idleReason
+                val pos = client.approximateStreamPosition
+                val dur = client.streamDuration
+                Log.d("CAST_DEBUG", "[5] Cast Player State / Error: state=$state, idleReason=$idleReason, pos=${pos}ms, dur=${dur}ms")
+            }
             if (client != null &&
                 client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                 client.idleReason == MediaStatus.IDLE_REASON_ERROR
@@ -144,6 +151,8 @@ class CastPlaybackManager @Inject constructor(
         }
 
         override fun onSessionStartFailed(session: CastSession, error: Int) {
+            Log.e(TAG, "onSessionStartFailed error: $error")
+            Log.d("CAST_DEBUG", "[1] CastContext & Discovery: onSessionStartFailed error=$error")
             onCastSessionDisconnected()
         }
 
@@ -160,6 +169,8 @@ class CastPlaybackManager @Inject constructor(
         }
 
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
+            Log.e(TAG, "onSessionResumeFailed error: $error")
+            Log.d("CAST_DEBUG", "[1] CastContext & Discovery: onSessionResumeFailed error=$error")
             onCastSessionDisconnected()
         }
 
@@ -174,19 +185,48 @@ class CastPlaybackManager @Inject constructor(
             val castContext = CastContext.getSharedInstance(context)
             castContext.sessionManager.addSessionManagerListener(sessionManagerListener, CastSession::class.java)
             val session = castContext.sessionManager.currentCastSession
+            Log.d("CAST_DEBUG", "[1] CastContext & Discovery: CastContext initialized successfully, session=${session?.sessionId}")
             if (session != null && session.isConnected) {
                 onCastSessionConnected(session)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "CastContext not available: ${t.message}")
+            Log.d("CAST_DEBUG", "[1] CastContext & Discovery: CastContext initialization failed: ${t.message}")
         }
     }
 
     fun checkCodecSupport(item: MediaItem): CodecSupportResult {
         val path = (item.path.ifBlank { item.uri }).lowercase()
+        val container = item.container?.lowercase().orEmpty()
+        val mime = item.mimeType.lowercase()
+
+        // Check if container is MKV (.mkv or matroska)
+        if (path.endsWith(".mkv") || container.contains("matroska") || container.contains("mkv") || mime.contains("matroska")) {
+            return CodecSupportResult.Unsupported("Chromecast Default Receiver cannot decode MKV containers. Please use MP4 or WebM.")
+        }
+
         if (path.endsWith(".avi") || path.endsWith(".wmv") || path.endsWith(".flv")) {
             return CodecSupportResult.Unsupported("Chromecast cannot play this file format (${path.substringAfterLast('.')}).")
         }
+
+        // Check audioCodec: if DTS / DTS-HD / TrueHD
+        val audioCodec = item.audioCodec?.lowercase().orEmpty()
+        if (audioCodec.contains("dts") || audioCodec.contains("truehd")) {
+            return CodecSupportResult.Unsupported("Chromecast does not support ${item.audioCodec?.uppercase()} audio.")
+        }
+
+        // If audioCodec is AC-3 / E-AC-3: Warning
+        if (audioCodec.contains("ac-3") || audioCodec.contains("ac3") || audioCodec.contains("eac3") || audioCodec.contains("ec-3") || audioCodec.contains("dolby")) {
+            return CodecSupportResult.Warning("AC-3 audio requires HDMI passthrough on your TV/AV receiver.")
+        }
+
+        // If 10-bit HEVC / HDR: Warning
+        val videoCodec = item.videoCodec?.lowercase().orEmpty()
+        val isHevc10Bit = (videoCodec.contains("hevc") || videoCodec.contains("h265")) && (videoCodec.contains("10") || item.isHdr)
+        if (item.isHdr || isHevc10Bit) {
+            return CodecSupportResult.Warning("10-bit HEVC/HDR may buffer or fail on standard Chromecast dongles.")
+        }
+
         return CodecSupportResult.Supported
     }
 
@@ -194,6 +234,11 @@ class CastPlaybackManager @Inject constructor(
         currentCastSession = session
         _isCastConnected.value = true
         _castDeviceName.value = session.castDevice?.friendlyName
+
+        val friendlyName = session.castDevice?.friendlyName
+        val sessionId = session.sessionId
+        val deviceIp = session.castDevice?.inetAddress?.hostAddress
+        Log.d("CAST_DEBUG", "[2] Session Connected: TV=$friendlyName, sessionId=$sessionId, deviceIp=$deviceIp")
 
         val client = session.remoteMediaClient
         remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
@@ -297,17 +342,26 @@ class CastPlaybackManager @Inject constructor(
             return false
         }
 
-        // 1. Start HTTP Streaming Server
-        val port = streamingServer.start()
-        if (port <= 0) {
-            Log.e(TAG, "Local streaming server failed to start (no LAN address)")
-            return false
-        }
-        val streamUrl = streamingServer.getStreamUrl(mediaItem.path.ifBlank { mediaItem.uri })
-        if (streamUrl == null) {
-            Log.e(TAG, "Cannot determine local stream URL for casting")
-            streamingServer.stop()
-            return false
+        val isRemoteHttp = mediaItem.uri.startsWith("http://") || mediaItem.uri.startsWith("https://")
+        val streamUrl = if (isRemoteHttp) {
+            Log.d("CAST_DEBUG", "[3] Local HTTP Server Started: Direct remote stream url=${mediaItem.uri}")
+            mediaItem.uri
+        } else {
+            // 1. Start HTTP Streaming Server
+            val port = streamingServer.start()
+            if (port <= 0) {
+                Log.e(TAG, "Local streaming server failed to start (no LAN address)")
+                return false
+            }
+            val mediaKey = if (mediaItem.uri.startsWith("content://")) mediaItem.uri else mediaItem.path.ifBlank { mediaItem.uri }
+            val localUrl = streamingServer.getStreamUrl(mediaKey)
+            if (localUrl == null) {
+                Log.e(TAG, "Cannot determine local stream URL for casting")
+                streamingServer.stop()
+                return false
+            }
+            Log.d("CAST_DEBUG", "[3] Local HTTP Server Started: streamUrl=$localUrl")
+            localUrl
         }
 
         // 2. Acquire Locks to prevent Wi-Fi drop or CPU sleep while screen is off
@@ -321,9 +375,12 @@ class CastPlaybackManager @Inject constructor(
             mediaItem.album?.let { putString(MediaMetadata.KEY_ALBUM_TITLE, it) }
         }
 
-        val artworkUrl = streamingServer.getArtworkUrl(mediaItem.path.ifBlank { mediaItem.uri })
-        if (artworkUrl != null) {
-            movieMetadata.addImage(WebImage(android.net.Uri.parse(artworkUrl)))
+        if (!isRemoteHttp) {
+            val artworkKey = if (mediaItem.uri.startsWith("content://")) mediaItem.uri else mediaItem.path.ifBlank { mediaItem.uri }
+            val artworkUrl = streamingServer.getArtworkUrl(artworkKey)
+            if (artworkUrl != null) {
+                movieMetadata.addImage(WebImage(android.net.Uri.parse(artworkUrl)))
+            }
         }
 
         val pathOrUri = mediaItem.path.ifBlank { mediaItem.uri }.lowercase()
@@ -334,25 +391,25 @@ class CastPlaybackManager @Inject constructor(
             pathOrUri.endsWith(".m4a") -> "audio/mp4"
             pathOrUri.endsWith(".ogg") || pathOrUri.endsWith(".oga") || pathOrUri.endsWith(".opus") -> "audio/ogg"
             pathOrUri.endsWith(".wav") -> "audio/wav"
-            pathOrUri.endsWith(".mkv") -> "video/mp4"
+            pathOrUri.endsWith(".mkv") -> "video/x-matroska"
             pathOrUri.endsWith(".mp4") || pathOrUri.endsWith(".m4v") -> "video/mp4"
             pathOrUri.endsWith(".webm") -> "video/webm"
             mediaItem.isAudio -> {
-                when (mediaItem.mimeType?.lowercase()) {
+                when (mediaItem.mimeType.lowercase()) {
                     "audio/mpeg", "audio/mp3" -> "audio/mpeg"
                     "audio/flac", "audio/x-flac" -> "audio/flac"
                     "audio/aac", "audio/aac-adts" -> "audio/aac"
                     "audio/ogg", "audio/opus" -> "audio/ogg"
                     "audio/wav", "audio/x-wav" -> "audio/wav"
                     "audio/mp4", "audio/m4a" -> "audio/mp4"
-                    else -> mediaItem.mimeType?.ifBlank { null } ?: "audio/mpeg"
+                    else -> mediaItem.mimeType.ifBlank { null } ?: "audio/mpeg"
                 }
             }
             else -> {
-                if (mediaItem.mimeType?.contains("matroska", ignoreCase = true) == true) {
-                    "video/mp4"
+                if (mediaItem.mimeType.contains("matroska", ignoreCase = true)) {
+                    "video/x-matroska"
                 } else {
-                    mediaItem.mimeType?.ifBlank { null } ?: "video/mp4"
+                    mediaItem.mimeType.ifBlank { null } ?: "video/mp4"
                 }
             }
         }
@@ -363,17 +420,20 @@ class CastPlaybackManager @Inject constructor(
             .setMetadata(movieMetadata)
             .setStreamDuration(mediaItem.durationMs)
 
-        // Subtitle registration on MediaInfo.Builder
-        val subUrl = streamingServer.getSubtitleUrl(mediaItem.path.ifBlank { mediaItem.uri })
-        if (!subUrl.isNullOrBlank()) {
-            val subtitleTrack = MediaTrack.Builder(1L, MediaTrack.TYPE_TEXT)
-                .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
-                .setContentId(subUrl)
-                .setContentType("text/vtt")
-                .setName("Subtitles")
-                .setLanguage("en")
-                .build()
-            mediaInfoBuilder.setMediaTracks(listOf(subtitleTrack))
+        // Subtitle registration on MediaInfo.Builder - only if subtitles actually exist
+        val mediaKey = if (mediaItem.uri.startsWith("content://")) mediaItem.uri else mediaItem.path.ifBlank { mediaItem.uri }
+        if (!isRemoteHttp && streamingServer.hasSubtitles(mediaKey)) {
+            val subUrl = streamingServer.getSubtitleUrl(mediaKey)
+            if (!subUrl.isNullOrBlank()) {
+                val subtitleTrack = MediaTrack.Builder(1L, MediaTrack.TYPE_TEXT)
+                    .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                    .setContentId(subUrl)
+                    .setContentType("text/vtt")
+                    .setName("Subtitles")
+                    .setLanguage("en")
+                    .build()
+                mediaInfoBuilder.setMediaTracks(listOf(subtitleTrack))
+            }
         }
 
         val mediaInfo = mediaInfoBuilder.build()
@@ -383,11 +443,26 @@ class CastPlaybackManager @Inject constructor(
             .setPlayPosition(startPositionMs)
             .build()
 
+        Log.d(
+            "CAST_DEBUG",
+            "[4] Media Load Request Sent: url=$streamUrl, mime=$resolvedMimeType, duration=${mediaItem.durationMs}ms, size=${mediaItem.sizeBytes} bytes",
+        )
+
         val pendingResult = client.load(mediaInfo, loadOptions)
         pendingResult.setResultCallback { result ->
+            Log.d(
+                "CAST_DEBUG",
+                "[5] Cast Player State / Error: load result: statusCode=${result.status.statusCode}, statusMessage=${result.status.statusMessage}",
+            )
             if (!result.status.isSuccess) {
                 Log.e(TAG, "Cast load failed with status: ${result.status.statusCode} ${result.status.statusMessage}")
                 _isRemotePlaying.value = false
+                _castErrorEvent.tryEmit(
+                    CastSessionEndEvent.Failed(
+                        result.status.statusMessage?.ifBlank { null }
+                            ?: "Cast media load failed (status code ${result.status.statusCode})",
+                    ),
+                )
             } else {
                 Log.i(TAG, "Cast load acknowledged successfully")
             }

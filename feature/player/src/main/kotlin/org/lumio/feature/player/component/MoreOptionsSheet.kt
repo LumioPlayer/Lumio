@@ -62,7 +62,7 @@ fun MoreOptionsSheet(
     onToggleQuickAction: (PlayerQuickAction) -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
     onSelectAudioOutput: () -> Unit = {},
-    onSelectScreencast: () -> Unit = {},
+    onCastSampleMp4: () -> Unit = {},
     onSelectSpeed: () -> Unit = {},
     onSelectSubtitleSettings: () -> Unit = {},
     onSelectAudioTracks: () -> Unit = {},
@@ -156,6 +156,14 @@ fun MoreOptionsSheet(
             onClick = {
                 onDismiss()
                 onSelectMediaInfo()
+            },
+        ),
+        OptionTile(
+            label = "Sample MP4",
+            icon = Icons.Default.Cast,
+            onClick = {
+                onDismiss()
+                onCastSampleMp4()
             },
         ),
     )

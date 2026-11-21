@@ -18,6 +18,12 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false

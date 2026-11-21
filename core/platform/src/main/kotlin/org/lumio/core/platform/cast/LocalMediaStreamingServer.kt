@@ -1,5 +1,6 @@
 package org.lumio.core.platform.cast
 
+import android.content.ContentUris
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
@@ -7,6 +8,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.lumio.core.logging.LumioLog
 import java.io.BufferedOutputStream
@@ -73,6 +77,7 @@ class LocalMediaStreamingServer @Inject constructor(
         serverSocket = ss
         running = true
         val port = ss.localPort
+        Log.d("CAST_DEBUG", "[3] Local HTTP Server Started: bindAddress=$bindAddress, port=$port, localIp=$localIp")
 
         val executor = Executors.newCachedThreadPool { r ->
             Thread(r, "StreamingClientWorker").apply { isDaemon = true }
@@ -218,7 +223,39 @@ class LocalMediaStreamingServer @Inject constructor(
 
     fun getArtworkUrl(mediaUri: String): String? = buildUrl("artwork", mediaUri)
 
+    private fun findSubtitleFile(videoPathOrUri: String): File? {
+        val filePath = if (videoPathOrUri.startsWith("file://")) videoPathOrUri.removePrefix("file://") else videoPathOrUri
+        val file = File(filePath)
+        if (file.exists() && file.isFile && (file.extension.equals("srt", true) || file.extension.equals("vtt", true))) {
+            return if (file.canRead()) file else null
+        }
+        val parent = file.parentFile ?: return null
+        if (!parent.exists() || !parent.isDirectory) return null
+        val baseName = file.nameWithoutExtension
+        val exts = listOf("srt", "vtt", "SRT", "VTT")
+        for (ext in exts) {
+            val candidate = File(parent, "$baseName.$ext")
+            if (candidate.exists() && candidate.canRead()) return candidate
+            val enCandidate = File(parent, "$baseName.en.$ext")
+            if (enCandidate.exists() && enCandidate.canRead()) return enCandidate
+        }
+        return null
+    }
+
+    fun hasSubtitles(mediaUri: String): Boolean {
+        if (mediaUri.isBlank()) return false
+        if (mediaUri.startsWith("content://")) {
+            return runCatching {
+                val parsed = Uri.parse(mediaUri)
+                context.contentResolver.openInputStream(parsed)?.use { true } ?: false
+            }.getOrDefault(false)
+        }
+        val subFile = findSubtitleFile(mediaUri)
+        return subFile != null && subFile.exists() && subFile.canRead() && subFile.length() > 0L
+    }
+
     fun getSubtitleUrl(mediaUri: String, track: String? = null): String? {
+        if (!hasSubtitles(mediaUri)) return null
         val base = buildUrl("subtitles", mediaUri) ?: return null
         return if (track != null) {
             "$base&track=${URLEncoder.encode(track, "UTF-8")}"
@@ -263,6 +300,9 @@ class LocalMediaStreamingServer @Inject constructor(
             }
             line = reader.readLine()
         }
+
+        val clientIp = socket.inetAddress?.hostAddress
+        Log.d("CAST_DEBUG", "[4] Media Load Request Sent: Chromecast connected: method=$method, path=$path, range=$rangeHeader, clientIp=$clientIp")
 
         val expectedToken = sessionToken
         val providedToken = path.substringAfter("t=", "").substringBefore('&')
@@ -373,7 +413,10 @@ class LocalMediaStreamingServer @Inject constructor(
                 context.contentResolver.openInputStream(parsedUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             } else {
                 val filePath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
-                File(filePath).readText(Charsets.UTF_8)
+                val file = findSubtitleFile(filePath) ?: File(filePath)
+                if (file.exists() && file.canRead()) {
+                    file.readText(Charsets.UTF_8)
+                } else null
             }
         } catch (e: Exception) {
             LumioLog.w(TAG, "Failed to read subtitle text from $uriString: ${e.message}")
@@ -434,15 +477,77 @@ class LocalMediaStreamingServer @Inject constructor(
         out.flush()
     }
 
+    private fun resolveContentUriFromPath(path: String): Uri? {
+        return runCatching {
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val selection = "${MediaStore.MediaColumns.DATA} = ?"
+            val selectionArgs = arrayOf(path)
+
+            val videoUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            context.contentResolver.query(videoUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                    if (idIdx != -1) {
+                        val id = cursor.getLong(idIdx)
+                        return@runCatching ContentUris.withAppendedId(videoUri, id)
+                    }
+                }
+            }
+
+            val audioUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            context.contentResolver.query(audioUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                    if (idIdx != -1) {
+                        val id = cursor.getLong(idIdx)
+                        return@runCatching ContentUris.withAppendedId(audioUri, id)
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun resolveContentLength(pfd: ParcelFileDescriptor, uri: Uri?): Long {
+        val statSize = pfd.statSize
+        if (statSize > 0L) return statSize
+
+        val channelSize = runCatching {
+            FileInputStream(pfd.fileDescriptor).channel.size()
+        }.getOrNull() ?: 0L
+        if (channelSize > 0L) return channelSize
+
+        if (uri != null) {
+            val querySize = runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (idx != -1 && !cursor.isNull(idx)) cursor.getLong(idx) else null
+                    } else null
+                }
+            }.getOrNull()
+            if (querySize != null && querySize > 0L) return querySize
+        }
+        return 0L
+    }
+
     private fun serveMedia(socket: Socket, method: String, uriString: String, rangeHeader: String?) {
         val isContentUri = uriString.startsWith("content://")
         val isFileUri = uriString.startsWith("file://")
         var pfd: ParcelFileDescriptor? = null
         var localFile: File? = null
+        var resolvedUri: Uri? = null
 
         try {
             if (isContentUri) {
                 val parsedUri = runCatching { Uri.parse(uriString) }.getOrNull()
+                resolvedUri = parsedUri
                 pfd = parsedUri?.let { runCatching { context.contentResolver.openFileDescriptor(it, "r") }.getOrNull() }
                 if (pfd == null) {
                     sendError(socket.getOutputStream(), 404, "Content resolver returned null descriptor")
@@ -451,24 +556,32 @@ class LocalMediaStreamingServer @Inject constructor(
             } else {
                 val filePath = if (isFileUri) uriString.removePrefix("file://") else uriString
                 val file = File(filePath)
-                if (!file.exists() || !file.canRead()) {
-                    sendError(socket.getOutputStream(), 404, "File not found")
-                    return
+                if (file.exists() && file.canRead()) {
+                    localFile = file
+                } else {
+                    val contentUri = resolveContentUriFromPath(filePath)
+                    if (contentUri != null) {
+                        resolvedUri = contentUri
+                        pfd = runCatching { context.contentResolver.openFileDescriptor(contentUri, "r") }.getOrNull()
+                    }
+                    if (localFile == null && pfd == null) {
+                        sendError(socket.getOutputStream(), 404, "File not found or unreadable")
+                        return
+                    }
                 }
-                localFile = file
             }
 
-            val totalLength = localFile?.length() ?: pfd?.statSize ?: 0L
+            val totalLength = localFile?.length()?.takeIf { it > 0L }
+                ?: pfd?.let { resolveContentLength(it, resolvedUri) }
+                ?: 0L
             if (totalLength <= 0L) {
                 sendError(socket.getOutputStream(), 404, "Empty media resource")
                 return
             }
 
-            val mimeType = if (isContentUri) {
-                runCatching {
-                    val parsedUri = runCatching { Uri.parse(uriString) }.getOrNull()
-                    parsedUri?.let { context.contentResolver.getType(it) }
-                }.getOrNull() ?: guessMimeType(uriString)
+            val mimeType = if (resolvedUri != null) {
+                runCatching { context.contentResolver.getType(resolvedUri) }.getOrNull()
+                    ?: guessMimeType(uriString)
             } else {
                 guessMimeType(uriString)
             }

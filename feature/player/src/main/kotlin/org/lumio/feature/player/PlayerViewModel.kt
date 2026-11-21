@@ -1977,6 +1977,9 @@ class PlayerViewModel @Inject constructor(
             _uiState.update { it.copy(subtitleNotificationMessage = codecCheck.reason) }
             return
         }
+        if (codecCheck is CastPlaybackManager.CodecSupportResult.Warning) {
+            _uiState.update { it.copy(subtitleNotificationMessage = codecCheck.message) }
+        }
 
         val currentPosMs = playbackEngine.position.value.inWholeMilliseconds
         val isEnginePlaying = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true
@@ -2007,6 +2010,35 @@ class PlayerViewModel @Inject constructor(
                 it.copy(
                     subtitleNotificationMessage =
                         "Can't reach TV — no local network. Playing on this device.",
+                )
+            }
+        }
+    }
+
+    fun castSampleMp4() {
+        val sampleItem = MediaItem(
+            id = "test_sample_mp4",
+            title = "Big Buck Bunny (Sample MP4)",
+            uri = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+            mimeType = "video/mp4",
+            durationMs = 596000L,
+        )
+        val cpm = castPlaybackManager ?: return
+        if (!cpm.isCastConnected.value) {
+            _uiState.update { it.copy(subtitleNotificationMessage = "Connect to a Cast device first") }
+            return
+        }
+        playbackEngine.pause()
+        val started = cpm.startCasting(sampleItem, 0L, true)
+        if (started) {
+            _uiState.update {
+                it.copy(
+                    isCastingMedia = true,
+                    isRemotePlaying = true,
+                    isRemoteBuffering = true,
+                    mediaItem = sampleItem,
+                    systemVolume = cpm.remoteVolume.value,
+                    isMuted = cpm.remoteVolume.value <= 0.001f,
                 )
             }
         }

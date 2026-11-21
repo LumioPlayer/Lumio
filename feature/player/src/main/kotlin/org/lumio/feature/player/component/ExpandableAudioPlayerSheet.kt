@@ -579,16 +579,8 @@ fun ExpandableAudioPlayerSheet(
                             }
                         },
                         onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
-                        onSelectScreencast = { viewModel.showSheet(ActiveSheet.SCREENCAST) },
+                        onCastSampleMp4 = viewModel::castSampleMp4,
                         onDismiss = viewModel::dismissSheet,
-                    )
-                }
-                ActiveSheet.SCREENCAST -> {
-                    ScreencastSheet(
-                        uiState = uiState,
-                        onDismiss = viewModel::dismissSheet,
-                        onStartCasting = viewModel::startCastingCurrentMedia,
-                        onStopCasting = viewModel::stopCasting,
                     )
                 }
                 ActiveSheet.AUDIO_OUTPUT -> {

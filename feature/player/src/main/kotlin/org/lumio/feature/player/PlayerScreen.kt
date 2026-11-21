@@ -162,7 +162,6 @@ import org.lumio.feature.player.component.AudioOutputSheet
 import org.lumio.feature.player.component.DecoderSheet
 import org.lumio.feature.player.component.EqualizerSheet
 import org.lumio.feature.player.component.MoreOptionsSheet
-import org.lumio.feature.player.component.ScreencastSheet
 import org.lumio.feature.player.component.SubtitleOverlay
 import org.lumio.feature.player.component.SubtitleTrackModal
 import org.lumio.feature.player.component.SubtitleTrackSheet
@@ -433,9 +432,7 @@ fun PlayerRoute(
                 uiState = uiState,
                 positionStream = viewModel.positionStream,
                 positionProvider = { viewModel.positionStream.value },
-                onCastClick = {
-                    viewModel.showSheet(ActiveSheet.SCREENCAST)
-                },
+                onCastClick = {},
                 onAction = { action ->
                     when (action) {
                         PlayerAction.Back -> handleBack()
@@ -765,9 +762,7 @@ fun PlayerRoute(
                         }
                     },
                     onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
-                    // The Cast SDK owns discovery and session control through its own
-                    // chooser/controller dialogs, opened from the sheet's Cast tile.
-                    onSelectScreencast = { viewModel.showSheet(ActiveSheet.SCREENCAST) },
+                    onCastSampleMp4 = viewModel::castSampleMp4,
                     onSelectSpeed = { viewModel.showSheet(ActiveSheet.SPEED) },
                     onSelectSubtitleSettings = { viewModel.showSheet(ActiveSheet.SUBTITLE_STYLES) },
                     onSelectAudioTracks = { viewModel.showSheet(ActiveSheet.AUDIO_TRACKS) },
@@ -782,17 +777,6 @@ fun PlayerRoute(
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onDismiss = viewModel::dismissSheet,
                     mediaItem = uiState.mediaItem,
-                )
-            }
-            ActiveSheet.SCREENCAST -> {
-                ScreencastSheet(
-                    uiState = uiState,
-                    onDismiss = viewModel::dismissSheet,
-                    onDisconnectExternalDisplay = {
-                        externalDisplayManager.dismissPresentation()
-                    },
-                    onStartCasting = viewModel::startCastingCurrentMedia,
-                    onStopCasting = viewModel::stopCasting,
                 )
             }
             ActiveSheet.CHANNELS -> {

@@ -1009,6 +1009,7 @@ class PlayerViewModelTest {
         every { mockCastManager.castErrorEvent } returns castErrorFlow
         every { mockCastManager.isRemoteBuffering } returns MutableStateFlow(false)
         every { mockCastManager.remoteVolume } returns MutableStateFlow(1f)
+        every { mockCastManager.checkCodecSupport(any()) } returns CastPlaybackManager.CodecSupportResult.Supported
         every { mockCastManager.startCasting(any(), any(), any()) } returns true
 
         val vm = PlayerViewModel(
@@ -1090,6 +1091,7 @@ class PlayerViewModelTest {
         every { mockCastManager.castErrorEvent } returns castErrorFlow
         every { mockCastManager.isRemoteBuffering } returns MutableStateFlow(false)
         every { mockCastManager.remoteVolume } returns MutableStateFlow(1f)
+        every { mockCastManager.checkCodecSupport(any()) } returns CastPlaybackManager.CodecSupportResult.Supported
         every { mockCastManager.startCasting(any(), any(), any()) } returns true
 
         val vm = PlayerViewModel(
