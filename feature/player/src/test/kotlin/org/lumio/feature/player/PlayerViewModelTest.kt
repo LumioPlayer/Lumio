@@ -28,6 +28,7 @@ import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.model.playlist.Playlist
 import org.lumio.data.datastore.model.UserPreferences
+import kotlin.math.roundToInt
 import org.lumio.data.repository.MediaRepository
 import org.lumio.data.repository.UserDataRepository
 import org.lumio.media.playback.api.MockPlaybackEngine
@@ -1191,5 +1192,60 @@ class PlayerViewModelTest {
 
         // Controls now hide
         assertThat(viewModel.uiState.value.isControlsVisible).isFalse()
+    }
+
+    @Test
+    fun nightMode_subZeroBrightness_clearedWhenNullProvided() = runTest {
+        // Toggle night mode on
+        viewModel.onBrightnessChanged(-0.25f)
+        assertThat(viewModel.uiState.value.currentBrightness).isEqualTo(-0.25f)
+        assertThat(viewModel.uiState.value.brightnessPercent).isEqualTo(-0.25f)
+
+        // Toggle night mode off by passing null
+        viewModel.onBrightnessChanged(null)
+        assertThat(viewModel.uiState.value.currentBrightness).isNull()
+        assertThat(viewModel.uiState.value.brightnessPercent).isNull()
+    }
+
+    @Test
+    fun sheet_showAndDismiss_updatesActiveSheetState() = runTest {
+        viewModel.showSheet(ActiveSheet.SPEED)
+        assertThat(viewModel.uiState.value.activeSheet).isEqualTo(ActiveSheet.SPEED)
+
+        viewModel.dismissSheet()
+        assertThat(viewModel.uiState.value.activeSheet).isEqualTo(ActiveSheet.NONE)
+    }
+
+    @Test
+    fun abRepeat_cycleAndClear_controlsMarkers() = runTest {
+        mockEngine.mutablePosition.value = 15.seconds
+        viewModel.toggleABRepeat()
+        assertThat(viewModel.uiState.value.abRepeatStart).isEqualTo(15.seconds)
+        assertThat(viewModel.uiState.value.abRepeatEnd).isNull()
+
+        mockEngine.mutablePosition.value = 45.seconds
+        viewModel.toggleABRepeat()
+        assertThat(viewModel.uiState.value.abRepeatStart).isEqualTo(15.seconds)
+        assertThat(viewModel.uiState.value.abRepeatEnd).isEqualTo(45.seconds)
+
+        viewModel.clearABRepeat()
+        assertThat(viewModel.uiState.value.abRepeatStart).isNull()
+        assertThat(viewModel.uiState.value.abRepeatEnd).isNull()
+    }
+
+    @Test
+    fun speed_stepperAdjustment_updatesSpeed() = runTest {
+        viewModel.setSpeed(1.25f)
+        assertThat(viewModel.uiState.value.playbackSpeed).isEqualTo(1.25f)
+
+        // Step up
+        val stepUp = (((1.25f + 0.05f) * 20).roundToInt() / 20f).coerceIn(0.25f, 4.0f)
+        viewModel.setSpeed(stepUp)
+        assertThat(viewModel.uiState.value.playbackSpeed).isEqualTo(1.30f)
+
+        // Step down
+        val stepDown = (((1.30f - 0.05f) * 20).roundToInt() / 20f).coerceIn(0.25f, 4.0f)
+        viewModel.setSpeed(stepDown)
+        assertThat(viewModel.uiState.value.playbackSpeed).isEqualTo(1.25f)
     }
 }

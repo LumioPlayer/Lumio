@@ -1892,7 +1892,13 @@ class PlayerViewModel @Inject constructor(
             lastSessionBrightness = clamped
             _uiState.update { it.copy(brightnessPercent = clamped, currentBrightness = clamped) }
         } else {
-            _uiState.update { it.copy(brightnessPercent = null) }
+            _uiState.update {
+                if ((it.currentBrightness ?: 0f) < 0f) {
+                    it.copy(brightnessPercent = null, currentBrightness = null)
+                } else {
+                    it.copy(brightnessPercent = null)
+                }
+            }
         }
     }
 

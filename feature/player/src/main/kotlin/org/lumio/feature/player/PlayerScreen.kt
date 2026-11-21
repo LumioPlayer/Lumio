@@ -444,6 +444,7 @@ fun PlayerRoute(
                         PlayerAction.PlayPrevious -> viewModel.playPrevious()
                         PlayerAction.ToggleLock -> viewModel.toggleLock()
                         is PlayerAction.ShowSheet -> viewModel.showSheet(action.sheet)
+                        PlayerAction.DismissSheet -> viewModel.dismissSheet()
                         is PlayerAction.SetSpeed -> viewModel.setSpeed(action.speed)
                         is PlayerAction.AttachVideoOutput -> {
                             activePlayerView = action.surface as? androidx.media3.ui.PlayerView
@@ -533,6 +534,15 @@ fun PlayerRoute(
                         PlayerAction.TakeScreenshot -> viewModel.captureScreenshot(context)
                         PlayerAction.RecordGif -> viewModel.recordGif(context)
                         PlayerAction.ToggleMute -> viewModel.toggleMute()
+                        PlayerAction.ToggleNightMode -> {
+                            val current = uiState.brightnessPercent ?: uiState.currentBrightness ?: 0.5f
+                            if (current < 0f) {
+                                viewModel.onBrightnessChanged(null)
+                            } else {
+                                viewModel.onBrightnessChanged(-0.25f)
+                            }
+                        }
+                        is PlayerAction.ToggleQuickAction -> viewModel.toggleQuickAction(action.action)
                         PlayerAction.SeekToPreviousSubtitleCue -> viewModel.seekToPreviousSubtitleCue()
                         PlayerAction.SeekToNextSubtitleCue -> viewModel.seekToNextSubtitleCue()
                         is PlayerAction.SelectResizeMode -> viewModel.setResizeMode(action.mode)
@@ -1356,6 +1366,8 @@ fun PlayerScreen(
                             delay(2500L)
                             isUnlockButtonVisible = false
                         }
+                    } else if (uiState.activeSheet != ActiveSheet.NONE) {
+                        onAction(PlayerAction.DismissSheet)
                     } else {
                         onAction(PlayerAction.SingleTap)
                     }
@@ -1612,6 +1624,9 @@ fun PlayerScreen(
                 onMenuOpenChange = { onAction(PlayerAction.SetMenuOpen(it)) },
                 onCycleDecoderPriority = { onAction(PlayerAction.CycleDecoderPriority) },
                 onToggleSubtitles = { onAction(PlayerAction.ToggleSubtitles) },
+                onToggleNightMode = { onAction(PlayerAction.ToggleNightMode) },
+                onToggleMute = { onAction(PlayerAction.ToggleMute) },
+                onToggleQuickAction = { onAction(PlayerAction.ToggleQuickAction(it)) },
                 onUserInteraction = { onAction(PlayerAction.ResetControlsHide) },
             )
             }

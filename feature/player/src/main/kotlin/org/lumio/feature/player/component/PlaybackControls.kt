@@ -1,9 +1,11 @@
 package org.lumio.feature.player.component
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,125 +15,102 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.StateFlow
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Cast
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureInPicture
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import org.lumio.core.designsystem.component.slider.LumioThinSlider
-import org.lumio.core.designsystem.component.player.PlayPauseMorphIcon
-import org.lumio.core.platform.util.findActivity
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import org.lumio.feature.player.PlayerQuickAction
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.lumio.core.designsystem.theme.LumioTheme
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import org.lumio.core.common.util.TimeFormatter
+import org.lumio.core.designsystem.component.player.PlayPauseMorphIcon
+import org.lumio.core.designsystem.component.slider.LumioThinSlider
+import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.platform.util.findActivity
 import org.lumio.feature.player.ActiveSheet
+import org.lumio.feature.player.PlayerQuickAction
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
-import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 private val VideoOverlayAccent: Color
     @Composable
@@ -139,6 +118,37 @@ private val VideoOverlayAccent: Color
         val primary = LumioTheme.colors.primary
         return if (primary.luminance() > 0.35f) primary else Color.White
     }
+
+/**
+ * Auto-cleans video filenames by stripping common media extensions, replacing dots and underscores
+ * with spaces, and converting words to Title Case (e.g., "paper_beaker_overdrive" -> "Paper Beaker Overdrive").
+ */
+private fun formatCleanTitle(raw: String): String {
+    if (raw.isBlank()) return ""
+    val nameWithoutExt = if (raw.contains('.') && raw.substringAfterLast('.').length in 2..4) {
+        raw.substringBeforeLast('.')
+    } else {
+        raw
+    }
+    val words = nameWithoutExt
+        .replace('.', ' ')
+        .replace('_', ' ')
+        .trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+
+    if (words.isEmpty()) return raw
+
+    return words.joinToString(" ") { word ->
+        if (word.all { it.isUpperCase() } && word.length > 1) {
+            word
+        } else {
+            word.lowercase().replaceFirstChar { char ->
+                if (char.isLowerCase()) char.titlecase() else char.toString()
+            }
+        }
+    }
+}
 
 @Composable
 fun PlaybackControls(
@@ -178,20 +188,18 @@ fun PlaybackControls(
     onCycleDecoderPriority: () -> Unit = {},
     onToggleSubtitles: () -> Unit = {},
     onCastClick: () -> Unit = {},
+    onToggleNightMode: () -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onToggleQuickAction: (PlayerQuickAction) -> Unit = {},
     onUserInteraction: () -> Unit = {},
     positionStream: StateFlow<Duration>? = null,
     positionProvider: () -> Duration = { uiState.currentPosition },
+    isPortrait: Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT,
     modifier: Modifier = Modifier,
 ) {
     var isAudioTrackMenuOpen by remember { mutableStateOf(false) }
     var isSubtitleMenuOpen by remember { mutableStateOf(false) }
     var isAspectRatioMenuOpen by remember { mutableStateOf(false) }
-
-    val configuration = LocalConfiguration.current
-    val isPortrait = configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
-    val dockButtonSize = if (isPortrait) 34.dp else 38.dp
-    val dockIconSize = if (isPortrait) 18.dp else 20.dp
-    val dockPadding = if (isPortrait) 2.dp else 4.dp
 
     val isAnyMenuOpen = isAudioTrackMenuOpen || isSubtitleMenuOpen || isAspectRatioMenuOpen
 
@@ -201,7 +209,7 @@ fun PlaybackControls(
 
     LaunchedEffect(uiState.activeSyncMode, uiState.audioDelayMs, uiState.subtitleDelayMs) {
         if (uiState.activeSyncMode != null) {
-            kotlinx.coroutines.delay(5000L)
+            delay(5000L)
             onSetActiveSyncMode(null)
         }
     }
@@ -213,31 +221,53 @@ fun PlaybackControls(
     }
 
     val isScrubbing = uiState.seekPreviewPosition != null && uiState.seekPreviewDeltaMs != null
+    val isPanelOpen = uiState.activeSheet != ActiveSheet.NONE
 
     AnimatedVisibility(
-        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode && !isScrubbing,
+        visible = (uiState.isControlsVisible || isAnyMenuOpen) && !uiState.isLocked && !uiState.isInPipMode && !isScrubbing && !isPanelOpen,
         enter = fadeIn(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         exit = fadeOut(tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         modifier = modifier.fillMaxSize(),
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.78f),
-                        0.08f to Color.Black.copy(alpha = 0.55f),
-                        0.16f to Color.Black.copy(alpha = 0.28f),
-                        0.28f to Color.Transparent,
-                        0.65f to Color.Transparent,
-                        0.80f to Color.Black.copy(alpha = 0.32f),
-                        0.92f to Color.Black.copy(alpha = 0.65f),
-                        1.0f to Color.Black.copy(alpha = 0.85f),
-                    ),
-                ),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            // Top Bar with clean breathing room
-            Row(
+            // Smooth Top Scrim: 0.78 -> 0.40 -> Transparent
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.35f)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.78f),
+                                Color.Black.copy(alpha = 0.40f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+
+            // Smooth Bottom Scrim: Transparent -> 0.45 -> 0.82
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.42f)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.45f),
+                                Color.Black.copy(alpha = 0.82f),
+                            ),
+                        ),
+                    ),
+            )
+
+            // Top Bar + Portrait Quick-Tools Dock
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
@@ -260,100 +290,234 @@ fun PlaybackControls(
                             targetOffsetY = { -it },
                             animationSpec = tween(220, easing = FastOutLinearInEasing),
                         ) + fadeOut(tween(180)),
-                    )
-                    .padding(
-                        start = LumioTheme.spacing.marginMobile,
-                        end = LumioTheme.spacing.marginMobile,
-                        top = 12.dp,
-                        bottom = LumioTheme.spacing.space8,
                     ),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                IconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .minimumInteractiveComponentSize(),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = uiState.mediaItem?.title ?: "",
-                        style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val resolution = uiState.mediaItem?.formattedResolution
-                    if (!resolution.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = resolution,
-                            style = LumioTheme.typography.labelSmall,
-                            color = VideoOverlayAccent,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = 12.dp,
+                            bottom = LumioTheme.spacing.space8,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = onToggleAudioMode,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Headphones,
-                            contentDescription = "Audio Mode",
-                            tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-
-                    ScreencastButton(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .minimumInteractiveComponentSize(),
+                    // Back Button: 24dp optical, 48dp touch target
+                    FrostedIconButton(
+                        onClick = onBackClick,
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
                     )
 
-                    IconButton(
-                        onClick = { onShowSheet(ActiveSheet.MORE_OPTIONS) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "More Options",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Title + Metadata Row (Auto-clean title + Resolution + HW/SW status pill)
+                    Column(modifier = Modifier.weight(1f)) {
+                        val rawTitle = uiState.mediaItem?.title.orEmpty()
+                        val cleanTitle = remember(rawTitle) { formatCleanTitle(rawTitle) }
+
+                        Text(
+                            text = cleanTitle,
+                            style = LumioTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 2.dp),
+                        ) {
+                            val resolution = uiState.mediaItem?.formattedResolution
+                            if (!resolution.isNullOrBlank()) {
+                                Text(
+                                    text = resolution,
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = VideoOverlayAccent,
+                                )
+                                Text(
+                                    text = "•",
+                                    style = LumioTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.5f),
+                                )
+                            }
+
+                            // Interactive HW / SW status pill
+                            val effectiveStage = uiState.activeDecoder?.stage ?: uiState.decoderPriority
+                            val isSw = effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE
+                            val badgeColor = if (isSw) Color(0xFFFF9800) else VideoOverlayAccent
+                            val badgeLabel = if (isSw) "SW" else "HW"
+
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = badgeColor.copy(alpha = 0.20f),
+                                border = BorderStroke(0.6.dp, badgeColor.copy(alpha = 0.60f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { onCycleDecoderPriority() },
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = LumioTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = badgeColor,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                )
+                            }
+                        }
                     }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Top Right Action Row: Cast, PiP, More Options
+                    val context = LocalContext.current
+                    val activity = remember(context) { context.findActivity() }
+                    val supportsPip = remember(activity) {
+                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                            activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF141418).copy(alpha = 0.56f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            ScreencastButton(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .minimumInteractiveComponentSize(),
+                            )
+
+                            if (supportsPip) {
+                                IconButton(
+                                    onClick = {
+                                        onEnterPip()
+                                        try {
+                                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                                val w = (uiState.videoWidth ?: 16).coerceAtLeast(1)
+                                                val h = (uiState.videoHeight ?: 9).coerceAtLeast(1)
+                                                val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
+                                                val rational = android.util.Rational((clampedRatio * 1000).toInt(), 1000)
+                                                val pipBuilder = android.app.PictureInPictureParams.Builder()
+                                                    .setAspectRatio(rational)
+                                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                                    pipBuilder.setAutoEnterEnabled(true)
+                                                    pipBuilder.setSeamlessResizeEnabled(true)
+                                                }
+                                                activity?.enterPictureInPictureMode(pipBuilder.build())
+                                            } else {
+                                                activity?.enterPictureInPictureMode()
+                                            }
+                                        } catch (e: Exception) {
+                                            android.util.Log.w("PlaybackControls", "Failed to enter PiP: ${e.message}")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .minimumInteractiveComponentSize(),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PictureInPicture,
+                                        contentDescription = "Picture in Picture",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { onShowSheet(ActiveSheet.MORE_OPTIONS) },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .minimumInteractiveComponentSize(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Portrait Quick-Tools Dock directly beneath top bar with padding(top = 8.dp)
+                if (isPortrait) {
+                    QuickToolsDock(
+                        uiState = uiState,
+                        isPortrait = true,
+                        onShowSheet = onShowSheet,
+                        onToggleAudioMode = onToggleAudioMode,
+                        onTakeScreenshot = onTakeScreenshot,
+                        onToggleABRepeat = onToggleABRepeat,
+                        onToggleNightMode = onToggleNightMode,
+                        onToggleMute = onToggleMute,
+                        onToggleStats = onToggleDebugOverlay,
+                        onToggleQuickAction = onToggleQuickAction,
+                        onUserInteraction = onUserInteraction,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+
+            // Landscape Quick-Tools Dock Rail docked right-aligned (Alignment.CenterEnd)
+            if (!isPortrait && !uiState.isLocked) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .displayCutoutPadding()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                        .padding(end = 16.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    QuickToolsDock(
+                        uiState = uiState,
+                        isPortrait = false,
+                        onShowSheet = onShowSheet,
+                        onToggleAudioMode = onToggleAudioMode,
+                        onTakeScreenshot = onTakeScreenshot,
+                        onToggleABRepeat = onToggleABRepeat,
+                        onToggleNightMode = onToggleNightMode,
+                        onToggleMute = onToggleMute,
+                        onToggleStats = onToggleDebugOverlay,
+                        onToggleQuickAction = onToggleQuickAction,
+                        onUserInteraction = onUserInteraction,
+                    )
                 }
             }
 
             // Center Transport Controls (Hidden if locked)
             if (!uiState.isLocked) {
-                val seekSec = uiState.doubleTapSeekSeconds
                 val hasPrevious = uiState.currentIndex > 0 || uiState.repeatMode != org.lumio.media.playback.api.RepeatMode.OFF || uiState.queue.size > 1
                 val hasNext = uiState.currentIndex < uiState.queue.lastIndex || uiState.repeatMode != org.lumio.media.playback.api.RepeatMode.OFF
                 var buttonFeedback by remember { mutableStateOf<String?>(null) }
-                val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
                 val haptic = LocalHapticFeedback.current
+
+                val heroCornerPercent by animateIntAsState(
+                    targetValue = if (uiState.isPlaying) 28 else 50,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    label = "heroCornerPercent",
+                )
+                val heroShape = RoundedCornerShape(heroCornerPercent)
 
                 Box(
                     modifier = Modifier
@@ -396,26 +560,26 @@ fun PlaybackControls(
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.60f))
-                                    .border(BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant), CircleShape),
+                                    .background(Color(0xFF141418).copy(alpha = 0.56f))
+                                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), CircleShape),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.SkipPrevious,
+                                    imageVector = Icons.Rounded.SkipPrevious,
                                     contentDescription = "Previous Video",
                                     tint = if (hasPrevious) Color.White else Color.White.copy(alpha = 0.38f),
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
 
-                        // Play/Pause Hero Button (Frosted Obsidian with Luminous Cyan Glow)
+                        // Play/Pause Hero Button: 68.dp translucent dark-glass with spring shape-morphing
                         Box(
                             modifier = Modifier
-                                .size(72.dp)
-                                .shadow(elevation = 12.dp, shape = CircleShape, spotColor = VideoOverlayAccent.copy(alpha = 0.5f))
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.68f))
-                                .border(BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.6f)), CircleShape)
+                                .size(68.dp)
+                                .shadow(elevation = 10.dp, shape = heroShape, spotColor = VideoOverlayAccent.copy(alpha = 0.35f))
+                                .clip(heroShape)
+                                .background(Color(0xFF141418).copy(alpha = 0.56f))
+                                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), heroShape)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTogglePlayPause()
@@ -425,14 +589,14 @@ fun PlaybackControls(
                             if (uiState.isBuffering) {
                                 CircularProgressIndicator(
                                     color = VideoOverlayAccent,
-                                    modifier = Modifier.size(34.dp),
+                                    modifier = Modifier.size(32.dp),
                                     strokeWidth = 3.dp,
                                 )
                             } else {
                                 PlayPauseMorphIcon(
                                     isPlaying = uiState.isPlaying,
                                     tint = VideoOverlayAccent,
-                                    iconSize = 38.dp,
+                                    iconSize = 34.dp,
                                 )
                             }
                         }
@@ -448,32 +612,30 @@ fun PlaybackControls(
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.60f))
-                                    .border(BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant), CircleShape),
+                                    .background(Color(0xFF141418).copy(alpha = 0.56f))
+                                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), CircleShape),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.SkipNext,
+                                    imageVector = Icons.Rounded.SkipNext,
                                     contentDescription = "Next Video",
                                     tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.38f),
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
                     }
 
-
-
                     // Transport Button Feedback Pill
                     AnimatedVisibility(
                         visible = buttonFeedback != null,
-                        enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100)),
-                        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150)),
+                        enter = fadeIn(tween(100)) + scaleIn(tween(100)),
+                        exit = fadeOut(tween(150)) + scaleOut(tween(150)),
                         modifier = Modifier.graphicsLayer { translationY = with(density) { (-74).dp.toPx() } },
                     ) {
-                        androidx.compose.material3.Surface(
+                        Surface(
                             shape = LumioTheme.customShapes.pill,
                             color = Color.Black.copy(alpha = 0.85f),
-                            border = androidx.compose.foundation.BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
+                            border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
                         ) {
                             Text(
                                 text = buttonFeedback ?: "",
@@ -536,566 +698,341 @@ fun PlaybackControls(
                         abRepeatEnd = uiState.abRepeatEnd,
                         chapterFractions = uiState.chapterFractions,
                         showRemainingTime = uiState.showRemainingTime,
-                        decoderPriority = uiState.decoderPriority,
-                        activeDecoder = uiState.activeDecoder,
                         onSeekTo = onSeekTo,
                         onSeekPreview = onSeekPreview,
                         onToggleRemainingTime = onToggleRemainingTime,
-                        onCycleDecoderPriority = onCycleDecoderPriority,
+                        onToggleABRepeat = onToggleABRepeat,
                         onUserInteraction = onUserInteraction,
                     )
 
                     Spacer(modifier = Modifier.height(LumioTheme.spacing.space8))
 
-                    // Grouped Semantic Actions Row (Media Streams | Playback | Display)
+                    // Minimal Bottom Action Row (No Wireframe Boxes)
+                    // Left: Lock + Rotate
+                    // Right: Subtitles (CC) + Audio Track + Aspect Ratio (Fit) + Tools
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (isPortrait) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                             .padding(horizontal = LumioTheme.spacing.space4),
-                        horizontalArrangement = if (isPortrait) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Cluster 1: Dynamic Customizable Quick-Action Bar
-                        if (uiState.quickActions.isNotEmpty()) {
-                            Surface(
-                                shape = LumioTheme.customShapes.dock,
-                                color = Color.Black.copy(alpha = 0.72f),
-                                border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
-                                shadowElevation = 6.dp,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = dockPadding, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    uiState.quickActions.forEachIndexed { index, action ->
-                                    if (index > 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .height(16.dp)
-                                                .width(1.dp)
-                                                .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
-                                        )
-                                    }
-                                    when (action) {
-                                        PlayerQuickAction.SUBTITLES -> {
-                                            val subTracks = uiState.tracksState.subtitleTracks
-                                            val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
-                                            Box {
-                                                IconButton(
-                                                    onClick = {
-                                                        if (subTracks.size > 1) {
-                                                            isSubtitleMenuOpen = true
-                                                        } else {
-                                                            onToggleSubtitles()
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .size(dockButtonSize)
-                                                        .minimumInteractiveComponentSize(),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ClosedCaption,
-                                                        contentDescription = if (hasSubtitle) "Turn Subtitles Off" else "Turn Subtitles On",
-                                                        tint = if (hasSubtitle) VideoOverlayAccent else Color.White.copy(alpha = 0.55f),
-                                                        modifier = Modifier.size(dockIconSize),
-                                                    )
-                                                }
-
-                                                DropdownMenu(
-                                                    expanded = isSubtitleMenuOpen,
-                                                    onDismissRequest = { isSubtitleMenuOpen = false },
-                                                    modifier = Modifier
-                                                        .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                                                        .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-                                                        .heightIn(max = 280.dp),
-                                                    shape = RoundedCornerShape(14.dp),
-                                                ) {
-                                                    val isOff = uiState.tracksState.selectedSubtitleTrackId == null
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                text = "Off",
-                                                                color = if (isOff) VideoOverlayAccent else Color.White,
-                                                                fontWeight = if (isOff) FontWeight.Bold else FontWeight.Normal,
-                                                            )
-                                                        },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Close,
-                                                                contentDescription = null,
-                                                                tint = if (isOff) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
-                                                            )
-                                                        },
-                                                        trailingIcon = {
-                                                            if (isOff) {
-                                                                Icon(
-                                                                    imageVector = Icons.Default.Check,
-                                                                    contentDescription = null,
-                                                                    tint = VideoOverlayAccent,
-                                                                )
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            onSelectSubtitleTrack(null)
-                                                            isSubtitleMenuOpen = false
-                                                        },
-                                                    )
-
-                                                    HorizontalDivider(
-                                                        color = Color.White.copy(alpha = 0.12f),
-                                                        thickness = 0.5.dp,
-                                                    )
-
-                                                    subTracks.forEach { track ->
-                                                        val isSelected = track.id == uiState.tracksState.selectedSubtitleTrackId
-                                                        val label = track.label ?: track.language?.uppercase() ?: "Subtitle ${track.id}"
-                                                        val details = track.codec?.uppercase()
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Column {
-                                                                    Text(
-                                                                        text = label,
-                                                                        color = if (isSelected) VideoOverlayAccent else Color.White,
-                                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                                    )
-                                                                    if (details != null) {
-                                                                        Text(
-                                                                            text = details,
-                                                                            style = LumioTheme.typography.labelSmall,
-                                                                            color = Color.White.copy(alpha = 0.6f),
-                                                                        )
-                                                                    }
-                                                                }
-                                                            },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = Icons.Default.ClosedCaption,
-                                                                    contentDescription = null,
-                                                                    tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
-                                                                )
-                                                            },
-                                                            trailingIcon = {
-                                                                if (isSelected) {
-                                                                    Icon(
-                                                                        imageVector = Icons.Default.Check,
-                                                                        contentDescription = null,
-                                                                        tint = VideoOverlayAccent,
-                                                                    )
-                                                                }
-                                                            },
-                                                            onClick = {
-                                                                onSelectSubtitleTrack(track.id)
-                                                                isSubtitleMenuOpen = false
-                                                            },
-                                                        )
-                                                    }
-
-                                                    HorizontalDivider(
-                                                        color = Color.White.copy(alpha = 0.12f),
-                                                        thickness = 0.5.dp,
-                                                    )
-
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                text = "Download Subtitles...",
-                                                                color = Color.White,
-                                                            )
-                                                        },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Search,
-                                                                contentDescription = null,
-                                                                tint = Color.White.copy(alpha = 0.8f),
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            isSubtitleMenuOpen = false
-                                                            onShowSheet(ActiveSheet.ONLINE_SUBTITLES)
-                                                        },
-                                                    )
-
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                text = "Subtitle & Sync Settings...",
-                                                                color = Color.White,
-                                                            )
-                                                        },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Tune,
-                                                                contentDescription = null,
-                                                                tint = Color.White.copy(alpha = 0.8f),
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            isSubtitleMenuOpen = false
-                                                            onShowSheet(ActiveSheet.SUBTITLE_STYLES)
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        PlayerQuickAction.AUDIO_TRACK -> {
-                                            val hasMultiAudio = uiState.tracksState.audioTracks.size > 1
-
-                                            Box {
-                                                IconButton(
-                                                    onClick = { isAudioTrackMenuOpen = true },
-                                                    modifier = Modifier
-                                                        .size(dockButtonSize)
-                                                        .minimumInteractiveComponentSize(),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Audiotrack,
-                                                        contentDescription = "Audio Tracks",
-                                                        tint = if (hasMultiAudio) VideoOverlayAccent else Color.White,
-                                                        modifier = Modifier.size(dockIconSize),
-                                                    )
-                                                }
-
-                                                DropdownMenu(
-                                                    expanded = isAudioTrackMenuOpen,
-                                                    onDismissRequest = { isAudioTrackMenuOpen = false },
-                                                    modifier = Modifier
-                                                        .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                                                        .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-                                                        .heightIn(max = 260.dp),
-                                                    shape = RoundedCornerShape(14.dp),
-                                                ) {
-                                                    val tracks = uiState.tracksState.audioTracks
-                                                    if (tracks.isEmpty()) {
-                                                        DropdownMenuItem(
-                                                            text = { Text("Default Audio Track", color = Color.White) },
-                                                            leadingIcon = {
-                                                                Icon(imageVector = Icons.Default.Audiotrack, contentDescription = null, tint = VideoOverlayAccent)
-                                                            },
-                                                            trailingIcon = {
-                                                                Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = VideoOverlayAccent)
-                                                            },
-                                                            onClick = { isAudioTrackMenuOpen = false },
-                                                        )
-                                                    } else {
-                                                        tracks.forEach { track ->
-                                                            val isSelected = track.id == uiState.tracksState.selectedAudioTrackId
-                                                            val details = buildString {
-                                                                track.codec?.let { append(it.uppercase()) }
-                                                                track.channels?.let { append(" • ${it}ch") }
-                                                            }.ifBlank { null }
-                                                            DropdownMenuItem(
-                                                                text = {
-                                                                    Column {
-                                                                        Text(
-                                                                            text = track.label ?: track.language ?: "Track ${track.id}",
-                                                                            color = if (isSelected) VideoOverlayAccent else Color.White,
-                                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                                        )
-                                                                        if (details != null) {
-                                                                            Text(
-                                                                                text = details,
-                                                                                style = LumioTheme.typography.labelSmall,
-                                                                                color = Color.White.copy(alpha = 0.6f),
-                                                                            )
-                                                                        }
-                                                                    }
-                                                                },
-                                                                leadingIcon = {
-                                                                    Icon(
-                                                                        imageVector = Icons.Default.Audiotrack,
-                                                                        contentDescription = null,
-                                                                        tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
-                                                                    )
-                                                                },
-                                                                trailingIcon = {
-                                                                    if (isSelected) {
-                                                                        Icon(
-                                                                            imageVector = Icons.Default.Check,
-                                                                            contentDescription = null,
-                                                                            tint = VideoOverlayAccent,
-                                                                        )
-                                                                    }
-                                                                },
-                                                                onClick = {
-                                                                    isAudioTrackMenuOpen = false
-                                                                    onSelectAudioTrack(track.id)
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-
-                                                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                            ) {
-                                                                Text("Lip Sync", color = Color.White, style = LumioTheme.typography.bodySmall)
-                                                                Text(
-                                                                    text = "${if (uiState.audioDelayMs > 0) "+" else ""}${uiState.audioDelayMs}ms",
-                                                                    color = if (uiState.audioDelayMs != 0L) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
-                                                                    style = LumioTheme.typography.labelSmall.copy(
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        fontFeatureSettings = "tnum",
-                                                                    ),
-                                                                )
-                                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                                    Surface(
-                                                                        onClick = { onAdjustAudioDelay(-50L) },
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                        color = Color.White.copy(alpha = 0.15f),
-                                                                        modifier = Modifier.minimumInteractiveComponentSize(),
-                                                                    ) {
-                                                                        Text("-50ms", color = Color.White, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                                                                    }
-                                                                    if (uiState.audioDelayMs != 0L) {
-                                                                        Surface(
-                                                                            onClick = onResetAudioDelay,
-                                                                            shape = RoundedCornerShape(4.dp),
-                                                                            color = VideoOverlayAccent.copy(alpha = 0.2f),
-                                                                            modifier = Modifier.minimumInteractiveComponentSize(),
-                                                                        ) {
-                                                                            Text("0", color = VideoOverlayAccent, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                                                                        }
-                                                                    }
-                                                                    Surface(
-                                                                        onClick = { onAdjustAudioDelay(50L) },
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                        color = Color.White.copy(alpha = 0.15f),
-                                                                        modifier = Modifier.minimumInteractiveComponentSize(),
-                                                                    ) {
-                                                                        Text("+50ms", color = Color.White, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                                                                    }
-                                                                }
-                                                            }
-                                                        },
-                                                        onClick = {},
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        PlayerQuickAction.SPEED -> {
-                                            val isCustomSpeed = uiState.playbackSpeed != 1.0f
-                                            TextButton(
-                                                onClick = { onShowSheet(ActiveSheet.SPEED) },
-                                                modifier = Modifier
-                                                    .height(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                            ) {
-                                                Text(
-                                                    text = "${uiState.playbackSpeed}x",
-                                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (isCustomSpeed) VideoOverlayAccent else Color.White,
-                                                )
-                                            }
-                                        }
-                                        PlayerQuickAction.AB_LOOP -> {
-                                            val isABActive = uiState.abRepeatStart != null
-                                            val abLabel = when {
-                                                uiState.abRepeatStart != null && uiState.abRepeatEnd != null -> "A⇄B"
-                                                uiState.abRepeatStart != null -> "A→…"
-                                                else -> "A-B"
-                                            }
-                                            TextButton(
-                                                onClick = onToggleABRepeat,
-                                                modifier = Modifier
-                                                    .height(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                            ) {
-                                                Text(
-                                                    text = abLabel,
-                                                    style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (isABActive) VideoOverlayAccent else Color.White,
-                                                )
-                                            }
-                                        }
-                                        PlayerQuickAction.EQUALIZER -> {
-                                            IconButton(
-                                                onClick = { onShowSheet(ActiveSheet.EQUALIZER) },
-                                                modifier = Modifier
-                                                    .size(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.GraphicEq,
-                                                    contentDescription = "Equalizer",
-                                                    tint = VideoOverlayAccent,
-                                                    modifier = Modifier.size(dockIconSize),
-                                                )
-                                            }
-                                        }
-                                        PlayerQuickAction.SLEEP_TIMER -> {
-                                            val isTimerActive = uiState.sleepTimerRemainingMinutes != null
-                                            IconButton(
-                                                onClick = { onShowSheet(ActiveSheet.SLEEP_TIMER) },
-                                                modifier = Modifier
-                                                    .size(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Timer,
-                                                    contentDescription = "Sleep Timer",
-                                                    tint = if (isTimerActive) VideoOverlayAccent else Color.White,
-                                                    modifier = Modifier.size(dockIconSize),
-                                                )
-                                            }
-                                        }
-                                        PlayerQuickAction.LOCK -> {
-                                            IconButton(
-                                                onClick = onToggleLock,
-                                                modifier = Modifier
-                                                    .size(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Lock,
-                                                    contentDescription = "Lock",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(dockIconSize),
-                                                )
-                                            }
-                                        }
-                                        PlayerQuickAction.ORIENTATION -> Unit
-                                        PlayerQuickAction.ASPECT_RATIO -> {
-                                            AspectRatioMenuButton(
-                                                currentMode = uiState.resizeMode,
-                                                onSelectMode = onSelectResizeMode,
-                                                onCycleMode = onCycleResizeMode,
-                                                buttonHeight = dockButtonSize,
-                                                onMenuOpenChange = { isAspectRatioMenuOpen = it },
-                                            )
-                                        }
-                                        PlayerQuickAction.SCREENSHOT -> {
-                                            IconButton(
-                                                onClick = onTakeScreenshot,
-                                                modifier = Modifier
-                                                    .size(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.CameraAlt,
-                                                    contentDescription = "Screenshot",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(dockIconSize),
-                                                )
-                                            }
-                                        }
-                                        PlayerQuickAction.AUDIO_MODE -> {
-                                            IconButton(
-                                                onClick = onToggleAudioMode,
-                                                modifier = Modifier
-                                                    .size(dockButtonSize)
-                                                    .minimumInteractiveComponentSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Headphones,
-                                                    contentDescription = "Audio-Only Mode",
-                                                    tint = if (uiState.forceAudioMode) VideoOverlayAccent else Color.White,
-                                                    modifier = Modifier.size(dockIconSize),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                        // Cluster 3: Display & Windowing (Aspect Ratio & PiP)
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        val activity = context.findActivity()
-                        val supportsPip = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-                            activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
-
-                        Surface(
-                            shape = LumioTheme.customShapes.dock,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            border = BorderStroke(0.8.dp, LumioTheme.colors.outlineVariant),
-                            shadowElevation = 6.dp,
+                        // Left Anchor: Lock + Rotate
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = dockPadding, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AspectRatioMenuButton(
-                                    currentMode = uiState.resizeMode,
-                                    onSelectMode = onSelectResizeMode,
-                                    onCycleMode = onCycleResizeMode,
-                                    buttonHeight = dockButtonSize,
-                                    onMenuOpenChange = { isAspectRatioMenuOpen = it },
+                            FrostedIconButton(
+                                onClick = onToggleLock,
+                                icon = Icons.Rounded.Lock,
+                                contentDescription = "Lock Controls",
+                            )
+
+                            FrostedIconButton(
+                                onClick = onToggleOrientation,
+                                icon = Icons.Rounded.ScreenRotation,
+                                contentDescription = "Rotate Screen",
+                            )
+                        }
+
+                        // Right Anchor: Subtitles + Audio Track + Aspect Ratio + Tools
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Subtitles (CC)
+                            val subTracks = uiState.tracksState.subtitleTracks
+                            val hasSubtitle = uiState.tracksState.selectedSubtitleTrackId != null
+                            Box {
+                                FrostedIconButton(
+                                    onClick = {
+                                        if (subTracks.size > 1) {
+                                            isSubtitleMenuOpen = true
+                                        } else {
+                                            onToggleSubtitles()
+                                        }
+                                    },
+                                    onLongClick = { isSubtitleMenuOpen = true },
+                                    icon = Icons.Rounded.ClosedCaption,
+                                    contentDescription = if (hasSubtitle) "Turn Subtitles Off" else "Turn Subtitles On",
+                                    tint = if (hasSubtitle) VideoOverlayAccent else Color.White.copy(alpha = 0.65f),
                                 )
 
-                                Box(
+                                DropdownMenu(
+                                    expanded = isSubtitleMenuOpen,
+                                    onDismissRequest = { isSubtitleMenuOpen = false },
                                     modifier = Modifier
-                                        .height(16.dp)
-                                        .width(1.dp)
-                                        .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
-                                )
-
-                                IconButton(
-                                    onClick = onToggleOrientation,
-                                    modifier = Modifier
-                                        .size(dockButtonSize)
-                                        .minimumInteractiveComponentSize(),
+                                        .background(Color(0xFF141418).copy(alpha = 0.95f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                        .heightIn(max = 280.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ScreenRotation,
-                                        contentDescription = "Rotate Screen",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(dockIconSize),
-                                    )
-                                }
-
-                                if (supportsPip) {
-                                    Box(
-                                        modifier = Modifier
-                                            .height(16.dp)
-                                            .width(1.dp)
-                                            .background(LumioTheme.colors.outlineVariant.copy(alpha = 0.5f)),
-                                    )
-
-                                    IconButton(
-                                        onClick = {
-                                            onEnterPip()
-                                            try {
-                                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                                    val w = (uiState.videoWidth ?: 16).coerceAtLeast(1)
-                                                    val h = (uiState.videoHeight ?: 9).coerceAtLeast(1)
-                                                    val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
-                                                    val rational = android.util.Rational((clampedRatio * 1000).toInt(), 1000)
-                                                    val pipBuilder = android.app.PictureInPictureParams.Builder()
-                                                        .setAspectRatio(rational)
-                                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                                                        pipBuilder.setAutoEnterEnabled(true)
-                                                        pipBuilder.setSeamlessResizeEnabled(true)
-                                                    }
-                                                    activity?.enterPictureInPictureMode(pipBuilder.build())
-                                                } else {
-                                                    activity?.enterPictureInPictureMode()
-                                                }
-                                            } catch (e: Exception) {
-                                                android.util.Log.w("PlaybackControls", "Failed to enter PiP: ${e.message}")
+                                    val isOff = uiState.tracksState.selectedSubtitleTrackId == null
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Off",
+                                                color = if (isOff) VideoOverlayAccent else Color.White,
+                                                fontWeight = if (isOff) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                tint = if (isOff) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (isOff) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = VideoOverlayAccent,
+                                                )
                                             }
                                         },
-                                        modifier = Modifier
-                                            .size(dockButtonSize)
-                                            .minimumInteractiveComponentSize(),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PictureInPicture,
-                                            contentDescription = "Picture in Picture",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(dockIconSize),
+                                        onClick = {
+                                            onSelectSubtitleTrack(null)
+                                            isSubtitleMenuOpen = false
+                                        },
+                                    )
+
+                                    HorizontalDivider(
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        thickness = 0.5.dp,
+                                    )
+
+                                    subTracks.forEach { track ->
+                                        val isSelected = track.id == uiState.tracksState.selectedSubtitleTrackId
+                                        val label = track.label ?: track.language?.uppercase() ?: "Subtitle ${track.id}"
+                                        val details = track.codec?.uppercase()
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = label,
+                                                        color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    )
+                                                    if (details != null) {
+                                                        Text(
+                                                            text = details,
+                                                            style = LumioTheme.typography.labelSmall,
+                                                            color = Color.White.copy(alpha = 0.6f),
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ClosedCaption,
+                                                    contentDescription = null,
+                                                    tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = VideoOverlayAccent,
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                onSelectSubtitleTrack(track.id)
+                                                isSubtitleMenuOpen = false
+                                            },
                                         )
                                     }
+
+                                    HorizontalDivider(
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        thickness = 0.5.dp,
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Download Subtitles...",
+                                                color = Color.White,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.8f),
+                                            )
+                                        },
+                                        onClick = {
+                                            isSubtitleMenuOpen = false
+                                            onShowSheet(ActiveSheet.ONLINE_SUBTITLES)
+                                        },
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Subtitle & Sync Settings...",
+                                                color = Color.White,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.8f),
+                                            )
+                                        },
+                                        onClick = {
+                                            isSubtitleMenuOpen = false
+                                            onShowSheet(ActiveSheet.SUBTITLE_STYLES)
+                                        },
+                                    )
                                 }
                             }
+
+                            // Audio Track
+                            val hasMultiAudio = uiState.tracksState.audioTracks.size > 1
+                            Box {
+                                FrostedIconButton(
+                                    onClick = { isAudioTrackMenuOpen = true },
+                                    icon = Icons.Rounded.Audiotrack,
+                                    contentDescription = "Audio Tracks",
+                                    tint = if (hasMultiAudio) VideoOverlayAccent else Color.White,
+                                )
+
+                                DropdownMenu(
+                                    expanded = isAudioTrackMenuOpen,
+                                    onDismissRequest = { isAudioTrackMenuOpen = false },
+                                    modifier = Modifier
+                                        .background(Color(0xFF141418).copy(alpha = 0.95f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                        .heightIn(max = 260.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    val tracks = uiState.tracksState.audioTracks
+                                    if (tracks.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Default Audio Track", color = Color.White) },
+                                            leadingIcon = {
+                                                Icon(imageVector = Icons.Rounded.Audiotrack, contentDescription = null, tint = VideoOverlayAccent)
+                                            },
+                                            trailingIcon = {
+                                                Icon(imageVector = Icons.Rounded.Check, contentDescription = null, tint = VideoOverlayAccent)
+                                            },
+                                            onClick = { isAudioTrackMenuOpen = false },
+                                        )
+                                    } else {
+                                        tracks.forEach { track ->
+                                            val isSelected = track.id == uiState.tracksState.selectedAudioTrackId
+                                            val details = buildString {
+                                                track.codec?.let { append(it.uppercase()) }
+                                                track.channels?.let { append(" • ${it}ch") }
+                                            }.ifBlank { null }
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            text = track.label ?: track.language ?: "Track ${track.id}",
+                                                            color = if (isSelected) VideoOverlayAccent else Color.White,
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                        )
+                                                        if (details != null) {
+                                                            Text(
+                                                                text = details,
+                                                                style = LumioTheme.typography.labelSmall,
+                                                                color = Color.White.copy(alpha = 0.6f),
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Audiotrack,
+                                                        contentDescription = null,
+                                                        tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            tint = VideoOverlayAccent,
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    isAudioTrackMenuOpen = false
+                                                    onSelectAudioTrack(track.id)
+                                                },
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text("Lip Sync", color = Color.White, style = LumioTheme.typography.bodySmall)
+                                                Text(
+                                                    text = "${if (uiState.audioDelayMs > 0) "+" else ""}${uiState.audioDelayMs}ms",
+                                                    color = if (uiState.audioDelayMs != 0L) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
+                                                    style = LumioTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFeatureSettings = "tnum",
+                                                    ),
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Surface(
+                                                        onClick = { onAdjustAudioDelay(-50L) },
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = Color.White.copy(alpha = 0.15f),
+                                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                                    ) {
+                                                        Text("-50ms", color = Color.White, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                                                    }
+                                                    if (uiState.audioDelayMs != 0L) {
+                                                        Surface(
+                                                            onClick = onResetAudioDelay,
+                                                            shape = RoundedCornerShape(4.dp),
+                                                            color = VideoOverlayAccent.copy(alpha = 0.2f),
+                                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                                        ) {
+                                                            Text("0", color = VideoOverlayAccent, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                                                        }
+                                                    }
+                                                    Surface(
+                                                        onClick = { onAdjustAudioDelay(50L) },
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = Color.White.copy(alpha = 0.15f),
+                                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                                    ) {
+                                                        Text("+50ms", color = Color.White, style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onClick = {},
+                                    )
+                                }
+                            }
+
+                            // Aspect Ratio
+                            AspectRatioMenuButton(
+                                currentMode = uiState.resizeMode,
+                                onSelectMode = onSelectResizeMode,
+                                onCycleMode = onCycleResizeMode,
+                                onMenuOpenChange = { isAspectRatioMenuOpen = it },
+                            )
                         }
                     }
                 }
@@ -1113,18 +1050,16 @@ private fun ColumnScope.PlayerTimelineSection(
     abRepeatEnd: Duration?,
     chapterFractions: List<Float>,
     showRemainingTime: Boolean,
-    decoderPriority: org.lumio.core.model.playback.DecoderPriority,
-    activeDecoder: org.lumio.core.model.playback.ActiveDecoder? = null,
     onSeekTo: (Duration) -> Unit,
     onSeekPreview: (Duration?) -> Unit,
     onToggleRemainingTime: () -> Unit,
-    onCycleDecoderPriority: () -> Unit,
+    onToggleABRepeat: () -> Unit = {},
     onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val livePosition by (positionStream?.collectAsStateWithLifecycle()
-        ?: androidx.compose.runtime.remember(positionProvider) {
-            androidx.compose.runtime.derivedStateOf { positionProvider() }
+        ?: remember(positionProvider) {
+            derivedStateOf { positionProvider() }
         })
     val currentPosition = livePosition
     val durationMs = duration.inWholeMilliseconds.toFloat().coerceAtLeast(1f)
@@ -1161,20 +1096,20 @@ private fun ColumnScope.PlayerTimelineSection(
     }
 
     // Scrubbing preview pill above timeline
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         visible = isUserSeeking,
-        enter = fadeIn(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(100), initialScale = 0.9f),
-        exit = fadeOut(androidx.compose.animation.core.tween(150)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.9f),
+        enter = fadeIn(tween(100)) + scaleIn(tween(100), initialScale = 0.9f),
+        exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f),
         modifier = Modifier.align(Alignment.CenterHorizontally),
     ) {
         val targetMs = seekSliderValue.toLong()
         val diffMs = targetMs - currentPosition.inWholeMilliseconds
         val diffSec = diffMs / 1000L
 
-        androidx.compose.material3.Surface(
+        Surface(
             shape = LumioTheme.customShapes.pill,
-            color = Color.Black.copy(alpha = 0.88f),
-            border = androidx.compose.foundation.BorderStroke(1.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
+            color = Color(0xFF141418).copy(alpha = 0.88f),
+            border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
             shadowElevation = 8.dp,
             modifier = Modifier.padding(bottom = 6.dp),
         ) {
@@ -1207,7 +1142,61 @@ private fun ColumnScope.PlayerTimelineSection(
         }
     }
 
-    // Timeline Slider & Timestamps
+    // A-B Loop Floating Pill above timeline seekbar
+    AnimatedVisibility(
+        visible = abRepeatStart != null && !isUserSeeking,
+        enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.9f),
+        exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f),
+        modifier = Modifier.align(Alignment.CenterHorizontally),
+    ) {
+        val startStr = TimeFormatter.formatDuration(abRepeatStart!!.inWholeMilliseconds)
+        val endStr = abRepeatEnd?.let { TimeFormatter.formatDuration(it.inWholeMilliseconds) } ?: "..."
+
+        Surface(
+            shape = LumioTheme.customShapes.pill,
+            color = Color(0xFF141418).copy(alpha = 0.90f),
+            border = BorderStroke(0.8.dp, VideoOverlayAccent.copy(alpha = 0.65f)),
+            shadowElevation = 6.dp,
+            modifier = Modifier.padding(bottom = 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "A-B Loop [$startStr → $endStr]",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = Color.White,
+                )
+                Text(
+                    text = "•",
+                    color = Color.White.copy(alpha = 0.4f),
+                    style = LumioTheme.typography.labelSmall,
+                )
+                Surface(
+                    onClick = onToggleABRepeat,
+                    shape = LumioTheme.customShapes.pill,
+                    color = VideoOverlayAccent.copy(alpha = 0.18f),
+                ) {
+                    Text(
+                        text = "Clear",
+                        style = LumioTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = VideoOverlayAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    // Timeline Slider & Timestamps with matching frosted glass pill styling
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1219,15 +1208,22 @@ private fun ColumnScope.PlayerTimelineSection(
             TimeFormatter.formatDuration(elapsedTargetMs)
         }
 
-        Text(
-            text = formattedElapsed,
-            style = LumioTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                fontFeatureSettings = "tnum",
-            ),
-            color = Color.White,
-        )
+        Surface(
+            shape = LumioTheme.customShapes.pill,
+            color = Color.Black.copy(alpha = 0.45f),
+            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.15f)),
+        ) {
+            Text(
+                text = formattedElapsed,
+                style = LumioTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
 
         val haptic = LocalHapticFeedback.current
         var lastSeekbarTickSec by remember { mutableStateOf(0L) }
@@ -1295,8 +1291,8 @@ private fun ColumnScope.PlayerTimelineSection(
         }
         Surface(
             shape = LumioTheme.customShapes.pill,
-            color = Color.Black.copy(alpha = 0.50f),
-            border = BorderStroke(0.6.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.4f)),
+            color = Color.Black.copy(alpha = 0.45f),
+            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.15f)),
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .clickable { onToggleRemainingTime() },
@@ -1312,33 +1308,41 @@ private fun ColumnScope.PlayerTimelineSection(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.width(6.dp))
-
-        // Ground truth active decoding badge: HW or SW
-        val effectiveStage = activeDecoder?.stage ?: decoderPriority
-        val isSw = effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE
-        val badgeColor = if (isSw) Color(0xFFFF9800) else VideoOverlayAccent
-        val badgeLabel = if (isSw) "SW" else "HW"
-
-        Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = badgeColor.copy(alpha = 0.22f),
-            border = BorderStroke(0.6.dp, badgeColor.copy(alpha = 0.65f)),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(4.dp))
-                .clickable { onCycleDecoderPriority() },
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FrostedIconButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color(0xFF141418).copy(alpha = 0.56f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        modifier = modifier
+            .size(44.dp)
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Text(
-                text = badgeLabel,
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                ),
-                color = badgeColor,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -1351,7 +1355,6 @@ private fun AspectRatioMenuButton(
     onSelectMode: (VideoResizeMode) -> Unit,
     onCycleMode: () -> Unit = {},
     modifier: Modifier = Modifier,
-    buttonHeight: androidx.compose.ui.unit.Dp = 36.dp,
     onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -1371,27 +1374,28 @@ private fun AspectRatioMenuButton(
 
     Box(modifier = modifier) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = Color.Transparent,
-            border = null,
+            shape = CircleShape,
+            color = Color(0xFF141418).copy(alpha = 0.56f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
             modifier = Modifier
-                .height(buttonHeight)
+                .height(44.dp)
                 .minimumInteractiveComponentSize()
+                .clip(CircleShape)
                 .combinedClickable(
                     onClick = { onCycleMode() },
                     onLongClick = { showMenu = true },
                 ),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Default.AspectRatio,
+                    imageVector = Icons.Rounded.AspectRatio,
                     contentDescription = "Aspect Ratio",
                     tint = if (isNonDefaultRatio) VideoOverlayAccent else Color.White,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(22.dp),
                 )
                 Text(
                     text = badgeLabel,
@@ -1405,8 +1409,8 @@ private fun AspectRatioMenuButton(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
             modifier = Modifier
-                .background(Color(0xFF18181C).copy(alpha = 0.96f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                .background(Color(0xFF141418).copy(alpha = 0.95f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
                 .heightIn(max = 260.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
@@ -1430,7 +1434,7 @@ private fun AspectRatioMenuButton(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Default.AspectRatio,
+                            imageVector = Icons.Rounded.AspectRatio,
                             contentDescription = null,
                             tint = if (isSelected) VideoOverlayAccent else Color.White.copy(alpha = 0.7f),
                         )
@@ -1438,7 +1442,7 @@ private fun AspectRatioMenuButton(
                     trailingIcon = {
                         if (isSelected) {
                             Icon(
-                                imageVector = Icons.Default.Check,
+                                imageVector = Icons.Rounded.Check,
                                 contentDescription = "Selected",
                                 tint = VideoOverlayAccent,
                             )
@@ -1453,4 +1457,3 @@ private fun AspectRatioMenuButton(
         }
     }
 }
-
