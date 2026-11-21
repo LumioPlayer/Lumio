@@ -1718,13 +1718,21 @@ class PlayerViewModel @Inject constructor(
      * updated from the engine's flows, so it can never disagree with what is really running.
      */
     fun setDecoderPriority(priority: DecoderPriority, persist: Boolean = true) {
+        val activeStage = if (priority == DecoderPriority.SOFTWARE) DecoderPriority.SOFTWARE else DecoderPriority.HARDWARE
+        val decoderName = if (priority == DecoderPriority.SOFTWARE) "ffmpeg" else "mediacodec"
+        val hudMsg = when (priority) {
+            DecoderPriority.AUTO, DecoderPriority.HARDWARE -> "Auto (Hardware)"
+            DecoderPriority.SOFTWARE -> "Switched to Software Decoder"
+        }
         _uiState.update {
             it.copy(
                 error = null,
                 decoderPriority = priority,
-                activeDecoder = ActiveDecoder(if (priority == DecoderPriority.HARDWARE) "mediacodec" else "ffmpeg", priority, null),
+                activeDecoder = ActiveDecoder(decoderName, activeStage, null),
+                hudMessage = hudMsg,
             )
         }
+        showHudMessage(hudMsg)
         if (persist) {
             // Persist first: the preferences collector also drives the engine, so applying the engine
             // change before the write completes could be overwritten by a stale emission.

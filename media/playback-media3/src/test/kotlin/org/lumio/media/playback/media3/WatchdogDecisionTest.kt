@@ -63,6 +63,7 @@ class WatchdogDecisionTest {
     @Test
     fun `first hardware hang rebuilds the decoder instance without penalising the format`() {
         assertThat(decide(failures = 0)).isEqualTo(StallAction.RebuildSameStage)
+        assertThat(decide(stage = DecoderPriority.AUTO, failures = 0)).isEqualTo(StallAction.RebuildSameStage)
     }
 
     @Test

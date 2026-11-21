@@ -6,8 +6,13 @@ import org.junit.Test
 class DecoderPriorityTest {
 
     @Test
+    fun `auto string migrates to AUTO`() {
+        assertThat(DecoderPriority.fromPersisted("AUTO")).isEqualTo(DecoderPriority.AUTO)
+    }
+
+    @Test
     fun `legacy hardware flavours migrate to HARDWARE`() {
-        listOf("AUTO", "FORCE_HARDWARE", "FORCE_HARDWARE_PLUS", "HARDWARE").forEach {
+        listOf("FORCE_HARDWARE", "FORCE_HARDWARE_PLUS", "HARDWARE").forEach {
             assertThat(DecoderPriority.fromPersisted(it)).isEqualTo(DecoderPriority.HARDWARE)
         }
     }
@@ -19,14 +24,15 @@ class DecoderPriorityTest {
     }
 
     @Test
-    fun `missing or unknown values default to hardware`() {
-        assertThat(DecoderPriority.fromPersisted(null)).isEqualTo(DecoderPriority.HARDWARE)
-        assertThat(DecoderPriority.fromPersisted("garbage")).isEqualTo(DecoderPriority.HARDWARE)
+    fun `missing or unknown values default to AUTO`() {
+        assertThat(DecoderPriority.fromPersisted(null)).isEqualTo(DecoderPriority.AUTO)
+        assertThat(DecoderPriority.fromPersisted("garbage")).isEqualTo(DecoderPriority.AUTO)
     }
 
     @Test
     fun `opposite flips the stage`() {
+        assertThat(DecoderPriority.AUTO.opposite).isEqualTo(DecoderPriority.SOFTWARE)
         assertThat(DecoderPriority.HARDWARE.opposite).isEqualTo(DecoderPriority.SOFTWARE)
-        assertThat(DecoderPriority.SOFTWARE.opposite).isEqualTo(DecoderPriority.HARDWARE)
+        assertThat(DecoderPriority.SOFTWARE.opposite).isEqualTo(DecoderPriority.AUTO)
     }
 }

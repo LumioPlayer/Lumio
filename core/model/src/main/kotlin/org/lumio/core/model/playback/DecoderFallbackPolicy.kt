@@ -28,8 +28,9 @@ sealed interface FallbackDecision {
  *
  * Rules:
  * - Transient failures are retried on the same stage a bounded number of times first.
- * - With strict decoding the requested stage is never abandoned.
- * - Otherwise the requested stage is tried first, then the other stage, each at most once per media.
+ * - Strict decoding or explicit HARDWARE requested gives up on failure.
+ * - Explicit SOFTWARE requested gives up on failure.
+ * - AUTO requested switches to SOFTWARE if hardware failed and SOFTWARE not yet attempted, else gives up.
  */
 object DecoderFallbackPolicy {
 
@@ -46,21 +47,24 @@ object DecoderFallbackPolicy {
         if (failure == DecoderFailureKind.TRANSIENT && transientRetries < MAX_TRANSIENT_RETRIES) {
             return FallbackDecision.RetrySameStage
         }
-        if (strict) {
-            return FallbackDecision.GiveUp("${requested.label()} decoding failed and strict decoding is enabled")
+        if (strict || requested == DecoderPriority.HARDWARE) {
+            return FallbackDecision.GiveUp("Hardware decoding failed and strict decoding is enabled")
         }
-        val tried = attempted + current
-        val next = listOf(requested, requested.opposite).firstOrNull { it !in tried }
-            ?: return FallbackDecision.GiveUp("No decoder could play this video")
-        val reason = when (next) {
-            DecoderPriority.SOFTWARE -> "Hardware decoding unavailable for this video"
-            DecoderPriority.HARDWARE -> "Software decoding failed for this video"
+        if (requested == DecoderPriority.SOFTWARE) {
+            return FallbackDecision.GiveUp("Software decoding failed for this video")
         }
-        return FallbackDecision.SwitchTo(next, reason)
-    }
-
-    private fun DecoderPriority.label(): String = when (this) {
-        DecoderPriority.HARDWARE -> "Hardware"
-        DecoderPriority.SOFTWARE -> "Software"
+        if (requested == DecoderPriority.AUTO) {
+            if ((current == DecoderPriority.HARDWARE || current == DecoderPriority.AUTO) &&
+                DecoderPriority.SOFTWARE !in attempted
+            ) {
+                return FallbackDecision.SwitchTo(
+                    DecoderPriority.SOFTWARE,
+                    "Hardware decoding unavailable for this video",
+                )
+            } else {
+                return FallbackDecision.GiveUp("No decoder could play this video")
+            }
+        }
+        return FallbackDecision.GiveUp("No decoder could play this video")
     }
 }

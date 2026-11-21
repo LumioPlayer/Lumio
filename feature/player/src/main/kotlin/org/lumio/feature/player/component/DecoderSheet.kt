@@ -134,7 +134,7 @@ fun DecoderSheet(
     activeDecoder: org.lumio.core.model.playback.ActiveDecoder? = null,
 ) {
     val options = listOf(
-        org.lumio.core.model.playback.DecoderPriority.HARDWARE to "HW",
+        org.lumio.core.model.playback.DecoderPriority.AUTO to "Auto (HW)",
         org.lumio.core.model.playback.DecoderPriority.SOFTWARE to "SW",
     )
 

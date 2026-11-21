@@ -260,7 +260,8 @@ fun SettingsScreen(
                     SettingsClickableItem(
                         title = "Video Decoder",
                         subtitle = when (prefs.advanced.decoderPriority) {
-                            DecoderPriority.HARDWARE -> "Hardware (switches to software automatically if needed)"
+                            DecoderPriority.AUTO -> "Auto (hardware first, software fallback)"
+                            DecoderPriority.HARDWARE -> "Strict Hardware"
                             DecoderPriority.SOFTWARE -> "Software decoders"
                         },
                         onClick = { activeDialog = SettingsDialog.DecoderPriority },
@@ -570,7 +571,8 @@ fun SettingsScreen(
             OptionPickerDialog(
                 title = "Decoder Priority",
                 options = listOf(
-                    DecoderPriority.HARDWARE to "Hardware (recommended)",
+                    DecoderPriority.AUTO to "Auto (recommended)",
+                    DecoderPriority.HARDWARE to "Hardware only",
                     DecoderPriority.SOFTWARE to "Software",
                 ),
                 selectedOption = prefs.advanced.decoderPriority,

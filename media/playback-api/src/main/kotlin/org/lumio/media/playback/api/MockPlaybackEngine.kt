@@ -73,7 +73,7 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableAudioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = mutableAudioSessionId.asStateFlow()
 
-    val mutableDecoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
+    val mutableDecoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.Default)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = mutableDecoderPriority.asStateFlow()
 
     val mutableVideoDimensions = MutableStateFlow(Triple(0, 0, 0))

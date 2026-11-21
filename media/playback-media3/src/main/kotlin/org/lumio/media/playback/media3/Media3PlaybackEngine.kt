@@ -153,7 +153,7 @@ internal fun decideStallAction(
     if (!lastTick) return StallAction.Wait
     if (firstFrameRendered) return StallAction.Wait
     if (strict) return StallAction.Escalate
-    if (stage != DecoderPriority.HARDWARE) return StallAction.Escalate
+    if (stage != DecoderPriority.HARDWARE && stage != DecoderPriority.AUTO) return StallAction.Escalate
     // Timeline moving on a decoder that has never produced a picture here is buffering or a
     // slow first frame, not a wedge -- the clock running is evidence the pipeline is alive.
     // This only applies before the first failed window; once a hang has been counted, a clock
@@ -305,6 +305,8 @@ class Media3PlaybackEngine @Inject constructor(
     private var loadStartTimeMs = 0L
     private var firstFrameWatchdogJob: Job? = null
     private var lastVideoFormat: androidx.media3.common.Format? = null
+    private var lastAudioFormat: androidx.media3.common.Format? = null
+    private var prepareTimeMs: Long = 0L
 
     /**
      * Decoder stalls (no frame at all) seen while playing the current clip. A silent hardware hang
@@ -393,10 +395,17 @@ class Media3PlaybackEngine @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): androidx.media3.exoplayer.audio.AudioSink? {
+                val channelMixingProcessor = androidx.media3.common.audio.ChannelMixingAudioProcessor().apply {
+                    for (channels in 3..8) {
+                        putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(channels, 2))
+                    }
+                    putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(1, 1))
+                    putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(2, 2))
+                }
                 return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(audioDelayProcessor))
+                    .setAudioProcessors(arrayOf(audioDelayProcessor, channelMixingProcessor))
                     .build()
             }
 
@@ -439,22 +448,8 @@ class Media3PlaybackEngine @Inject constructor(
                 allowedVideoJoiningTimeMs: Long,
                 out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
             ) {
-                // Video Renderer 0: Hardware MediaCodec video renderer
-                // Pass EXTENSION_RENDERER_MODE_OFF so DefaultRenderersFactory does not reflectively instantiate
-                // the empty dummy stub ExperimentalFfmpegVideoRenderer from the Jellyfin audio dependency.
-                super.buildVideoRenderers(
-                    context,
-                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
-                    mediaCodecSelector,
-                    /* enableDecoderFallback = */ true,
-                    eventHandler,
-                    eventListener,
-                    allowedVideoJoiningTimeMs,
-                    out,
-                )
-
-                // Video Renderer 1: High-Performance native FFmpeg software video renderer
-                if (org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
+                if (activeStage == DecoderPriority.SOFTWARE && org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
+                    // Prefer high-performance native FFmpeg software video renderer in SOFTWARE mode
                     out.add(
                         org.lumio.native.ffmpeg.FfmpegVideoRenderer(
                             allowedVideoJoiningTimeMs,
@@ -463,6 +458,39 @@ class Media3PlaybackEngine @Inject constructor(
                             50,
                         ),
                     )
+                    super.buildVideoRenderers(
+                        context,
+                        DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
+                        mediaCodecSelector,
+                        /* enableDecoderFallback = */ true,
+                        eventHandler,
+                        eventListener,
+                        allowedVideoJoiningTimeMs,
+                        out,
+                    )
+                } else {
+                    // Video Renderer 0: Hardware MediaCodec video renderer
+                    super.buildVideoRenderers(
+                        context,
+                        DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
+                        mediaCodecSelector,
+                        /* enableDecoderFallback = */ true,
+                        eventHandler,
+                        eventListener,
+                        allowedVideoJoiningTimeMs,
+                        out,
+                    )
+                    // Video Renderer 1: High-Performance native FFmpeg software video renderer
+                    if (org.lumio.native.ffmpeg.FfmpegDecoderExtension.isVideoAvailable) {
+                        out.add(
+                            org.lumio.native.ffmpeg.FfmpegVideoRenderer(
+                                allowedVideoJoiningTimeMs,
+                                eventHandler,
+                                eventListener,
+                                50,
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -488,18 +516,23 @@ class Media3PlaybackEngine @Inject constructor(
                 StageMediaCodecSelector.create(
                     stageProvider = { activeStage },
                     blockKnownBadHardware = { blockedHardwareForMime(it) },
+                    formatCodecsProvider = { lastVideoFormat?.codecs },
                 ),
             )
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            renderersFactory.forceEnableMediaCodecAsynchronousQueueing()
+        }
+
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 2_500,
-                /* maxBufferMs = */ 8_000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_000,
+                /* minBufferMs = */ 2_000,
+                /* maxBufferMs = */ 10_000,
+                /* bufferForPlaybackMs = */ 300,
+                /* bufferForPlaybackAfterRebufferMs = */ 800,
             )
             .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(/* backBufferDurationMs = */ 2_000, /* retainBackBufferFromKeyframe = */ true)
+            .setBackBuffer(/* backBufferDurationMs = */ 3_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
         val defaultExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
@@ -534,24 +567,77 @@ class Media3PlaybackEngine @Inject constructor(
                         _audioSessionId.value = audioSessionId
                     }
 
+                    override fun onAudioInputFormatChanged(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        format: androidx.media3.common.Format,
+                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+                    ) {
+                        lastAudioFormat = format
+                    }
+
+                    override fun onVideoInputFormatChanged(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        format: androidx.media3.common.Format,
+                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+                    ) {
+                        lastVideoFormat = format
+                    }
+
+                    override fun onAudioDecoderInitialized(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        decoderName: String,
+                        initializedTimestampMs: Long,
+                        initializationDurationMs: Long,
+                    ) {
+                        val format = lastAudioFormat
+                        android.util.Log.d(
+                            "DECODER_DEBUG",
+                            "[AUDIO_DECODER_INIT] name=$decoderName, initDurationMs=${initializationDurationMs}ms, rate=${format?.sampleRate}Hz, channels=${format?.channelCount}, mime=${format?.sampleMimeType}",
+                        )
+                    }
+
                     override fun onVideoDecoderInitialized(
                         eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                         decoderName: String,
                         initializedTimestampMs: Long,
                         initializationDurationMs: Long,
                     ) {
+                        val format = lastVideoFormat
+                        val isHw = StageMediaCodecSelector.isHardwareDecoderName(decoderName)
+                            ?: (activeStage != DecoderPriority.SOFTWARE && !decoderName.contains("android", ignoreCase = true) && !decoderName.contains("google", ignoreCase = true) && !decoderName.contains("ffmpeg", ignoreCase = true))
+                        android.util.Log.d(
+                            "DECODER_DEBUG",
+                            "[VIDEO_DECODER_INIT] name=$decoderName, isHardware=$isHw, initDurationMs=${initializationDurationMs}ms, format=${format?.width}x${format?.height}, mime=${format?.sampleMimeType}, color=${format?.colorInfo}",
+                        )
                         LumioLog.i(
                             TAG,
                             "Video decoder initialized: decoderName=$decoderName, initDurationMs=${initializationDurationMs}ms, stage=$activeStage, requested=${_decoderPriority.value}",
                         )
-                        val isSw = decoderName.contains("android", ignoreCase = true) ||
-                                   decoderName.contains("google", ignoreCase = true) ||
-                                   decoderName.contains("ffmpeg", ignoreCase = true) ||
-                                   activeStage == DecoderPriority.SOFTWARE
+                        val isSw = !isHw || activeStage == DecoderPriority.SOFTWARE
                         val resolvedStage = if (isSw) DecoderPriority.SOFTWARE else DecoderPriority.HARDWARE
                         _activeDecoder.value = ActiveDecoder(decoderName, resolvedStage, fallbackReason)
                         firstFrameRendered = false
                         armFirstFrameWatchdog()
+                    }
+
+                    override fun onRenderedFirstFrame(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        output: Any,
+                        renderTimeMs: Long,
+                    ) {
+                        val elapsed = if (prepareTimeMs > 0L) System.currentTimeMillis() - prepareTimeMs else (if (loadStartTimeMs > 0L) System.currentTimeMillis() - loadStartTimeMs else 0L)
+                        android.util.Log.d("DECODER_DEBUG", "[FIRST_FRAME] rendered in ${elapsed}ms")
+                    }
+
+                    override fun onDroppedVideoFrames(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        droppedFrames: Int,
+                        elapsedMs: Long,
+                    ) {
+                        android.util.Log.d(
+                            "DECODER_DEBUG",
+                            "[DROPPED_FRAMES] count=$droppedFrames, elapsedMs=${elapsedMs}ms",
+                        )
                     }
                 })
             }
@@ -1026,9 +1112,16 @@ class Media3PlaybackEngine @Inject constructor(
             // Video decoder failure: classify it, then let the pure policy decide whether to retry the
             // same stage, switch stage, or give up. Non-decoder errors (network, I/O, container) never
             // change the decoder.
-            if (decoderFailure != null && currentMediaId != null && !isAudioFailure) {
-                if (handleDecoderFailure(decoderFailure, error.errorCodeName)) return
+            val dealt = if (decoderFailure != null && currentMediaId != null && !isAudioFailure) {
+                handleDecoderFailure(decoderFailure, error.errorCodeName)
+            } else {
+                false
             }
+            android.util.Log.d(
+                "DECODER_DEBUG",
+                "[DECODER_ERROR / FALLBACK] error=${error.errorCodeName}, cause=${error.cause}, mode=$activeStage, fallbackTriggered=$dealt",
+            )
+            if (dealt) return
 
             val domainError = mapExoPlayerError(error)
             _state.value = PlaybackState.Error(domainError)
@@ -1434,6 +1527,7 @@ class Media3PlaybackEngine @Inject constructor(
             }
             player.setMediaItems(exoMediaItems, targetIdx, startPosition.inWholeMilliseconds)
         }
+        prepareTimeMs = System.currentTimeMillis()
         player.prepare()
     }
 
@@ -1449,6 +1543,7 @@ class Media3PlaybackEngine @Inject constructor(
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
             }
+            prepareTimeMs = System.currentTimeMillis()
             player.prepare()
         }
         isNewMediaLoadedWithPosition = false
@@ -1981,18 +2076,21 @@ class Media3PlaybackEngine @Inject constructor(
         val oldPlayer = _player
         val currentItem = _currentMedia.value
         val currentQueue = _queue.value
+        val currentIndex = oldPlayer?.currentMediaItemIndex ?: _currentIndex.value
         val currentPos = oldPlayer?.currentPosition?.milliseconds ?: Duration.ZERO
         val wasPlaying = oldPlayer?.playWhenReady == true
+        val savedPlaybackParameters = oldPlayer?.playbackParameters ?: androidx.media3.common.PlaybackParameters.DEFAULT
+        val trackOverrides = oldPlayer?.trackSelectionParameters?.overrides ?: emptyMap()
         val output = currentVideoOutput
 
         firstFrameWatchdogJob?.cancel()
         firstFrameWatchdogJob = null
         playerGeneration++
 
-        if (output is PlayerView) {
-            output.player = null
+        if (output !is PlayerView) {
+            detachVideoOutput()
         }
-        detachVideoOutput()
+
         if (oldPlayer != null) {
             oldPlayer.removeListener(playerListener)
             oldPlayer.release()
@@ -2000,17 +2098,30 @@ class Media3PlaybackEngine @Inject constructor(
         }
 
         activeStage = desiredStage
-        _videoSurfaceGeneration.update { it + 1 }
-        currentVideoOutput = null
+        // Retain PlayerView directly without bumping videoSurfaceGeneration (which destroyed the view)
 
-        // createPlayer() must not bump the generation: the bump happens here, before the listener
-        // is attached, so every event this player delivers is attributed to its own generation.
         val newPlayer = createPlayer().also { _player = it }
         generation = playerGeneration
         newPlayer.addListener(playerListener)
         _mediaSession?.player = createSessionPlayer(newPlayer)
 
-        if (output != null && output !is PlayerView) {
+        // Restore playback parameters (speed/pitch)
+        newPlayer.playbackParameters = savedPlaybackParameters
+
+        // Restore track overrides if any
+        if (trackOverrides.isNotEmpty()) {
+            val builder = newPlayer.trackSelectionParameters.buildUpon()
+            for ((_, override) in trackOverrides) {
+                builder.setOverrideForType(override)
+            }
+            newPlayer.trackSelectionParameters = builder.build()
+        }
+
+        // Retain output: attach directly to newPlayer before prepare()
+        if (output is PlayerView) {
+            output.player = newPlayer
+            currentVideoOutput = output
+        } else if (output != null) {
             attachVideoOutput(output)
         }
 
@@ -2018,6 +2129,8 @@ class Media3PlaybackEngine @Inject constructor(
             loadInternal(currentItem, currentQueue, currentPos)
             if (wasPlaying) {
                 newPlayer.play()
+            } else {
+                newPlayer.seekTo(currentPos.inWholeMilliseconds)
             }
         }
     }
@@ -2076,6 +2189,7 @@ class Media3PlaybackEngine @Inject constructor(
                     when (decision.stage) {
                         DecoderPriority.SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
                         DecoderPriority.HARDWARE -> "Software decoder failed. Switched to Hardware."
+                        DecoderPriority.AUTO -> "Switched to Auto decoder."
                     },
                 )
                 stageRebuildRequested = true
@@ -2123,8 +2237,8 @@ class Media3PlaybackEngine @Inject constructor(
         val format = lastVideoFormat ?: return
         // Skip the whole hardware stage when this format already failed on hardware. The selector
         // also excludes the codec, but short-circuiting here avoids a wasted rebuild.
-        val shouldSkipKnownBadHardware = activeStage == DecoderPriority.HARDWARE &&
-            _decoderPriority.value == DecoderPriority.HARDWARE &&
+        val shouldSkipKnownBadHardware = (activeStage == DecoderPriority.HARDWARE || activeStage == DecoderPriority.AUTO) &&
+            _decoderPriority.value != DecoderPriority.SOFTWARE &&
             !strictDecoding &&
             fallbackReason == null &&
             decoderOutcomes.isHardwareKnownBad(DecoderOutcomeStore.keyFor(format))
@@ -2155,133 +2269,79 @@ class Media3PlaybackEngine @Inject constructor(
         firstFrameWatchdogJob?.cancel()
         val generation = playerGeneration
         val stage = activeStage
-        // Anchor on where the player is *now*, not on the position the resume asked for. A
-        // resumed load starts at a nonzero position, so an anchor of zero would let the first
-        // window call a frozen-but-nonzero clock "progress"; anchoring here means only motion
-        // between windows counts.
         var furthestPositionMs = _player?.currentPosition ?: resumeAttemptedPositionMs
-        // Re-arm while a previous watchdog's `finally` is still queued. Cancelling does not
-        // join it, so the old coroutine can clear the flag *after* its replacement has set it,
-        // which would let the next resume start a second watchdog over a live one. Guard by
-        // identity: only the job that still owns the slot may clear it.
+
         val job = scope.launch {
             frameWatchdogRunning = true
             try {
-                watchdog@ for (tick in 0 until FIRST_FRAME_WINDOWS) {
-                    delay(FIRST_FRAME_WINDOW_MS)
-                    val current = _player ?: break@watchdog
-                    if (generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
-                        break@watchdog
-                    }
-                    // A player that is not being asked to play -- including one the system paused
-                    // because the activity stopped -- is not a stalled decoder. Checked before
-                    // anything else so backgrounding the app never counts as a hang.
-                    if (!current.playWhenReady) break@watchdog
-                    val state = current.playbackState
-                    val pos = current.currentPosition
-                    val buffered = current.totalBufferedDuration
-                    val output = currentVideoOutput
-                    val hasOutput = output != null
+                val startTimeMs = System.currentTimeMillis()
+                val timeoutMs = 3_500L
+                val pollIntervalMs = 250L
 
+                while (System.currentTimeMillis() - startTimeMs < timeoutMs) {
+                    delay(pollIntervalMs)
+                    val current = _player ?: return@launch
+                    if (generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
+                        return@launch
+                    }
+                    if (firstFrameRendered) {
+                        return@launch
+                    }
+                    if (!current.playWhenReady) {
+                        return@launch
+                    }
+
+                    val output = currentVideoOutput
                     val isViewLayoutPending =
                         output is android.view.View && (output.width == 0 || output.height == 0)
                     if (isViewLayoutPending) {
                         LumioLog.d(TAG, "First-frame watchdog skipped: surface layout pending")
-                        break@watchdog
+                        return@launch
                     }
 
-                    // Progress means moving past where we were, not merely "not at zero".
-                    val moved = pos > furthestPositionMs + PROGRESS_EPSILON_MS
+                    val pos = current.currentPosition
                     furthestPositionMs = maxOf(furthestPositionMs, pos)
+                }
 
-                    LumioLog.d(
-                        TAG,
-                        "First-frame watchdog tick #${tick + 1}/$FIRST_FRAME_WINDOWS: state=$state, " +
-                            "position=${pos}ms, buffered=${buffered}ms, hasVideoOutput=$hasOutput, " +
-                            "rendered=$firstFrameRendered, moved=$moved",
-                    )
+                val current = _player ?: return@launch
+                if (generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
+                    return@launch
+                }
+                if (firstFrameRendered || !current.playWhenReady) {
+                    return@launch
+                }
 
-                    // A wedged decoder does not throw: it accepts input, reports progress and
-                    // emits no picture, so media3's exception-driven fallback never engages. It
-                    // usually loses playWhenReady too, which is why play() re-arms this watchdog.
-                    val isStall = isDecoderStall(
-                        playWhenReady = current.playWhenReady,
-                        hasVideoOutput = hasOutput,
-                        playbackState = state,
-                        bufferedMs = buffered,
-                    )
-                    if (!isStall) {
-                        // Buffering, skipping or recovering: the clock is running, so there is no
-                        // freeze to report. Drop the picture proof so that if the decoder wedges
-                        // after this, the next arm counts it from scratch instead of being excused
-                        // by a frame that may no longer be advancing.
-                        if (moved) firstFrameRendered = false
-                        break@watchdog
-                    }
+                val pos = current.currentPosition
+                val buffered = current.totalBufferedDuration
+                val state = current.playbackState
+                stallFailuresOnCurrentItem++
 
-                    val action = decideStallAction(
-                        lastTick = tick == FIRST_FRAME_WINDOWS - 1,
-                        stage = stage,
-                        firstFrameRendered = firstFrameRendered,
-                        timeProgressed = moved,
-                        stallFailuresOnCurrentItem = stallFailuresOnCurrentItem,
-                        strict = strictDecoding,
+                LumioLog.w(
+                    TAG,
+                    "First-frame watchdog timed out after 3.5s on stage $stage! State=$state, " +
+                        "position=${pos}ms, buffered=${buffered}ms. Triggering fallback to SOFTWARE",
+                )
+
+                if (stage != DecoderPriority.SOFTWARE && !strictDecoding) {
+                    desiredStage = DecoderPriority.SOFTWARE
+                    fallbackReason = "Hardware decoder timed out after 3.5s"
+                    _userMessages.tryEmit("Hardware decoder timed out. Switched to Software.")
+                    android.util.Log.d(
+                        "DECODER_DEBUG",
+                        "[DECODER_ERROR / FALLBACK] error=FIRST_FRAME_TIMEOUT, cause=Watchdog 3.5s timeout, mode=$stage, fallbackTriggered=true",
                     )
-                    when (action) {
-                        StallAction.Wait -> Unit
-                        StallAction.WaitAndForgetFrame -> firstFrameRendered = false
-                        StallAction.RebuildSameStage -> {
-                            stallFailuresOnCurrentItem++
-                            LumioLog.w(
-                                TAG,
-                                "Watchdog: no frame on stage $stage after " +
-                                    "${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! State=$state, " +
-                                    "position=${pos}ms, buffered=${buffered}ms, " +
-                                    "stallFailuresOnCurrentItem=$stallFailuresOnCurrentItem. " +
-                                    "Rebuilding decoder instance",
-                            )
-                            rebuildPlayer()
-                            break@watchdog
-                        }
-                        StallAction.Escalate -> {
-                            stallFailuresOnCurrentItem++
-                            LumioLog.w(
-                                TAG,
-                                "Watchdog: no frame on stage $stage after " +
-                                    "${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms! State=$state, " +
-                                    "position=${pos}ms, buffered=${buffered}ms, " +
-                                    "hasVideoOutput=$hasOutput, " +
-                                    "stallFailuresOnCurrentItem=$stallFailuresOnCurrentItem. " +
-                                    "Escalating from stage $stage",
-                            )
-                            val dealt = handleDecoderFailure(
-                                DecoderFailureKind.UNSUPPORTED,
-                                "no frame rendered within ${(tick + 1) * FIRST_FRAME_WINDOW_MS}ms " +
-                                    "(state=$state, buffered=${buffered}ms, " +
-                                    "attempt=$stallFailuresOnCurrentItem)",
-                            )
-                            if (!dealt) {
-                                // Nothing left to try: strict mode never leaves the requested
-                                // stage, and software (or the last stage) has nowhere to fall
-                                // back to. GiveUp only posts a message, so raise a real error --
-                                // otherwise this watchdog re-arms and spins forever on a decoder
-                                // that will never produce a frame.
-                                LumioLog.e(
-                                    TAG,
-                                    "Watchdog: decoder stalled with no fallback left " +
-                                        "(strict=$strictDecoding, stage=$stage), failing",
-                                )
-                                val format = lastVideoFormat
-                                failPlayback(
-                                    PlaybackError.UnsupportedFormat(
-                                        mimeType = format?.sampleMimeType,
-                                        codec = format?.codecs ?: format?.sampleMimeType,
-                                    ),
-                                )
-                            }
-                            break@watchdog
-                        }
-                    }
+                    rebuildPlayer()
+                } else {
+                    android.util.Log.d(
+                        "DECODER_DEBUG",
+                        "[DECODER_ERROR / FALLBACK] error=FIRST_FRAME_TIMEOUT, cause=Watchdog 3.5s timeout, mode=$stage, fallbackTriggered=false",
+                    )
+                    failPlayback(
+                        PlaybackError.UnsupportedFormat(
+                            mimeType = lastVideoFormat?.sampleMimeType,
+                            codec = lastVideoFormat?.codecs ?: lastVideoFormat?.sampleMimeType,
+                        ),
+                    )
                 }
             } finally {
                 if (firstFrameWatchdogJob === currentCoroutineContext()[Job]) {

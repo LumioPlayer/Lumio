@@ -18,7 +18,7 @@ class UserPreferencesTest {
         assertThat(prefs.appearance.pureBlackOled).isFalse()
         assertThat(prefs.profile.avatarFrameId).isEqualTo("none")
         assertThat(prefs.profile.coverImageUri).isNull()
-        assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.HARDWARE)
+        assertThat(prefs.advanced.decoderPriority).isEqualTo(DecoderPriority.AUTO)
                 assertThat(prefs.advanced.strictDecoding).isFalse()
         assertThat(prefs.gestures.doubleTapSeekSeconds).isEqualTo(10)
         assertThat(prefs.audio.volumeBoostLimit).isEqualTo(200)

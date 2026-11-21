@@ -1315,20 +1315,11 @@ private fun ColumnScope.PlayerTimelineSection(
 
         Spacer(modifier = Modifier.width(6.dp))
 
-        // Show what is really decoding, not just what was requested. After a fallback the badge reads
-        // e.g. "HW > SW" so the user can see the requested mode was not honoured and why it still plays.
+        // Ground truth active decoding badge: HW or SW
         val effectiveStage = activeDecoder?.stage ?: decoderPriority
-        val isFallback = activeDecoder?.isFallback == true
-        val badgeColor = when (effectiveStage) {
-            org.lumio.core.model.playback.DecoderPriority.SOFTWARE -> Color(0xFFFF9800)
-            org.lumio.core.model.playback.DecoderPriority.HARDWARE -> VideoOverlayAccent
-        }
-        val badgeLabel = when {
-            isFallback && effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE -> "HW\u2192SW"
-            isFallback -> "SW\u2192HW"
-            effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE -> "SW"
-            else -> "HW"
-        }
+        val isSw = effectiveStage == org.lumio.core.model.playback.DecoderPriority.SOFTWARE
+        val badgeColor = if (isSw) Color(0xFFFF9800) else VideoOverlayAccent
+        val badgeLabel = if (isSw) "SW" else "HW"
 
         Surface(
             shape = RoundedCornerShape(4.dp),

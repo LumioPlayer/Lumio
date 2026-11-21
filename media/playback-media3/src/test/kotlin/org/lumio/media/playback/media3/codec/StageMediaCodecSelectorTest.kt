@@ -2,6 +2,7 @@ package org.lumio.media.playback.media3.codec
 
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
+import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import com.google.common.truth.Truth.assertThat
@@ -41,9 +42,15 @@ class StageMediaCodecSelectorTest {
         MediaCodecSelector { mime, _, _ -> infos.filter { it.mimeType == mime } }
 
     @Test
-    fun `hardware stage places hardware decoders first followed by software fallback`() {
-        val result = StageMediaCodecSelector.filterForStage(listOf(hwHevc, swHevc), DecoderPriority.HARDWARE, "video/hevc")
+    fun `auto stage places hardware decoders first followed by software fallback`() {
+        val result = StageMediaCodecSelector.filterForStage(listOf(hwHevc, swHevc), DecoderPriority.AUTO, "video/hevc")
         assertThat(result).containsExactly(hwHevc, swHevc).inOrder()
+    }
+
+    @Test
+    fun `hardware stage returns strictly hardware decoders`() {
+        val result = StageMediaCodecSelector.filterForStage(listOf(hwHevc, swHevc), DecoderPriority.HARDWARE, "video/hevc")
+        assertThat(result).containsExactly(hwHevc)
     }
 
     @Test
@@ -53,16 +60,67 @@ class StageMediaCodecSelectorTest {
     }
 
     @Test
+    fun `hardware heuristic correctly identifies prefixes`() {
+        val qti = decoder("c2.qti.hevc.decoder", "video/hevc", hardware = false)
+        val exynos = decoder("omx.exynos.h264.dec", "video/avc", hardware = false)
+        val mtk = decoder("c2.mtk.av1.decoder", "video/av01", hardware = false)
+        val kirin = decoder("c2.k3v3.hevc.decoder", "video/hevc", hardware = false)
+
+        val androidSw = decoder("c2.android.hevc.decoder", "video/hevc", hardware = true)
+        val googleSw = decoder("omx.google.h264.decoder", "video/avc", hardware = true)
+        val dotSw = decoder("c2.vendor.sw.decoder", "video/hevc", hardware = true)
+        val ffmpegSw = decoder("ffmpeg.video.decoder", "video/hevc", hardware = true)
+
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(qti.name)).isTrue()
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(exynos.name)).isTrue()
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(mtk.name)).isTrue()
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(kirin.name)).isTrue()
+
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(androidSw.name)).isFalse()
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(googleSw.name)).isFalse()
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(dotSw.name)).isFalse()
+        assertThat(StageMediaCodecSelector.isHardwareDecoderName(ffmpegSw.name)).isFalse()
+    }
+
+    @Test
+    fun `dolby vision falls back to hevc decoders when no hardware dv decoder matches`() {
+        val swDv = decoder("c2.android.dv.decoder", MimeTypes.VIDEO_DOLBY_VISION, hardware = false)
+        val hwHevcDec = decoder("c2.qti.hevc.decoder", "video/hevc", hardware = true)
+
+        val result = StageMediaCodecSelector.filterForStage(
+            decoders = listOf(swDv),
+            stage = DecoderPriority.AUTO,
+            mimeType = MimeTypes.VIDEO_DOLBY_VISION,
+            fallbackDecoders = listOf(hwHevcDec),
+        )
+        assertThat(result).containsExactly(hwHevcDec, swDv).inOrder()
+    }
+
+    @Test
+    fun `hi10p routes to software stage`() {
+        val hwAvc = decoder("c2.qti.avc.decoder", MimeTypes.VIDEO_H264, hardware = true)
+        val swAvc = decoder("c2.android.avc.decoder", MimeTypes.VIDEO_H264, hardware = false)
+
+        val result = StageMediaCodecSelector.filterForStage(
+            decoders = listOf(hwAvc, swAvc),
+            stage = DecoderPriority.HARDWARE,
+            mimeType = MimeTypes.VIDEO_H264,
+            formatCodecs = "avc1.6e0028", // High 10 Profile
+        )
+        assertThat(result).containsExactly(swAvc)
+    }
+
+    @Test
     fun `slow single-threaded platform av1 decoders are excluded`() {
         val swAv1Slow = decoder("c2.android.av1.decoder", "video/av01", hardware = false)
         val hwAv1 = decoder("c2.vendor.av1.decoder", "video/av01", hardware = true)
-        val result = StageMediaCodecSelector.filterForStage(listOf(hwAv1, swAv1Slow), DecoderPriority.HARDWARE, "video/av01")
+        val result = StageMediaCodecSelector.filterForStage(listOf(hwAv1, swAv1Slow), DecoderPriority.AUTO, "video/av01")
         assertThat(result).containsExactly(hwAv1)
     }
 
     @Test
     fun `audio decoders are never filtered by the video stage`() {
-        listOf(DecoderPriority.HARDWARE, DecoderPriority.SOFTWARE).forEach { stage ->
+        listOf(DecoderPriority.AUTO, DecoderPriority.HARDWARE, DecoderPriority.SOFTWARE).forEach { stage ->
             val result = StageMediaCodecSelector.filterForStage(listOf(hwAac, swAac), stage, "audio/mp4a-latm")
             assertThat(result).containsExactly(hwAac, swAac).inOrder()
         }
@@ -79,7 +137,7 @@ class StageMediaCodecSelectorTest {
         val capabilities = CodecCapabilities().apply { profileLevels = original }
         val hw = decoder("c2.vendor.hevc.decoder", "video/hevc", hardware = true, capabilities = capabilities)
 
-        listOf(DecoderPriority.HARDWARE, DecoderPriority.SOFTWARE).forEach { stage ->
+        listOf(DecoderPriority.AUTO, DecoderPriority.HARDWARE, DecoderPriority.SOFTWARE).forEach { stage ->
             StageMediaCodecSelector.create(stage, selector(hw, swHevc)).getDecoderInfos("video/hevc", false, false)
         }
 
@@ -92,12 +150,16 @@ class StageMediaCodecSelectorTest {
     fun `switching stages repeatedly is deterministic`() {
         val base = selector(hwHevc, swHevc)
         val sequence = listOf(
-            DecoderPriority.HARDWARE, DecoderPriority.SOFTWARE, DecoderPriority.HARDWARE,
-            DecoderPriority.SOFTWARE, DecoderPriority.SOFTWARE, DecoderPriority.HARDWARE,
+            DecoderPriority.AUTO, DecoderPriority.HARDWARE, DecoderPriority.SOFTWARE,
+            DecoderPriority.AUTO, DecoderPriority.SOFTWARE, DecoderPriority.HARDWARE,
         )
         sequence.forEach { stage ->
             val result = StageMediaCodecSelector.create(stage, base).getDecoderInfos("video/hevc", false, false)
-            val expected = if (stage == DecoderPriority.HARDWARE) listOf(hwHevc, swHevc) else listOf(swHevc)
+            val expected = when (stage) {
+                DecoderPriority.AUTO -> listOf(hwHevc, swHevc)
+                DecoderPriority.HARDWARE -> listOf(hwHevc)
+                DecoderPriority.SOFTWARE -> listOf(swHevc)
+            }
             assertThat(result).containsExactlyElementsIn(expected).inOrder()
         }
     }
@@ -123,10 +185,10 @@ class StageMediaCodecSelectorTest {
     }
 
     @Test
-    fun `known-bad hardware decoder is skipped but software fallback remains`() {
+    fun `known-bad hardware decoder is skipped in AUTO but software fallback remains`() {
         val result = StageMediaCodecSelector.filterForStage(
             decoders = listOf(hwHevc, swHevc),
-            stage = DecoderPriority.HARDWARE,
+            stage = DecoderPriority.AUTO,
             mimeType = "video/hevc",
             hardwareBlocked = true,
         )
@@ -134,13 +196,22 @@ class StageMediaCodecSelectorTest {
     }
 
     @Test
+    fun `known-bad hardware decoder in HARDWARE returns empty list`() {
+        val result = StageMediaCodecSelector.filterForStage(
+            decoders = listOf(hwHevc, swHevc),
+            stage = DecoderPriority.HARDWARE,
+            mimeType = "video/hevc",
+            hardwareBlocked = true,
+        )
+        assertThat(result).isEmpty()
+    }
+
+    @Test
     fun `blocking hardware for a format drops every hardware decoder`() {
-        // All vendor codecs for one format wrap the same driver; retrying a sibling would just
-        // reproduce the failure, so none of them are offered.
         val hwHevcSecond = decoder("c2.vendor.hevc.decoder2", "video/hevc", hardware = true)
         val result = StageMediaCodecSelector.filterForStage(
             decoders = listOf(hwHevc, hwHevcSecond, swHevc),
-            stage = DecoderPriority.HARDWARE,
+            stage = DecoderPriority.AUTO,
             mimeType = "video/hevc",
             hardwareBlocked = true,
         )
@@ -151,7 +222,7 @@ class StageMediaCodecSelectorTest {
     fun `blocklist is scoped per mime type`() {
         var queriedFor = ""
         val selector = StageMediaCodecSelector.create(
-            stageProvider = { DecoderPriority.HARDWARE },
+            stageProvider = { DecoderPriority.AUTO },
             blockKnownBadHardware = { mime ->
                 queriedFor = mime
                 mime == "video/hevc"
@@ -167,7 +238,7 @@ class StageMediaCodecSelectorTest {
     fun `blocklist is ignored for audio`() {
         val result = StageMediaCodecSelector.filterForStage(
             decoders = listOf(hwAac, swAac),
-            stage = DecoderPriority.HARDWARE,
+            stage = DecoderPriority.AUTO,
             mimeType = "audio/mp4a-latm",
             hardwareBlocked = true,
         )
@@ -176,20 +247,24 @@ class StageMediaCodecSelectorTest {
 
     @Test
     fun `create with stage provider dynamically tracks stage changes`() {
-        var currentStage = DecoderPriority.HARDWARE
+        var currentStage = DecoderPriority.AUTO
         val selector = StageMediaCodecSelector.create(
             stageProvider = { currentStage },
             base = selector(hwHevc, swHevc),
         )
 
+        val autoResult = selector.getDecoderInfos("video/hevc", false, false)
+        assertThat(autoResult).containsExactly(hwHevc, swHevc).inOrder()
+
+        currentStage = DecoderPriority.HARDWARE
         val hwResult = selector.getDecoderInfos("video/hevc", false, false)
-        assertThat(hwResult).containsExactly(hwHevc, swHevc).inOrder()
+        assertThat(hwResult).containsExactly(hwHevc)
 
         currentStage = DecoderPriority.SOFTWARE
         val swResult = selector.getDecoderInfos("video/hevc", false, false)
         assertThat(swResult).containsExactly(swHevc)
 
-        currentStage = DecoderPriority.HARDWARE
+        currentStage = DecoderPriority.AUTO
         val revertedResult = selector.getDecoderInfos("video/hevc", false, false)
         assertThat(revertedResult).containsExactly(hwHevc, swHevc).inOrder()
     }

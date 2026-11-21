@@ -1132,6 +1132,23 @@ class PlayerViewModelTest {
         assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
         assertThat(viewModel.uiState.value.activeDecoder?.stage).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
         assertThat(viewModel.uiState.value.activeDecoder?.name).isEqualTo("mediacodec")
+
+        viewModel.setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.AUTO)
+        assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.AUTO)
+        assertThat(viewModel.uiState.value.activeDecoder?.stage).isEqualTo(org.lumio.core.model.playback.DecoderPriority.HARDWARE)
+        assertThat(viewModel.uiState.value.activeDecoder?.name).isEqualTo("mediacodec")
+    }
+
+    @Test
+    fun cycleDecoderPriority_togglesBetweenAutoAndSoftware() = runTest {
+        viewModel.setDecoderPriority(org.lumio.core.model.playback.DecoderPriority.AUTO)
+        viewModel.cycleDecoderPriority()
+        assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.SOFTWARE)
+        assertThat(viewModel.uiState.value.hudMessage).isEqualTo("Switched to Software Decoder")
+
+        viewModel.cycleDecoderPriority()
+        assertThat(viewModel.uiState.value.decoderPriority).isEqualTo(org.lumio.core.model.playback.DecoderPriority.AUTO)
+        assertThat(viewModel.uiState.value.hudMessage).isEqualTo("Auto (Hardware)")
     }
 
     @Test
