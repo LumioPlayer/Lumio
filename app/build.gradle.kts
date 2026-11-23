@@ -12,6 +12,10 @@ android {
         applicationId = "org.lumio.player"
         versionCode = 1
         versionName = "1.0.0"
+
+        ndk {
+            abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
+        }
     }
 
     compileOptions {

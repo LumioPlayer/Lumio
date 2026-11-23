@@ -395,17 +395,10 @@ class Media3PlaybackEngine @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): androidx.media3.exoplayer.audio.AudioSink? {
-                val channelMixingProcessor = androidx.media3.common.audio.ChannelMixingAudioProcessor().apply {
-                    for (channels in 3..8) {
-                        putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(channels, 2))
-                    }
-                    putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(1, 1))
-                    putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(2, 2))
-                }
                 return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(audioDelayProcessor, channelMixingProcessor))
+                    .setAudioProcessors(arrayOf(audioDelayProcessor))
                     .build()
             }
 
@@ -462,7 +455,7 @@ class Media3PlaybackEngine @Inject constructor(
                         context,
                         DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
                         mediaCodecSelector,
-                        /* enableDecoderFallback = */ true,
+                        enableDecoderFallback,
                         eventHandler,
                         eventListener,
                         allowedVideoJoiningTimeMs,
@@ -474,7 +467,7 @@ class Media3PlaybackEngine @Inject constructor(
                         context,
                         DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
                         mediaCodecSelector,
-                        /* enableDecoderFallback = */ true,
+                        enableDecoderFallback,
                         eventHandler,
                         eventListener,
                         allowedVideoJoiningTimeMs,
