@@ -33,7 +33,6 @@ enum class ActiveSheet {
     MORE_OPTIONS,
     AUDIO_OUTPUT,
     CHANNELS,
-    AB_REPEAT,
 }
 
 enum class SyncAdjustmentMode {

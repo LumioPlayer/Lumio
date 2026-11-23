@@ -186,9 +186,6 @@ class AudioViewModel @Inject constructor(
         }
     }
 
-    fun playNext(item: MediaItem) { playbackEngine.playNext(item) }
-    fun addToQueue(item: MediaItem) { playbackEngine.addToQueue(item) }
-
     val allSongs: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isAudio } }
         .onEach { _isLoading.value = false }
@@ -422,8 +419,6 @@ fun AudioRoute(
                 onComplete = { pendingDeleteItems = emptyList() },
             )
         },
-        onPlayNext = viewModel::playNext,
-        onAddToQueue = viewModel::addToQueue,
         modifier = modifier,
     )
 }
@@ -474,8 +469,6 @@ fun AudioScreen(
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
-    onPlayNext: ((MediaItem) -> Unit)? = null,
-    onAddToQueue: ((MediaItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val streamsIconOffsetX = remember(fromFolders) {
@@ -712,14 +705,6 @@ fun AudioScreen(
             onPlay = {
                 activeBottomSheetItem = null
                 onMediaClick(item)
-            },
-            onPlayNext = {
-                activeBottomSheetItem = null
-                onPlayNext?.invoke(item)
-            },
-            onAddToQueue = {
-                activeBottomSheetItem = null
-                onAddToQueue?.invoke(item)
             },
             onShare = {
                 activeBottomSheetItem = null
@@ -1404,17 +1389,25 @@ fun AudioScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play All",
+                                contentDescription = "Play Next",
                                 tint = LumioTheme.colors.primary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "Play All",
+                                text = "Play Next",
                                 style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = LumioTheme.colors.onSurface,
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Text(
+                        text = "${displayedSongs.size} tracks",
+                        style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
+                    )
                 }
             }
         }
