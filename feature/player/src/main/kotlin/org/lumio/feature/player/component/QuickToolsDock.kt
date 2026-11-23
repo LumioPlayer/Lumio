@@ -9,40 +9,26 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Headphones
@@ -51,11 +37,8 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,13 +54,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerQuickAction
@@ -100,11 +78,10 @@ private data class DockTool(
 )
 
 /**
- * Intelligent, collapsible, adaptive Quick-Tools Dock.
- * - Portrait: Sleek horizontal frosted glass capsule strip placed right below the top bar.
- *   Expands into a tidy 2-row frosted floating glass tray revealing remaining tools with crisp short labels.
- * - Landscape & Tablets: Sleek vertical frosted glass capsule rail docked on the right side of the screen.
- *   Expands smoothly into a compact 2-column translucent glass tool palette directly to the left of the rail.
+ * Standalone circular Quick-Tools Dock.
+ * - Portrait: Row of separated circular frosted buttons placed below the top bar,
+ *   expandable into tidy rows of remaining tools.
+ * - Landscape: Horizontal row of separated circular frosted buttons placed in the top bar.
  */
 @Composable
 fun QuickToolsDock(
@@ -280,7 +257,7 @@ fun QuickToolsDock(
     } else {
         LandscapeQuickToolsDock(
             pinnedTools = pinnedTools,
-            allTools = toolsList,
+            remainingTools = remainingTools,
             accentColor = accentColor,
             onUserInteraction = onUserInteraction,
             modifier = modifier,
@@ -289,7 +266,7 @@ fun QuickToolsDock(
 }
 
 /**
- * Portrait Mode: Sleek horizontal frosted glass capsule strip placed right below the top bar.
+ * Portrait Mode: Separated circular buttons placed below the top bar.
  */
 @Composable
 private fun PortraitQuickToolsDock(
@@ -310,98 +287,92 @@ private fun PortraitQuickToolsDock(
         label = "portraitChevronRotation",
     )
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF141418).copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        shadowElevation = 8.dp,
-        modifier = modifier
-            .animateContentSize(
+    Column(
+        modifier = modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Pinned Quick Tools Row + Expand Circular Button
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            pinnedTools.forEach { tool ->
+                QuickToolIconButton(
+                    tool = tool,
+                    accentColor = accentColor,
+                    onClick = {
+                        tool.onClick()
+                        onUserInteraction()
+                    },
+                )
+            }
+
+            if (remainingTools.isNotEmpty()) {
+                val haptic = LocalHapticFeedback.current
+                Surface(
+                    shape = CircleShape,
+                    color = if (isExpanded) accentColor.copy(alpha = 0.22f) else Color(0xFF141418).copy(alpha = 0.56f),
+                    border = BorderStroke(1.dp, if (isExpanded) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isExpanded = !isExpanded
+                            onUserInteraction()
+                        },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = if (isExpanded) "Collapse Quick Tools" else "Expand Quick Tools",
+                            tint = if (isExpanded) accentColor else Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer { rotationZ = chevronRotation },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Tidy rows of separated circular buttons for remaining tools
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
-            )
-            .widthIn(max = 380.dp),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            ) + fadeIn(tween(180)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) + fadeOut(tween(140)),
         ) {
-            // Pinned Quick Tools Row + Expand Chevron
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                pinnedTools.forEach { tool ->
-                    QuickToolIconButton(
-                        tool = tool,
-                        accentColor = accentColor,
-                        onClick = {
-                            tool.onClick()
-                            onUserInteraction()
-                        },
-                    )
-                }
-
-                // Expand Chevron (>) button at the end
-                IconButton(
-                    onClick = {
-                        isExpanded = !isExpanded
-                        onUserInteraction()
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .minimumInteractiveComponentSize(),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = if (isExpanded) "Collapse Quick Tools" else "Expand Quick Tools",
-                        tint = if (isExpanded) accentColor else Color.White.copy(alpha = 0.70f),
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
-                    )
-                }
-            }
-
-            // Tidy 2-row frosted floating glass tray revealing all remaining tools
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                ) + fadeIn(tween(180)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                ) + fadeOut(tween(140)),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(top = 8.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.12f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-
-                    val firstRow = remainingTools.take(4)
-                    val secondRow = remainingTools.drop(4)
-
+                remainingTools.chunked(5).forEach { rowTools ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        firstRow.forEach { tool ->
-                            TrayToolTile(
+                        rowTools.forEach { tool ->
+                            QuickToolIconButton(
                                 tool = tool,
                                 accentColor = accentColor,
                                 onClick = {
@@ -411,24 +382,6 @@ private fun PortraitQuickToolsDock(
                             )
                         }
                     }
-
-                    if (secondRow.isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            secondRow.forEach { tool ->
-                                TrayToolTile(
-                                    tool = tool,
-                                    accentColor = accentColor,
-                                    onClick = {
-                                        tool.onClick()
-                                        onUserInteraction()
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -436,203 +389,120 @@ private fun PortraitQuickToolsDock(
 }
 
 /**
- * Landscape Mode: Sleek vertical frosted glass capsule rail docked on the right side of the screen.
- * Tapping expand (<) smoothly opens a compact 2-column translucent glass tool palette directly to the left.
+ * Landscape Mode: Separated circular frosted buttons aligned to top-right below top bar.
  */
 @Composable
 private fun LandscapeQuickToolsDock(
     pinnedTools: List<DockTool>,
-    allTools: List<DockTool>,
+    remainingTools: List<DockTool>,
     accentColor: Color,
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isPaletteOpen by remember { mutableStateOf(false) }
+    var isExpanded by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier.wrapContentSize(),
-        contentAlignment = Alignment.CenterEnd,
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 90f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "landscapeChevronRotation",
+    )
+
+    Column(
+        modifier = modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Outside tap scrim to collapse flyout palette
-        if (isPaletteOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            isPaletteOpen = false
-                            onUserInteraction()
-                        }
-                    },
-            )
-        }
-
-        // Compact 2-column translucent glass tool palette docked directly left of the rail
-        AnimatedVisibility(
-            visible = isPaletteOpen,
-            enter = fadeIn(tween(180)) + slideInHorizontally(
-                initialOffsetX = { it / 3 },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + scaleIn(
-                initialScale = 0.92f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ),
-            exit = fadeOut(tween(140)) + slideOutHorizontally(
-                targetOffsetX = { it / 4 },
-                animationSpec = tween(140),
-            ) + scaleOut(
-                targetScale = 0.95f,
-                animationSpec = tween(140),
-            ),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 68.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF141418).copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                shadowElevation = 16.dp,
-                modifier = Modifier
-                    .width(268.dp)
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            // Consume taps inside palette
-                        }
+            pinnedTools.forEach { tool ->
+                QuickToolIconButton(
+                    tool = tool,
+                    accentColor = accentColor,
+                    onClick = {
+                        tool.onClick()
+                        onUserInteraction()
                     },
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                )
+            }
+
+            if (remainingTools.isNotEmpty()) {
+                val haptic = LocalHapticFeedback.current
+                Surface(
+                    shape = CircleShape,
+                    color = if (isExpanded) accentColor.copy(alpha = 0.22f) else Color(0xFF141418).copy(alpha = 0.56f),
+                    border = BorderStroke(1.dp, if (isExpanded) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isExpanded = !isExpanded
+                            onUserInteraction()
+                        },
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        Text(
-                            text = "Playback Tools",
-                            style = LumioTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                            ),
-                            color = Color.White,
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = if (isExpanded) "Collapse Quick Tools" else "Expand Quick Tools",
+                            tint = if (isExpanded) accentColor else Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer { rotationZ = chevronRotation },
                         )
-                        IconButton(
-                            onClick = {
-                                isPaletteOpen = false
-                                onUserInteraction()
-                            },
-                            modifier = Modifier.size(26.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close Palette",
-                                tint = Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.12f),
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-
-                    allTools.chunked(2).forEach { rowTools ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            rowTools.forEach { tool ->
-                                PaletteGridTile(
-                                    tool = tool,
-                                    accentColor = accentColor,
-                                    onClick = {
-                                        tool.onClick()
-                                        onUserInteraction()
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
                     }
                 }
             }
         }
 
-        // Vertical Frosted Glass Capsule Rail (52.dp width, 26.dp corner radius)
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = Color(0xFF141418).copy(alpha = 0.70f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .width(52.dp)
-                .align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(26.dp)),
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(tween(180)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) + fadeOut(tween(140)),
         ) {
             Column(
-                modifier = Modifier.padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End,
             ) {
-                pinnedTools.forEach { tool ->
-                    QuickToolIconButton(
-                        tool = tool,
-                        accentColor = accentColor,
-                        onClick = {
-                            tool.onClick()
-                            onUserInteraction()
-                        },
-                    )
-                }
-
-                // Hairline divider before expand chevron
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 3.dp)
-                        .width(22.dp)
-                        .height(0.8.dp)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                )
-
-                // Expand chevron (<) at bottom of the rail
-                val chevronRotation by animateFloatAsState(
-                    targetValue = if (isPaletteOpen) 180f else 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    label = "landscapeChevronRotation",
-                )
-
-                IconButton(
-                    onClick = {
-                        isPaletteOpen = !isPaletteOpen
-                        onUserInteraction()
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .minimumInteractiveComponentSize(),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = if (isPaletteOpen) "Collapse Tools Palette" else "Expand Tools Palette",
-                        tint = if (isPaletteOpen) accentColor else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
-                    )
+                remainingTools.chunked(5).forEach { rowTools ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rowTools.forEach { tool ->
+                            QuickToolIconButton(
+                                tool = tool,
+                                accentColor = accentColor,
+                                onClick = {
+                                    tool.onClick()
+                                    onUserInteraction()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -640,7 +510,7 @@ private fun LandscapeQuickToolsDock(
 }
 
 /**
- * Compact Icon Button with tactile spring press feedback and 4.dp glowing indicator dot.
+ * Standalone circular frosted button with 22.dp icon and glowing 5.dp active indicator dot.
  */
 @Composable
 private fun QuickToolIconButton(
@@ -663,8 +533,8 @@ private fun QuickToolIconButton(
 
     Surface(
         shape = CircleShape,
-        color = if (tool.isActive) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-        border = if (tool.isActive) BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)) else null,
+        color = if (tool.isActive) accentColor.copy(alpha = 0.22f) else Color(0xFF141418).copy(alpha = 0.56f),
+        border = BorderStroke(1.dp, if (tool.isActive) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f)),
         modifier = modifier
             .size(44.dp)
             .minimumInteractiveComponentSize()
@@ -688,190 +558,17 @@ private fun QuickToolIconButton(
             Icon(
                 imageVector = tool.icon,
                 contentDescription = if (tool.isActive) tool.activeLabel else tool.defaultLabel,
-                tint = if (tool.isActive) accentColor else Color.White.copy(alpha = 0.88f),
-                modifier = Modifier.size(20.dp),
+                tint = if (tool.isActive) accentColor else Color.White,
+                modifier = Modifier.size(22.dp),
             )
 
-            // 4.dp glowing active indicator dot
+            // glowing 5.dp dot in the top right corner
             if (tool.isActive) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 5.dp, end = 5.dp)
-                        .size(4.dp)
-                        .shadow(elevation = 3.dp, shape = CircleShape, spotColor = accentColor)
-                        .clip(CircleShape)
-                        .background(accentColor),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Portrait Expanded Tray Tool Tile with short label underneath.
- */
-@Composable
-private fun TrayToolTile(
-    tool: DockTool,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "trayTileScale",
-    )
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = modifier
-            .width(62.dp)
-            .minimumInteractiveComponentSize()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(vertical = 4.dp),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (tool.isActive) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-            border = if (tool.isActive) {
-                BorderStroke(1.dp, accentColor.copy(alpha = 0.65f))
-            } else {
-                BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f))
-            },
-            modifier = Modifier.size(38.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Icon(
-                    imageVector = tool.icon,
-                    contentDescription = null,
-                    tint = if (tool.isActive) accentColor else Color.White.copy(alpha = 0.90f),
-                    modifier = Modifier.size(19.dp),
-                )
-
-                if (tool.isActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 4.dp, end = 4.dp)
-                            .size(4.dp)
-                            .shadow(elevation = 3.dp, shape = CircleShape, spotColor = accentColor)
-                            .clip(CircleShape)
-                            .background(accentColor),
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = if (tool.isActive) tool.activeLabel else tool.defaultLabel,
-            style = LumioTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (tool.isActive) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (tool.isActive) accentColor else Color.White.copy(alpha = 0.80f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/**
- * Landscape Flyout Palette Grid Tile (2-column layout).
- */
-@Composable
-private fun PaletteGridTile(
-    tool: DockTool,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "paletteTileScale",
-    )
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (tool.isActive) accentColor.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.06f),
-        border = if (tool.isActive) {
-            BorderStroke(1.dp, accentColor.copy(alpha = 0.60f))
-        } else {
-            BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f))
-        },
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = tool.icon,
-                contentDescription = null,
-                tint = if (tool.isActive) accentColor else Color.White.copy(alpha = 0.88f),
-                modifier = Modifier.size(19.dp),
-            )
-
-            Text(
-                text = if (tool.isActive) tool.activeLabel else tool.defaultLabel,
-                style = LumioTheme.typography.labelSmall.copy(
-                    fontWeight = if (tool.isActive) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 11.sp,
-                ),
-                color = if (tool.isActive) accentColor else Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            if (tool.isActive) {
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
+                        .size(5.dp)
                         .shadow(elevation = 3.dp, shape = CircleShape, spotColor = accentColor)
                         .clip(CircleShape)
                         .background(accentColor),

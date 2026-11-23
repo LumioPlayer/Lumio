@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -387,118 +386,91 @@ fun PlaybackControls(
                             activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF141418).copy(alpha = 0.56f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        ) {
-                            ScreencastButton(
+                        if (isCastAvailable(context)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF141418).copy(alpha = 0.56f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .minimumInteractiveComponentSize(),
-                            )
-
-                            if (supportsPip) {
-                                IconButton(
-                                    onClick = {
-                                        onEnterPip()
-                                        try {
-                                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                                val w = (uiState.videoWidth ?: 16).coerceAtLeast(1)
-                                                val h = (uiState.videoHeight ?: 9).coerceAtLeast(1)
-                                                val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
-                                                val rational = android.util.Rational((clampedRatio * 1000).toInt(), 1000)
-                                                val pipBuilder = android.app.PictureInPictureParams.Builder()
-                                                    .setAspectRatio(rational)
-                                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                                                    pipBuilder.setAutoEnterEnabled(true)
-                                                    pipBuilder.setSeamlessResizeEnabled(true)
-                                                }
-                                                activity?.enterPictureInPictureMode(pipBuilder.build())
-                                            } else {
-                                                activity?.enterPictureInPictureMode()
-                                            }
-                                        } catch (e: Exception) {
-                                            android.util.Log.w("PlaybackControls", "Failed to enter PiP: ${e.message}")
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .minimumInteractiveComponentSize(),
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PictureInPicture,
-                                        contentDescription = "Picture in Picture",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                                    ScreencastButton(modifier = Modifier.size(24.dp))
                                 }
                             }
-
-                            IconButton(
-                                onClick = { onShowSheet(ActiveSheet.MORE_OPTIONS) },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .minimumInteractiveComponentSize(),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "More Options",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
                         }
+
+                        if (supportsPip) {
+                            FrostedIconButton(
+                                onClick = {
+                                    onEnterPip()
+                                    try {
+                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                            val w = (uiState.videoWidth ?: 16).coerceAtLeast(1)
+                                            val h = (uiState.videoHeight ?: 9).coerceAtLeast(1)
+                                            val clampedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.41841f, 2.39000f)
+                                            val rational = android.util.Rational((clampedRatio * 1000).toInt(), 1000)
+                                            val pipBuilder = android.app.PictureInPictureParams.Builder()
+                                                .setAspectRatio(rational)
+                                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                                pipBuilder.setAutoEnterEnabled(true)
+                                                pipBuilder.setSeamlessResizeEnabled(true)
+                                            }
+                                            activity?.enterPictureInPictureMode(pipBuilder.build())
+                                        } else {
+                                            activity?.enterPictureInPictureMode()
+                                        }
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("PlaybackControls", "Failed to enter PiP: ${e.message}")
+                                    }
+                                },
+                                icon = Icons.Rounded.PictureInPicture,
+                                contentDescription = "Picture in Picture",
+                            )
+                        }
+
+                        FrostedIconButton(
+                            onClick = { onShowSheet(ActiveSheet.MORE_OPTIONS) },
+                            icon = Icons.Rounded.MoreVert,
+                            contentDescription = "More Options",
+                        )
                     }
                 }
 
-                // Portrait Quick-Tools Dock directly beneath top bar with padding(top = 8.dp)
-                if (isPortrait) {
-                    QuickToolsDock(
-                        uiState = uiState,
-                        isPortrait = true,
-                        onShowSheet = onShowSheet,
-                        onToggleAudioMode = onToggleAudioMode,
-                        onTakeScreenshot = onTakeScreenshot,
-                        onToggleABRepeat = onToggleABRepeat,
-                        onToggleNightMode = onToggleNightMode,
-                        onToggleMute = onToggleMute,
-                        onToggleStats = onToggleDebugOverlay,
-                        onToggleQuickAction = onToggleQuickAction,
-                        onUserInteraction = onUserInteraction,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
-
-            // Landscape Quick-Tools Dock Rail docked right-aligned (Alignment.CenterEnd)
-            if (!isPortrait && !uiState.isLocked) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .displayCutoutPadding()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
-                        .padding(end = 16.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    QuickToolsDock(
-                        uiState = uiState,
-                        isPortrait = false,
-                        onShowSheet = onShowSheet,
-                        onToggleAudioMode = onToggleAudioMode,
-                        onTakeScreenshot = onTakeScreenshot,
-                        onToggleABRepeat = onToggleABRepeat,
-                        onToggleNightMode = onToggleNightMode,
-                        onToggleMute = onToggleMute,
-                        onToggleStats = onToggleDebugOverlay,
-                        onToggleQuickAction = onToggleQuickAction,
-                        onUserInteraction = onUserInteraction,
-                    )
+                // Quick-Tools Dock directly beneath top bar
+                // In portrait: centered beneath top bar with padding(top = 8.dp)
+                // In landscape: aligned to top-right below title & top-right icons, just like MX Player
+                if (!uiState.isLocked) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = LumioTheme.spacing.marginMobile)
+                            .padding(top = 8.dp),
+                        contentAlignment = if (isPortrait) Alignment.Center else Alignment.CenterEnd,
+                    ) {
+                        QuickToolsDock(
+                            uiState = uiState,
+                            isPortrait = isPortrait,
+                            onShowSheet = onShowSheet,
+                            onToggleAudioMode = onToggleAudioMode,
+                            onTakeScreenshot = onTakeScreenshot,
+                            onToggleABRepeat = onToggleABRepeat,
+                            onToggleNightMode = onToggleNightMode,
+                            onToggleMute = onToggleMute,
+                            onToggleStats = onToggleDebugOverlay,
+                            onToggleQuickAction = onToggleQuickAction,
+                            onUserInteraction = onUserInteraction,
+                        )
+                    }
                 }
             }
 
