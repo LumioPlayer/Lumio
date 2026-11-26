@@ -118,6 +118,7 @@ class PlayerViewModel @Inject constructor(
     private var periodicSaveJob: Job? = null
     private var lyricsJob: Job? = null
     private var resumePromptJob: Job? = null
+    private var castSeekDebounceJob: Job? = null
     private var currentMediaItem: MediaItem? = null
     private var currentLyricsItem: MediaItem? = null
     private var currentTargetMediaId: String? = null
@@ -511,10 +512,44 @@ class PlayerViewModel @Inject constructor(
             viewModelScope.launch {
                 cpm.isCastConnected.collect { connected ->
                     _uiState.update { it.copy(isCastConnected = connected) }
-                    if (connected && !_uiState.value.isCastingMedia && _uiState.value.mediaItem != null) {
-                        startCastingCurrentMedia()
+                    if (connected && !_uiState.value.isCastingMedia) {
+                        val remoteItem = cpm.currentMediaItem.value
+                        if (remoteItem != null) {
+                            currentMediaItem = remoteItem
+                            _uiState.update {
+                                it.copy(
+                                    isCastingMedia = true,
+                                    mediaItem = remoteItem,
+                                    isRemotePlaying = cpm.isRemotePlaying.value,
+                                    isRemoteBuffering = cpm.isRemoteBuffering.value,
+                                )
+                            }
+                        } else {
+                            val localMedia = _uiState.value.mediaItem ?: playbackEngine.currentMedia.value
+                            if (localMedia != null) {
+                                currentMediaItem = localMedia
+                                _uiState.update { it.copy(mediaItem = localMedia) }
+                                startCastingCurrentMedia()
+                            }
+                        }
                     } else if (!connected && _uiState.value.isCastingMedia) {
                         stopCasting()
+                    }
+                }
+            }
+
+            viewModelScope.launch {
+                cpm.currentMediaItem.collect { remoteItem ->
+                    if (cpm.isCastConnected.value && remoteItem != null && _uiState.value.mediaItem?.id != remoteItem.id) {
+                        currentMediaItem = remoteItem
+                        _uiState.update {
+                            it.copy(
+                                isCastingMedia = true,
+                                mediaItem = remoteItem,
+                                isRemotePlaying = cpm.isRemotePlaying.value,
+                                isRemoteBuffering = cpm.isRemoteBuffering.value,
+                            )
+                        }
                     }
                 }
             }
@@ -612,21 +647,29 @@ class PlayerViewModel @Inject constructor(
                 currentMediaItem = current
                 _uiState.update { it.copy(mediaItem = current) }
                 loadLyricsFor(current)
-                if (startOver) {
-                    _uiState.update { it.copy(resumePromptPositionMs = null, currentPosition = Duration.ZERO) }
-                    playbackEngine.seekTo(Duration.ZERO)
-                    playbackEngine.play()
-                } else {
-                    if (suppressResumePrompt) {
+                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    if (startOver) {
+                        _uiState.update { it.copy(resumePromptPositionMs = null, currentPosition = Duration.ZERO) }
+                        playbackEngine.seekTo(Duration.ZERO)
+                    } else if (suppressResumePrompt) {
                         _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
-                    val isPlaying = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true
-                    if (!isPlaying) {
-                        playbackEngine.play()
-                    }
-                }
-                if (castPlaybackManager?.isCastConnected?.value == true) {
+                    playbackEngine.pause()
                     startCastingCurrentMedia()
+                } else {
+                    if (startOver) {
+                        _uiState.update { it.copy(resumePromptPositionMs = null, currentPosition = Duration.ZERO) }
+                        playbackEngine.seekTo(Duration.ZERO)
+                        playbackEngine.play()
+                    } else {
+                        if (suppressResumePrompt) {
+                            _uiState.update { it.copy(resumePromptPositionMs = null) }
+                        }
+                        val isPlaying = (playbackEngine.state.value as? PlaybackState.Ready)?.isPlaying == true
+                        if (!isPlaying) {
+                            playbackEngine.play()
+                        }
+                    }
                 }
                 return@launch
             }
@@ -703,9 +746,11 @@ class PlayerViewModel @Inject constructor(
                         _uiState.update { it.copy(resumePromptPositionMs = null) }
                     }
                 }
-                playbackEngine.play()
                 if (castPlaybackManager?.isCastConnected?.value == true) {
+                    playbackEngine.pause()
                     startCastingCurrentMedia()
+                } else {
+                    playbackEngine.play()
                 }
                 return@launch
             }
@@ -900,9 +945,11 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 playbackEngine.load(item, queueToLoad, startPos)
-                playbackEngine.play()
                 if (castPlaybackManager?.isCastConnected?.value == true) {
+                    playbackEngine.pause()
                     startCastingCurrentMedia()
+                } else {
+                    playbackEngine.play()
                 }
                 return@launch
             }
@@ -1003,9 +1050,11 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
                 playbackEngine.load(directItem, directQueue, startPos)
-                playbackEngine.play()
                 if (castPlaybackManager?.isCastConnected?.value == true) {
+                    playbackEngine.pause()
                     startCastingCurrentMedia()
+                } else {
+                    playbackEngine.play()
                 }
                 return@launch
             }
@@ -1025,9 +1074,11 @@ class PlayerViewModel @Inject constructor(
                     autoDetectExternalSubtitles(fallbackItem.path.ifBlank { fallbackItem.uri })
                 }
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
-                playbackEngine.play()
                 if (castPlaybackManager?.isCastConnected?.value == true) {
+                    playbackEngine.pause()
                     startCastingCurrentMedia()
+                } else {
+                    playbackEngine.play()
                 }
             } else {
                 val fallbackItem = MediaItem(id = mediaItemId, title = "Media", uri = mediaItemId)
@@ -1043,9 +1094,11 @@ class PlayerViewModel @Inject constructor(
                     autoDetectExternalSubtitles(fallbackItem.path.ifBlank { fallbackItem.uri })
                 }
                 playbackEngine.load(fallbackItem, listOf(fallbackItem), Duration.ZERO)
-                playbackEngine.play()
                 if (castPlaybackManager?.isCastConnected?.value == true) {
+                    playbackEngine.pause()
                     startCastingCurrentMedia()
+                } else {
+                    playbackEngine.play()
                 }
             }
         }
@@ -1182,14 +1235,34 @@ class PlayerViewModel @Inject constructor(
             if (itemDur > 0L) itemDur.milliseconds else Duration.INFINITE
         }
         // While casting the local engine is paused, so its clock is frozen at the pre-cast
-        // position. Relative seeks must be anchored to the receiver's clock instead.
+        // position. Relative seeks must be anchored to the receiver's clock (or the pending
+        // optimistic target during rapid taps) instead.
         val currentPos = if (_uiState.value.isCastingMedia) {
-            castPlaybackManager?.remotePositionMs?.value?.milliseconds
-                ?: _uiState.value.currentPosition
+            if (castSeekDebounceJob?.isActive == true || pendingCastSeekTargetMs != null) {
+                _uiState.value.currentPosition
+            } else {
+                castPlaybackManager?.remotePositionMs?.value?.milliseconds
+                    ?: _uiState.value.currentPosition
+            }
         } else {
             playbackEngine.position.value
         }
         val newPos = (currentPos + delta).coerceIn(Duration.ZERO, dur)
+        if (_uiState.value.isCastingMedia) {
+            val targetMs = newPos.inWholeMilliseconds
+            preSeekCastPositionMs = _uiState.value.currentPosition.inWholeMilliseconds
+            pendingCastSeekTargetMs = targetMs
+            castSeekTimeoutMs = System.currentTimeMillis() + 2500L
+            _uiState.update { it.copy(currentPosition = newPos) }
+            if (!fastSync) {
+                castSeekDebounceJob?.cancel()
+                castSeekDebounceJob = viewModelScope.launch {
+                    delay(150L)
+                    castPlaybackManager?.seekTo(targetMs)
+                }
+            }
+            return
+        }
         seekTo(newPos, fastSync)
     }
 
@@ -2500,6 +2573,7 @@ class PlayerViewModel @Inject constructor(
         if (targetIndex !in queue.indices) return
         val target = queue[targetIndex]
         currentTargetMediaId = target.id
+        playbackEngine.pause()
         loadMedia(target.id, startOver = true, suppressResumePrompt = true)
     }
 
@@ -2765,6 +2839,7 @@ class PlayerViewModel @Inject constructor(
         controlsHideJob?.cancel()
         lyricsJob?.cancel()
         resumePromptJob?.cancel()
+        castSeekDebounceJob?.cancel()
         kotlinx.coroutines.CoroutineScope(ioDispatcher + kotlinx.coroutines.SupervisorJob()).launch {
             try {
                 saveCurrentPosition()

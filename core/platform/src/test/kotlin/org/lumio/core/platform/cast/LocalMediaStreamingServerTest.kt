@@ -1,6 +1,10 @@
 package org.lumio.core.platform.cast
 
+import android.content.ContentResolver
 import android.content.Context
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
@@ -337,6 +341,73 @@ class LocalMediaStreamingServerTest {
         if (server.getLocalIpAddress() == null) {
             assertThat(server.start()).isEqualTo(-1)
             assertThat(server.getStreamUrl(tempMediaFile.absolutePath)).isNull()
+        }
+    }
+
+    @Test
+    fun hasSubtitles_returnsFalseForContentUriWithoutBackingSubtitleFile() {
+        mockkStatic(Uri::class)
+        try {
+            val mockUri = mockk<Uri>()
+            val mockResolver = mockk<ContentResolver>(relaxed = true)
+            every { Uri.parse("content://media/external/video/media/42") } returns mockUri
+            every { mockContext.contentResolver } returns mockResolver
+            // Even if openInputStream would return a stream (the video itself!), hasSubtitles must not treat it as subtitles
+            every { mockResolver.openInputStream(mockUri) } returns tempMediaFile.inputStream()
+            every {
+                mockResolver.query(
+                    mockUri,
+                    arrayOf(MediaStore.MediaColumns.DATA),
+                    null,
+                    null,
+                    null,
+                )
+            } returns null
+
+            assertThat(server.hasSubtitles("content://media/external/video/media/42")).isFalse()
+        } finally {
+            unmockkStatic(Uri::class)
+        }
+    }
+
+    @Test
+    fun getMascotUrl_returnsValidMascotUrlAndKeepAliveServesMultipleRequests() {
+        val port = server.start()
+        val mascotUrl = server.getMascotUrl()
+        assertThat(mascotUrl).isNotNull()
+        assertThat(mascotUrl).contains(":$port/mascot?uri=lumio&t=")
+
+        val encodedUri = URLEncoder.encode(tempMediaFile.absolutePath, "UTF-8")
+        val token = tokenFrom(mascotUrl)
+
+        Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 3000
+            val out = socket.getOutputStream()
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+
+            // First request without Connection: close (keep-alive)
+            val req1 = "HEAD /media?uri=$encodedUri&t=$token HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:$port\r\n\r\n"
+            out.write(req1.toByteArray(Charsets.US_ASCII))
+            out.flush()
+
+            assertThat(reader.readLine()).isEqualTo("HTTP/1.1 200 OK")
+            val headers1 = mutableListOf<String>()
+            var line = reader.readLine()
+            while (!line.isNullOrBlank()) {
+                headers1.add(line)
+                line = reader.readLine()
+            }
+            assertThat(headers1).contains("Connection: keep-alive")
+
+            // Second request on the same socket
+            val req2 = "OPTIONS /mascot?uri=lumio&t=$token HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:$port\r\n" +
+                "Connection: close\r\n\r\n"
+            out.write(req2.toByteArray(Charsets.US_ASCII))
+            out.flush()
+
+            assertThat(reader.readLine()).isEqualTo("HTTP/1.1 200 OK")
         }
     }
 }

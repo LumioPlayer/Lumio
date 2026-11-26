@@ -41,6 +41,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -620,9 +622,25 @@ private fun CastOverlaySection(
 ) {
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     var showCastRemoteSheet by remember { mutableStateOf(false) }
+    var previousIsCasting by remember { mutableStateOf(playerUiState.isCastingMedia) }
+    val context = LocalContext.current
+    val activity = remember(context) {
+        context as? android.app.Activity ?: generateSequence(context) {
+            (it as? android.content.ContextWrapper)?.baseContext
+        }.filterIsInstance<android.app.Activity>().firstOrNull()
+    }
     val configuration = LocalConfiguration.current
     val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val railStartOffset = if (isWideScreen) 80.dp else 0.dp
+
+    LaunchedEffect(playerUiState.isCastingMedia) {
+        if (playerUiState.isCastingMedia && !previousIsCasting) {
+            showCastRemoteSheet = true
+        } else if (!playerUiState.isCastingMedia) {
+            showCastRemoteSheet = false
+        }
+        previousIsCasting = playerUiState.isCastingMedia
+    }
 
     if (playerUiState.isCastingMedia && !shouldSuppressMiniPlayer) {
         val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -648,10 +666,34 @@ private fun CastOverlaySection(
     }
 
     if (showCastRemoteSheet && playerUiState.isCastingMedia) {
+        DisposableEffect(Unit) {
+            try {
+                if (activity?.isInMultiWindowMode != true) {
+                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            } catch (_: Throwable) {}
+            onDispose {
+                try {
+                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                } catch (_: Throwable) {}
+            }
+        }
         CastRemoteSheet(
             uiState = playerUiState,
             onAction = playerViewModel::handleAction,
             onDismiss = { showCastRemoteSheet = false },
+            onToggleOrientation = {
+                try {
+                    if (activity?.isInMultiWindowMode != true) {
+                        val isLandscape = activity?.resources?.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE
+                        activity?.requestedOrientation = if (isLandscape) {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        } else {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
+                    }
+                } catch (_: Throwable) {}
+            },
         )
     }
 }

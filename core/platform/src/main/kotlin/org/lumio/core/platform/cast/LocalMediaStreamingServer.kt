@@ -15,8 +15,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.lumio.core.logging.LumioLog
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -25,11 +27,13 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -37,7 +41,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "LocalMediaStreamingServer"
-private const val BUFFER_SIZE = 64 * 1024
+private const val BUFFER_SIZE = 256 * 1024
+private const val SOCKET_TIMEOUT_MS = 15_000
+
+private data class CachedMediaMetadata(
+    val totalLength: Long,
+    val mimeType: String,
+)
+
+private data class CachedArtwork(
+    val bytes: ByteArray,
+    val contentType: String,
+)
 
 @Singleton
 class LocalMediaStreamingServer @Inject constructor(
@@ -57,6 +72,23 @@ class LocalMediaStreamingServer @Inject constructor(
 
     @Volatile
     private var sessionToken: String? = null
+
+    @Volatile
+    private var cachedMascotPngBytes: ByteArray? = null
+
+    private val metadataCache: MutableMap<String, CachedMediaMetadata> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedMediaMetadata>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedMediaMetadata>?): Boolean =
+                size > 64
+        },
+    )
+
+    private val artworkCache: MutableMap<String, CachedArtwork> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedArtwork>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedArtwork>?): Boolean =
+                size > 32
+        },
+    )
 
     @Synchronized
     fun start(): Int {
@@ -90,11 +122,19 @@ class LocalMediaStreamingServer @Inject constructor(
                 try {
                     val clientSocket = ss.accept()
                     clientSocket.tcpNoDelay = true
+                    runCatching {
+                        clientSocket.sendBufferSize = BUFFER_SIZE
+                        clientSocket.soTimeout = SOCKET_TIMEOUT_MS
+                    }
                     activeClientSockets.add(clientSocket)
                     executor.execute {
                         try {
+                            runCatching {
+                                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                            }
                             handleClient(clientSocket)
                         } catch (_: SocketException) {
+                        } catch (_: SocketTimeoutException) {
                         } catch (e: Exception) {
                             LumioLog.w(TAG, "Error serving stream client: ${e.message}")
                         } finally {
@@ -142,6 +182,8 @@ class LocalMediaStreamingServer @Inject constructor(
 
         serverThread?.interrupt()
         serverThread = null
+        metadataCache.clear()
+        artworkCache.clear()
     }
 
     fun isRunning(): Boolean = running && serverSocket != null && !serverSocket!!.isClosed
@@ -223,6 +265,20 @@ class LocalMediaStreamingServer @Inject constructor(
 
     fun getArtworkUrl(mediaUri: String): String? = buildUrl("artwork", mediaUri)
 
+    fun getMascotUrl(): String? = buildUrl("mascot", "lumio")
+
+    private fun resolveFilePathFromContentUri(contentUri: Uri): String? {
+        return runCatching {
+            val projection = arrayOf(MediaStore.MediaColumns.DATA)
+            context.contentResolver.query(contentUri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (idx != -1 && !cursor.isNull(idx)) cursor.getString(idx) else null
+                } else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     private fun findSubtitleFile(videoPathOrUri: String): File? {
         val filePath = if (videoPathOrUri.startsWith("file://")) videoPathOrUri.removePrefix("file://") else videoPathOrUri
         val file = File(filePath)
@@ -244,13 +300,13 @@ class LocalMediaStreamingServer @Inject constructor(
 
     fun hasSubtitles(mediaUri: String): Boolean {
         if (mediaUri.isBlank()) return false
-        if (mediaUri.startsWith("content://")) {
-            return runCatching {
-                val parsed = Uri.parse(mediaUri)
-                context.contentResolver.openInputStream(parsed)?.use { true } ?: false
-            }.getOrDefault(false)
+        val targetPath = if (mediaUri.startsWith("content://")) {
+            val parsed = runCatching { Uri.parse(mediaUri) }.getOrNull() ?: return false
+            resolveFilePathFromContentUri(parsed) ?: return false
+        } else {
+            mediaUri
         }
-        val subFile = findSubtitleFile(mediaUri)
+        val subFile = findSubtitleFile(targetPath)
         return subFile != null && subFile.exists() && subFile.canRead() && subFile.length() > 0L
     }
 
@@ -282,87 +338,167 @@ class LocalMediaStreamingServer @Inject constructor(
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
+    private fun connectionHeaders(keepAlive: Boolean): String = if (keepAlive) {
+        "Connection: keep-alive\r\nKeep-Alive: timeout=15\r\n"
+    } else {
+        "Connection: close\r\n"
+    }
+
     private fun handleClient(socket: Socket) {
         val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
-        val requestLine = reader.readLine() ?: return
-        if (requestLine.isBlank()) return
+        while (running && !socket.isClosed) {
+            val requestLine = try {
+                reader.readLine()
+            } catch (_: SocketTimeoutException) {
+                null
+            } catch (_: IOException) {
+                null
+            } ?: break
+            if (requestLine.isBlank()) break
 
-        val parts = requestLine.split(" ")
-        if (parts.size < 2) return
-        val method = parts[0].uppercase()
-        val path = parts[1]
+            val parts = requestLine.split(" ")
+            if (parts.size < 2) break
+            val method = parts[0].uppercase()
+            val path = parts[1]
 
-        var rangeHeader: String? = null
-        var line: String? = reader.readLine()
-        while (!line.isNullOrBlank()) {
-            if (line.startsWith("Range:", ignoreCase = true)) {
-                rangeHeader = line.substringAfter(":").trim()
+            var rangeHeader: String? = null
+            var connectionHeader: String? = null
+            var line: String? = reader.readLine()
+            while (!line.isNullOrBlank()) {
+                when {
+                    line.startsWith("Range:", ignoreCase = true) -> {
+                        rangeHeader = line.substringAfter(":").trim()
+                    }
+                    line.startsWith("Connection:", ignoreCase = true) -> {
+                        connectionHeader = line.substringAfter(":").trim()
+                    }
+                }
+                line = reader.readLine()
             }
-            line = reader.readLine()
-        }
+            val keepAlive = !connectionHeader.equals("close", ignoreCase = true)
 
-        val clientIp = socket.inetAddress?.hostAddress
-        Log.d("CAST_DEBUG", "[4] Media Load Request Sent: Chromecast connected: method=$method, path=$path, range=$rangeHeader, clientIp=$clientIp")
+            val clientIp = socket.inetAddress?.hostAddress
+            Log.d("CAST_DEBUG", "[4] Media Load Request Sent: Chromecast connected: method=$method, path=$path, range=$rangeHeader, clientIp=$clientIp")
 
-        val expectedToken = sessionToken
-        val providedToken = path.substringAfter("t=", "").substringBefore('&')
-        if (expectedToken == null || !MessageDigest.isEqual(
-                expectedToken.toByteArray(Charsets.US_ASCII),
-                providedToken.toByteArray(Charsets.US_ASCII),
-            )
-        ) {
-            sendError(socket.getOutputStream(), 403, "Forbidden")
-            return
-        }
-
-        if (method == "OPTIONS") {
-            val response = "HTTP/1.1 200 OK\r\n" +
-                "Access-Control-Allow-Origin: *\r\n" +
-                "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
-                "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
-                "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
-                "Access-Control-Max-Age: 86400\r\n" +
-                "Content-Length: 0\r\n" +
-                "Connection: close\r\n\r\n"
-            val out = socket.getOutputStream()
-            out.write(response.toByteArray(Charsets.US_ASCII))
-            out.flush()
-            return
-        }
-
-        if (method != "GET" && method != "HEAD") {
-            sendError(socket.getOutputStream(), 405, "Method Not Allowed")
-            return
-        }
-
-        if (path.startsWith("/artwork")) {
-            serveArtwork(socket, method, path)
-        } else if (path.startsWith("/subtitles")) {
-            serveSubtitles(socket, method, path)
-        } else if (path.startsWith("/media")) {
-            val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
-            if (rawUri == null) {
-                sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
-                return
+            val expectedToken = sessionToken
+            val providedToken = path.substringAfter("t=", "").substringBefore('&')
+            if (expectedToken == null || !MessageDigest.isEqual(
+                    expectedToken.toByteArray(Charsets.US_ASCII),
+                    providedToken.toByteArray(Charsets.US_ASCII),
+                )
+            ) {
+                sendError(socket.getOutputStream(), 403, "Forbidden")
+                break
             }
 
-            val mediaUriString = try {
-                URLDecoder.decode(rawUri, "UTF-8")
-            } catch (_: Exception) {
-                rawUri
+            if (method == "OPTIONS") {
+                val response = "HTTP/1.1 200 OK\r\n" +
+                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+                    "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+                    "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
+                    "Access-Control-Max-Age: 86400\r\n" +
+                    "Content-Length: 0\r\n" +
+                    connectionHeaders(keepAlive) + "\r\n"
+                val out = socket.getOutputStream()
+                out.write(response.toByteArray(Charsets.US_ASCII))
+                out.flush()
+                if (!keepAlive) break
+                continue
             }
 
-            serveMedia(socket, method, mediaUriString, rangeHeader)
-        } else {
-            sendError(socket.getOutputStream(), 404, "Not Found")
+            if (method != "GET" && method != "HEAD") {
+                sendError(socket.getOutputStream(), 405, "Method Not Allowed")
+                break
+            }
+
+            val handled = if (path.startsWith("/mascot")) {
+                serveMascot(socket, method, keepAlive)
+            } else if (path.startsWith("/artwork")) {
+                serveArtwork(socket, method, path, keepAlive)
+            } else if (path.startsWith("/subtitles")) {
+                serveSubtitles(socket, method, path, keepAlive)
+            } else if (path.startsWith("/media")) {
+                val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
+                if (rawUri == null) {
+                    sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
+                    false
+                } else {
+                    val mediaUriString = try {
+                        URLDecoder.decode(rawUri, "UTF-8")
+                    } catch (_: Exception) {
+                        rawUri
+                    }
+                    serveMedia(socket, method, mediaUriString, rangeHeader, keepAlive)
+                }
+            } else {
+                sendError(socket.getOutputStream(), 404, "Not Found")
+                false
+            }
+            if (!handled || !keepAlive) break
         }
     }
 
-    private fun serveArtwork(socket: Socket, method: String, path: String) {
+    private fun getOrLoadMascotPngBytes(): ByteArray? {
+        cachedMascotPngBytes?.let { return it }
+        return synchronized(this) {
+            cachedMascotPngBytes?.let { return@synchronized it }
+            val bytes = runCatching {
+                val res = context.resources ?: return@runCatching null
+                val pkg = context.packageName
+                var resId = res.getIdentifier("ic_lumio_logo", "drawable", pkg)
+                if (resId == 0) {
+                    resId = context.applicationInfo?.icon ?: 0
+                }
+                if (resId == 0) return@runCatching null
+                val drawable = androidx.core.content.ContextCompat.getDrawable(context, resId)
+                    ?: return@runCatching null
+                val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 512
+                val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 512
+                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
+                val baos = ByteArrayOutputStream()
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, baos)
+                bitmap.recycle()
+                baos.toByteArray().takeIf { it.isNotEmpty() }
+            }.getOrNull()
+            if (bytes != null) {
+                cachedMascotPngBytes = bytes
+            }
+            bytes
+        }
+    }
+
+    private fun serveMascot(socket: Socket, method: String, keepAlive: Boolean): Boolean {
+        val mascotBytes = getOrLoadMascotPngBytes()
+        if (mascotBytes == null || mascotBytes.isEmpty()) {
+            sendError(socket.getOutputStream(), 404, "Mascot artwork not found")
+            return false
+        }
+        val header = "HTTP/1.1 200 OK\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+            "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
+            "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
+            "Content-Type: image/png\r\n" +
+            "Content-Length: ${mascotBytes.size}\r\n" +
+            connectionHeaders(keepAlive) + "\r\n"
+        val out = socket.getOutputStream()
+        out.write(header.toByteArray(Charsets.US_ASCII))
+        if (method == "GET") {
+            out.write(mascotBytes)
+        }
+        out.flush()
+        return true
+    }
+
+    private fun serveArtwork(socket: Socket, method: String, path: String, keepAlive: Boolean): Boolean {
         val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
         if (rawUri == null) {
             sendError(socket.getOutputStream(), 400, "Missing media uri parameter")
-            return
+            return false
         }
 
         val mediaUriString = try {
@@ -371,38 +507,51 @@ class LocalMediaStreamingServer @Inject constructor(
             rawUri
         }
 
-        val retriever = MediaMetadataRetriever()
-        var pictureBytes: ByteArray? = null
-        try {
-            if (mediaUriString.startsWith("content://")) {
-                retriever.setDataSource(context, Uri.parse(mediaUriString))
-            } else {
-                val filePath = if (mediaUriString.startsWith("file://")) mediaUriString.removePrefix("file://") else mediaUriString
-                retriever.setDataSource(filePath)
+        var cached = artworkCache[mediaUriString]
+        if (cached == null) {
+            val retriever = MediaMetadataRetriever()
+            var pictureBytes: ByteArray? = null
+            try {
+                if (mediaUriString.startsWith("content://")) {
+                    retriever.setDataSource(context, Uri.parse(mediaUriString))
+                } else {
+                    val filePath = if (mediaUriString.startsWith("file://")) mediaUriString.removePrefix("file://") else mediaUriString
+                    retriever.setDataSource(filePath)
+                }
+                pictureBytes = retriever.embeddedPicture
+            } catch (_: Throwable) {
+            } finally {
+                try { retriever.release() } catch (_: Throwable) {}
             }
-            pictureBytes = retriever.embeddedPicture
-        } catch (_: Throwable) {
-        } finally {
-            try { retriever.release() } catch (_: Throwable) {}
+
+            cached = if (pictureBytes != null && pictureBytes.isNotEmpty()) {
+                CachedArtwork(pictureBytes, "image/jpeg").also { artworkCache[mediaUriString] = it }
+            } else {
+                getOrLoadMascotPngBytes()?.let { mascot ->
+                    CachedArtwork(mascot, "image/png").also { artworkCache[mediaUriString] = it }
+                }
+            }
         }
 
-        if (pictureBytes != null && pictureBytes.isNotEmpty()) {
+        if (cached != null && cached.bytes.isNotEmpty()) {
             val header = "HTTP/1.1 200 OK\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
                 "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
                 "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
                 "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
-                "Content-Type: image/jpeg\r\n" +
-                "Content-Length: ${pictureBytes.size}\r\n" +
-                "Connection: close\r\n\r\n"
+                "Content-Type: ${cached.contentType}\r\n" +
+                "Content-Length: ${cached.bytes.size}\r\n" +
+                connectionHeaders(keepAlive) + "\r\n"
             val out = socket.getOutputStream()
             out.write(header.toByteArray(Charsets.US_ASCII))
             if (method == "GET") {
-                out.write(pictureBytes)
+                out.write(cached.bytes)
             }
             out.flush()
+            return true
         } else {
             sendError(socket.getOutputStream(), 404, "Artwork not found")
+            return false
         }
     }
 
@@ -410,7 +559,19 @@ class LocalMediaStreamingServer @Inject constructor(
         return try {
             if (uriString.startsWith("content://")) {
                 val parsedUri = Uri.parse(uriString)
-                context.contentResolver.openInputStream(parsedUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                val resolvedPath = resolveFilePathFromContentUri(parsedUri)
+                if (resolvedPath != null) {
+                    val file = findSubtitleFile(resolvedPath)
+                    if (file != null && file.exists() && file.canRead()) {
+                        return file.readText(Charsets.UTF_8)
+                    }
+                }
+                val mime = runCatching { context.contentResolver.getType(parsedUri) }.getOrNull().orEmpty()
+                if (mime.startsWith("text/") || mime.contains("subrip") || uriString.endsWith(".srt", true) || uriString.endsWith(".vtt", true)) {
+                    context.contentResolver.openInputStream(parsedUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                } else {
+                    null
+                }
             } else {
                 val filePath = if (uriString.startsWith("file://")) uriString.removePrefix("file://") else uriString
                 val file = findSubtitleFile(filePath) ?: File(filePath)
@@ -438,11 +599,11 @@ class LocalMediaStreamingServer @Inject constructor(
         }
     }
 
-    private fun serveSubtitles(socket: Socket, method: String, path: String) {
+    private fun serveSubtitles(socket: Socket, method: String, path: String, keepAlive: Boolean): Boolean {
         val rawUri = path.substringAfter("uri=", "").substringBefore('&').takeIf { it.isNotBlank() }
         if (rawUri == null) {
             sendError(socket.getOutputStream(), 400, "Missing subtitle uri parameter")
-            return
+            return false
         }
 
         val subtitleUriString = try {
@@ -454,7 +615,7 @@ class LocalMediaStreamingServer @Inject constructor(
         val rawContent = readSubtitleText(subtitleUriString)
         if (rawContent == null) {
             sendError(socket.getOutputStream(), 404, "Subtitle resource not found")
-            return
+            return false
         }
 
         val vttContent = convertSrtToVtt(rawContent)
@@ -467,7 +628,7 @@ class LocalMediaStreamingServer @Inject constructor(
             "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
             "Content-Type: text/vtt; charset=utf-8\r\n" +
             "Content-Length: ${vttBytes.size}\r\n" +
-            "Connection: close\r\n\r\n"
+            connectionHeaders(keepAlive) + "\r\n"
 
         val out = socket.getOutputStream()
         out.write(header.toByteArray(Charsets.US_ASCII))
@@ -475,6 +636,7 @@ class LocalMediaStreamingServer @Inject constructor(
             out.write(vttBytes)
         }
         out.flush()
+        return true
     }
 
     private fun resolveContentUriFromPath(path: String): Uri? {
@@ -484,23 +646,27 @@ class LocalMediaStreamingServer @Inject constructor(
             val selectionArgs = arrayOf(path)
 
             val videoUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            context.contentResolver.query(videoUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
-                    if (idIdx != -1) {
-                        val id = cursor.getLong(idIdx)
-                        return@runCatching ContentUris.withAppendedId(videoUri, id)
+            if (videoUri != null) {
+                context.contentResolver.query(videoUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                        if (idIdx != -1) {
+                            val id = cursor.getLong(idIdx)
+                            return@runCatching ContentUris.withAppendedId(videoUri, id)
+                        }
                     }
                 }
             }
 
             val audioUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            context.contentResolver.query(audioUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
-                    if (idIdx != -1) {
-                        val id = cursor.getLong(idIdx)
-                        return@runCatching ContentUris.withAppendedId(audioUri, id)
+            if (audioUri != null) {
+                context.contentResolver.query(audioUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                        if (idIdx != -1) {
+                            val id = cursor.getLong(idIdx)
+                            return@runCatching ContentUris.withAppendedId(audioUri, id)
+                        }
                     }
                 }
             }
@@ -537,7 +703,13 @@ class LocalMediaStreamingServer @Inject constructor(
         return 0L
     }
 
-    private fun serveMedia(socket: Socket, method: String, uriString: String, rangeHeader: String?) {
+    private fun serveMedia(
+        socket: Socket,
+        method: String,
+        uriString: String,
+        rangeHeader: String?,
+        keepAlive: Boolean,
+    ): Boolean {
         val isContentUri = uriString.startsWith("content://")
         val isFileUri = uriString.startsWith("file://")
         var pfd: ParcelFileDescriptor? = null
@@ -551,7 +723,7 @@ class LocalMediaStreamingServer @Inject constructor(
                 pfd = parsedUri?.let { runCatching { context.contentResolver.openFileDescriptor(it, "r") }.getOrNull() }
                 if (pfd == null) {
                     sendError(socket.getOutputStream(), 404, "Content resolver returned null descriptor")
-                    return
+                    return false
                 }
             } else {
                 val filePath = if (isFileUri) uriString.removePrefix("file://") else uriString
@@ -566,24 +738,40 @@ class LocalMediaStreamingServer @Inject constructor(
                     }
                     if (localFile == null && pfd == null) {
                         sendError(socket.getOutputStream(), 404, "File not found or unreadable")
-                        return
+                        return false
                     }
                 }
             }
 
-            val totalLength = localFile?.length()?.takeIf { it > 0L }
-                ?: pfd?.let { resolveContentLength(it, resolvedUri) }
-                ?: 0L
-            if (totalLength <= 0L) {
-                sendError(socket.getOutputStream(), 404, "Empty media resource")
-                return
-            }
-
-            val mimeType = if (resolvedUri != null) {
-                runCatching { context.contentResolver.getType(resolvedUri) }.getOrNull()
-                    ?: guessMimeType(uriString)
+            val cachedMeta = metadataCache[uriString]
+            val totalLength: Long
+            val mimeType: String
+            if (cachedMeta != null) {
+                totalLength = cachedMeta.totalLength
+                mimeType = cachedMeta.mimeType
             } else {
-                guessMimeType(uriString)
+                totalLength = localFile?.length()?.takeIf { it > 0L }
+                    ?: pfd?.let { resolveContentLength(it, resolvedUri) }
+                    ?: 0L
+                if (totalLength <= 0L) {
+                    sendError(socket.getOutputStream(), 404, "Empty media resource")
+                    return false
+                }
+
+                val resolverType = if (resolvedUri != null) {
+                    runCatching { context.contentResolver.getType(resolvedUri) }.getOrNull()
+                } else {
+                    null
+                }
+                mimeType = if (resolverType.isNullOrBlank() ||
+                    resolverType.equals("application/octet-stream", ignoreCase = true) ||
+                    resolverType == "*/*"
+                ) {
+                    guessMimeType(uriString)
+                } else {
+                    resolverType
+                }
+                metadataCache[uriString] = CachedMediaMetadata(totalLength, mimeType)
             }
 
             val out = BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE)
@@ -618,10 +806,11 @@ class LocalMediaStreamingServer @Inject constructor(
                         "Access-Control-Allow-Headers: Range, Content-Type, Accept\r\n" +
                         "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n" +
                         "Content-Range: bytes */$totalLength\r\n" +
-                        "Connection: close\r\n\r\n"
+                        "Content-Length: 0\r\n" +
+                        connectionHeaders(keepAlive) + "\r\n"
                     out.write(response.toByteArray(Charsets.US_ASCII))
                     out.flush()
-                    return
+                    return true
                 }
 
                 val contentLength = end - start + 1L
@@ -634,13 +823,14 @@ class LocalMediaStreamingServer @Inject constructor(
                     "Accept-Ranges: bytes\r\n" +
                     "Content-Range: bytes $start-$end/$totalLength\r\n" +
                     "Content-Length: $contentLength\r\n" +
-                    "Connection: close\r\n\r\n"
+                    connectionHeaders(keepAlive) + "\r\n"
                 out.write(header.toByteArray(Charsets.US_ASCII))
 
                 if (method == "GET") {
                     streamBytes(localFile, pfd, start, contentLength, out)
                 }
                 out.flush()
+                return true
             } else {
                 val header = "HTTP/1.1 200 OK\r\n" +
                     "Access-Control-Allow-Origin: *\r\n" +
@@ -650,13 +840,14 @@ class LocalMediaStreamingServer @Inject constructor(
                     "Content-Type: $mimeType\r\n" +
                     "Content-Length: $totalLength\r\n" +
                     "Accept-Ranges: bytes\r\n" +
-                    "Connection: close\r\n\r\n"
+                    connectionHeaders(keepAlive) + "\r\n"
                 out.write(header.toByteArray(Charsets.US_ASCII))
 
                 if (method == "GET") {
                     streamBytes(localFile, pfd, 0L, totalLength, out)
                 }
                 out.flush()
+                return true
             }
         } finally {
             try {
@@ -676,8 +867,19 @@ class LocalMediaStreamingServer @Inject constructor(
             ?: pfd?.let { FileInputStream(it.fileDescriptor) }
             ?: return
         fis.use { input ->
-            val channel = input.channel
-            channel.position(offset)
+            if (offset > 0L) {
+                try {
+                    input.channel.position(offset)
+                } catch (_: IOException) {
+                    var toSkip = offset
+                    val skipBuffer = ByteArray(minOf(BUFFER_SIZE.toLong(), toSkip).toInt())
+                    while (toSkip > 0L) {
+                        val skipped = input.read(skipBuffer, 0, minOf(skipBuffer.size.toLong(), toSkip).toInt())
+                        if (skipped == -1) break
+                        toSkip -= skipped
+                    }
+                }
+            }
             val buffer = ByteArray(BUFFER_SIZE)
             var remaining = length
             while (remaining > 0L) {

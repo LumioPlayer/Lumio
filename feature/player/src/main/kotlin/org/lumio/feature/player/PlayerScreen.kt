@@ -905,8 +905,8 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(currentMediaId, effW, effH) {
-        if (uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
+    LaunchedEffect(currentMediaId, effW, effH, uiState.isCastingMedia) {
+        if (!uiState.isCastingMedia && uiState.mediaItem?.isAudio != true && currentMediaId != null && effW > 0 && effH > 0 && lastOrientedMediaId != currentMediaId) {
             lastOrientedMediaId = currentMediaId
             try {
                 if (!isInPip && activity?.isInPictureInPictureMode != true && activity?.isInMultiWindowMode != true) {
@@ -918,6 +918,16 @@ fun PlayerScreen(
                         android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                     activity?.requestedOrientation = targetOrientation
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    LaunchedEffect(uiState.isCastingMedia) {
+        if (uiState.isCastingMedia) {
+            try {
+                if (!isInPip && activity?.isInPictureInPictureMode != true && activity?.isInMultiWindowMode != true) {
+                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 }
             } catch (_: Throwable) {}
         }
@@ -1572,6 +1582,18 @@ fun PlayerScreen(
                     uiState = uiState,
                     onAction = onAction,
                     onDismiss = { onAction(PlayerAction.Back) },
+                    onToggleOrientation = {
+                        try {
+                            if (activity?.isInMultiWindowMode != true) {
+                                val isLandscape = activity?.resources?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                activity?.requestedOrientation = if (isLandscape) {
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                } else {
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                }
+                            }
+                        } catch (_: Throwable) {}
+                    },
                 )
             } else {
                 PlaybackControls(

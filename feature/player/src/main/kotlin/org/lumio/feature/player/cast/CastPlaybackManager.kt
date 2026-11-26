@@ -1,8 +1,13 @@
 package org.lumio.feature.player.cast
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadOptions
@@ -19,6 +24,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,10 +80,13 @@ class CastPlaybackManager @Inject constructor(
             }.onFailure { Log.w(TAG, "Unreadable receiver message: ${it.message}") }
         }
 
-    private val scope = CoroutineScope(Dispatchers.Main + Job())
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private val _isCastConnected = MutableStateFlow(false)
     val isCastConnected: StateFlow<Boolean> = _isCastConnected.asStateFlow()
+
+    private val _currentMediaItem = MutableStateFlow<MediaItem?>(null)
+    val currentMediaItem: StateFlow<MediaItem?> = _currentMediaItem.asStateFlow()
 
     private val _castDeviceName = MutableStateFlow<String?>(null)
     val castDeviceName: StateFlow<String?> = _castDeviceName.asStateFlow()
@@ -109,6 +118,14 @@ class CastPlaybackManager @Inject constructor(
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var progressPollingJob: Job? = null
+
+    private val disconnectReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == CastMediaServerService.ACTION_CAST_DISCONNECT_REQUEST) {
+                disconnectSession()
+            }
+        }
+    }
 
     private val remoteMediaClientCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
@@ -181,6 +198,15 @@ class CastPlaybackManager @Inject constructor(
     }
 
     init {
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                disconnectReceiver,
+                IntentFilter(CastMediaServerService.ACTION_CAST_DISCONNECT_REQUEST),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { Log.w(TAG, "Could not register cast disconnect receiver: ${it.message}") }
+
         try {
             val castContext = CastContext.getSharedInstance(context)
             castContext.sessionManager.addSessionManagerListener(sessionManagerListener, CastSession::class.java)
@@ -281,10 +307,21 @@ class CastPlaybackManager @Inject constructor(
         _isCastConnected.value = false
         _castDeviceName.value = null
         _isRemotePlaying.value = false
+        _currentMediaItem.value = null
+        _remotePositionMs.value = 0L
+        _remoteDurationMs.value = 0L
+        _isRemoteBuffering.value = false
 
         stopProgressPolling()
         releaseLocks()
         streamingServer.stop()
+    }
+
+    fun disconnectSession() {
+        runCatching {
+            CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true)
+        }.onFailure { Log.w(TAG, "Failed to end cast session: ${it.message}") }
+        stopCasting()
     }
 
     private fun updateRemotePlaybackState() {
@@ -324,7 +361,7 @@ class CastPlaybackManager @Inject constructor(
                         _remoteVolume.value = tvVol.coerceIn(0f, 1f)
                     }
                 }
-                delay(1000L)
+                delay(250L)
             }
         }
     }
@@ -375,12 +412,16 @@ class CastPlaybackManager @Inject constructor(
             mediaItem.album?.let { putString(MediaMetadata.KEY_ALBUM_TITLE, it) }
         }
 
-        if (!isRemoteHttp) {
+        val artworkUrl = if (!isRemoteHttp) {
             val artworkKey = if (mediaItem.uri.startsWith("content://")) mediaItem.uri else mediaItem.path.ifBlank { mediaItem.uri }
-            val artworkUrl = streamingServer.getArtworkUrl(artworkKey)
-            if (artworkUrl != null) {
-                movieMetadata.addImage(WebImage(android.net.Uri.parse(artworkUrl)))
-            }
+            streamingServer.getArtworkUrl(artworkKey) ?: streamingServer.getMascotUrl()
+        } else if (streamingServer.isRunning()) {
+            streamingServer.getMascotUrl()
+        } else {
+            null
+        }
+        if (artworkUrl != null) {
+            movieMetadata.addImage(WebImage(android.net.Uri.parse(artworkUrl)))
         }
 
         val pathOrUri = mediaItem.path.ifBlank { mediaItem.uri }.lowercase()
@@ -418,7 +459,11 @@ class CastPlaybackManager @Inject constructor(
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(resolvedMimeType)
             .setMetadata(movieMetadata)
-            .setStreamDuration(mediaItem.durationMs)
+            .apply {
+                if (mediaItem.durationMs > 0L) {
+                    setStreamDuration(mediaItem.durationMs)
+                }
+            }
 
         // Subtitle registration on MediaInfo.Builder - only if subtitles actually exist
         val mediaKey = if (mediaItem.uri.startsWith("content://")) mediaItem.uri else mediaItem.path.ifBlank { mediaItem.uri }
@@ -442,6 +487,14 @@ class CastPlaybackManager @Inject constructor(
             .setAutoplay(isPlaying)
             .setPlayPosition(startPositionMs)
             .build()
+
+        // Start Foreground Notification Service before loading on receiver
+        CastMediaServerService.startService(
+            context,
+            session.castDevice?.friendlyName ?: "TV",
+            mediaItem.title,
+        )
+        _currentMediaItem.value = mediaItem
 
         Log.d(
             "CAST_DEBUG",
@@ -468,13 +521,6 @@ class CastPlaybackManager @Inject constructor(
             }
         }
 
-        // Start Foreground Notification Service
-        CastMediaServerService.startService(
-            context,
-            session.castDevice?.friendlyName ?: "TV",
-            mediaItem.title,
-        )
-
         Log.i(TAG, "Casting started for ${mediaItem.title} at $streamUrl (pos: ${startPositionMs}ms)")
         return true
     }
@@ -487,6 +533,10 @@ class CastPlaybackManager @Inject constructor(
         releaseLocks()
         streamingServer.stop()
         _isRemotePlaying.value = false
+        _currentMediaItem.value = null
+        _remotePositionMs.value = 0L
+        _remoteDurationMs.value = 0L
+        _isRemoteBuffering.value = false
         Log.i(TAG, "Casting stopped")
     }
 
@@ -522,11 +572,18 @@ class CastPlaybackManager @Inject constructor(
         try {
             val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             if (wifiLock == null) {
-                @Suppress("DEPRECATION")
-                wifiLock = wifiManager?.createWifiLock(
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                    "Lumio:CastWifiLock",
-                )?.apply {
+                wifiLock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    wifiManager?.createWifiLock(
+                        WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                        "Lumio:CastWifiLock",
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    wifiManager?.createWifiLock(
+                        WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                        "Lumio:CastWifiLock",
+                    )
+                }?.apply {
                     setReferenceCounted(false)
                 }
             }

@@ -44,6 +44,7 @@ class CastMediaServerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
             LumioLog.i(TAG, "Disconnect action received; stopping CastMediaServerService")
+            sendBroadcast(Intent(ACTION_CAST_DISCONNECT_REQUEST).setPackage(packageName))
             stopSelf()
             return START_NOT_STICKY
         }
@@ -150,6 +151,8 @@ class CastMediaServerService : Service() {
     }
 
     companion object {
+        const val ACTION_CAST_DISCONNECT_REQUEST = "org.lumio.core.platform.cast.ACTION_CAST_DISCONNECT_REQUEST"
+
         fun startService(context: Context, deviceName: String, mediaTitle: String) {
             val intent = Intent(context, CastMediaServerService::class.java).apply {
                 putExtra(EXTRA_DEVICE_NAME, deviceName)

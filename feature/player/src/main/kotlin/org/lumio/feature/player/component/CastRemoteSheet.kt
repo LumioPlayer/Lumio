@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
@@ -81,6 +82,7 @@ fun CastRemoteSheet(
     onAction: (PlayerAction) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -147,6 +149,7 @@ fun CastRemoteSheet(
                             uiState = uiState,
                             onDismiss = onDismiss,
                             onAction = onAction,
+                            onToggleOrientation = onToggleOrientation,
                         )
 
                         MediaTitleStrip(title = uiState.mediaItem?.title ?: "Now Playing")
@@ -252,6 +255,7 @@ private fun CastRemoteHeader(
     uiState: PlayerUiState,
     onDismiss: () -> Unit,
     onAction: (PlayerAction) -> Unit,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -300,19 +304,36 @@ private fun CastRemoteHeader(
             )
         }
 
-        IconButton(
-            onClick = {
-                onAction(PlayerAction.StopCasting)
-                onDismiss()
-            },
-            modifier = Modifier.size(48.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Default.PowerSettingsNew,
-                contentDescription = "Disconnect Cast",
-                tint = LumioTheme.colors.error,
-                modifier = Modifier.size(24.dp),
-            )
+            if (onToggleOrientation != null) {
+                IconButton(
+                    onClick = onToggleOrientation,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ScreenRotation,
+                        contentDescription = "Rotate screen",
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = {
+                    onAction(PlayerAction.StopCasting)
+                    onDismiss()
+                },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PowerSettingsNew,
+                    contentDescription = "Disconnect Cast",
+                    tint = LumioTheme.colors.error,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }

@@ -1003,6 +1003,7 @@ class PlayerViewModelTest {
         val castErrorFlow = MutableSharedFlow<CastSessionEndEvent>()
 
         every { mockCastManager.isCastConnected } returns isCastConnectedFlow
+        every { mockCastManager.currentMediaItem } returns MutableStateFlow(null)
         every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
         every { mockCastManager.remotePositionMs } returns remotePositionFlow
         every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
@@ -1085,6 +1086,7 @@ class PlayerViewModelTest {
         val castErrorFlow = MutableSharedFlow<CastSessionEndEvent>()
 
         every { mockCastManager.isCastConnected } returns isCastConnectedFlow
+        every { mockCastManager.currentMediaItem } returns MutableStateFlow(null)
         every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
         every { mockCastManager.remotePositionMs } returns remotePositionFlow
         every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
@@ -1247,5 +1249,63 @@ class PlayerViewModelTest {
         val stepDown = (((1.30f - 0.05f) * 20).roundToInt() / 20f).coerceIn(0.25f, 4.0f)
         viewModel.setSpeed(stepDown)
         assertThat(viewModel.uiState.value.playbackSpeed).isEqualTo(1.25f)
+    }
+
+    @Test
+    fun castPlayback_syncsAudioStartedOutsideLoadMediaWhenCastConnects() = runTest(testDispatcher) {
+        val mockCastManager = mockk<CastPlaybackManager>(relaxed = true)
+        val isCastConnectedFlow = MutableStateFlow(false)
+        val currentMediaItemFlow = MutableStateFlow<MediaItem?>(null)
+        val isRemotePlayingFlow = MutableStateFlow(false)
+        val remotePositionFlow = MutableStateFlow(0L)
+        val remoteDurationFlow = MutableStateFlow(180_000L)
+        val castDeviceFlow = MutableStateFlow<String?>(null)
+        val castErrorFlow = MutableSharedFlow<CastSessionEndEvent>()
+
+        every { mockCastManager.isCastConnected } returns isCastConnectedFlow
+        every { mockCastManager.currentMediaItem } returns currentMediaItemFlow
+        every { mockCastManager.isRemotePlaying } returns isRemotePlayingFlow
+        every { mockCastManager.remotePositionMs } returns remotePositionFlow
+        every { mockCastManager.remoteDurationMs } returns remoteDurationFlow
+        every { mockCastManager.castDeviceName } returns castDeviceFlow
+        every { mockCastManager.castErrorEvent } returns castErrorFlow
+        every { mockCastManager.isRemoteBuffering } returns MutableStateFlow(false)
+        every { mockCastManager.remoteVolume } returns MutableStateFlow(1f)
+        every { mockCastManager.checkCodecSupport(any()) } returns CastPlaybackManager.CodecSupportResult.Supported
+        every { mockCastManager.startCasting(any(), any(), any()) } returns true
+
+        val vm = PlayerViewModel(
+            playbackEngine = mockEngine,
+            mediaRepository = fakeMediaRepo,
+            userDataRepository = fakeUserDataRepo,
+            castPlaybackManager = mockCastManager,
+            savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
+        )
+        runCurrent()
+
+        val audioItem = MediaItem(
+            id = "audio_ext_1",
+            title = "External Audio Track",
+            uri = "file:///music/track.mp3",
+            mimeType = "audio/mpeg",
+            durationMs = 180_000L,
+        )
+        // Simulate playback started outside PlayerViewModel.loadMedia()
+        mockEngine.load(audioItem, listOf(audioItem))
+        mockEngine.play()
+        runCurrent()
+
+        assertThat(vm.uiState.value.mediaItem).isEqualTo(audioItem)
+
+        // Connect cast device
+        castDeviceFlow.value = "Living Room Speaker"
+        isCastConnectedFlow.value = true
+        runCurrent()
+
+        assertThat(vm.uiState.value.isCastConnected).isTrue()
+        assertThat(vm.uiState.value.isCastingMedia).isTrue()
+        verify { mockCastManager.startCasting(audioItem, any(), any()) }
+        vm.onCleared()
     }
 }
