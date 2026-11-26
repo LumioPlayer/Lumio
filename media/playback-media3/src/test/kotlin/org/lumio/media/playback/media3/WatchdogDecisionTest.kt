@@ -100,4 +100,118 @@ class WatchdogDecisionTest {
         assertThat(decide(timeProgressed = true, failures = 1))
             .isEqualTo(StallAction.Escalate)
     }
+
+    // --- shouldArmWatchdogOnPlay ----------------------------------------------------------
+
+    @Test
+    fun `play does not arm watchdog when first frame already rendered`() {
+        assertThat(
+            shouldArmWatchdogOnPlay(
+                isAudioOnlyMode = false,
+                isAudioItem = false,
+                playbackState = Player.STATE_READY,
+                firstFrameRendered = true,
+                frameWatchdogRunning = false,
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun `play arms watchdog when first frame has not rendered`() {
+        assertThat(
+            shouldArmWatchdogOnPlay(
+                isAudioOnlyMode = false,
+                isAudioItem = false,
+                playbackState = Player.STATE_READY,
+                firstFrameRendered = false,
+                frameWatchdogRunning = false,
+            ),
+        ).isTrue()
+        assertThat(
+            shouldArmWatchdogOnPlay(
+                isAudioOnlyMode = false,
+                isAudioItem = false,
+                playbackState = Player.STATE_BUFFERING,
+                firstFrameRendered = false,
+                frameWatchdogRunning = false,
+            ),
+        ).isTrue()
+    }
+
+    @Test
+    fun `play does not arm watchdog for audio, terminal states, or an already running watchdog`() {
+        assertThat(shouldArmWatchdogOnPlay(true, false, Player.STATE_READY, false, false)).isFalse()
+        assertThat(shouldArmWatchdogOnPlay(false, true, Player.STATE_READY, false, false)).isFalse()
+        assertThat(shouldArmWatchdogOnPlay(false, false, Player.STATE_IDLE, false, false)).isFalse()
+        assertThat(shouldArmWatchdogOnPlay(false, false, Player.STATE_ENDED, false, false)).isFalse()
+        assertThat(shouldArmWatchdogOnPlay(false, false, Player.STATE_READY, false, true)).isFalse()
+    }
+
+    // --- isWatchdogTimeoutStall -----------------------------------------------------------
+
+    @Test
+    fun `buffering under 2000ms is not a timeout stall`() {
+        assertThat(
+            isWatchdogTimeoutStall(
+                firstFrameRendered = false,
+                playWhenReady = true,
+                hasVideoOutput = true,
+                playbackState = Player.STATE_BUFFERING,
+                bufferedMs = 1_999L,
+            ),
+        ).isFalse()
+        assertThat(
+            isWatchdogTimeoutStall(
+                firstFrameRendered = false,
+                playWhenReady = true,
+                hasVideoOutput = true,
+                playbackState = Player.STATE_BUFFERING,
+                bufferedMs = 2_000L,
+            ),
+        ).isTrue()
+    }
+
+    @Test
+    fun `ready state with 0ms buffered is a timeout stall if no frame rendered`() {
+        assertThat(
+            isWatchdogTimeoutStall(
+                firstFrameRendered = false,
+                playWhenReady = true,
+                hasVideoOutput = true,
+                playbackState = Player.STATE_READY,
+                bufferedMs = 0L,
+            ),
+        ).isTrue()
+    }
+
+    @Test
+    fun `missing video output, paused, or rendered frame is not a timeout stall`() {
+        assertThat(
+            isWatchdogTimeoutStall(
+                firstFrameRendered = false,
+                playWhenReady = true,
+                hasVideoOutput = false,
+                playbackState = Player.STATE_READY,
+                bufferedMs = 5_000L,
+            ),
+        ).isFalse()
+        assertThat(
+            isWatchdogTimeoutStall(
+                firstFrameRendered = false,
+                playWhenReady = false,
+                hasVideoOutput = true,
+                playbackState = Player.STATE_READY,
+                bufferedMs = 5_000L,
+            ),
+        ).isFalse()
+        assertThat(
+            isWatchdogTimeoutStall(
+                firstFrameRendered = true,
+                playWhenReady = true,
+                hasVideoOutput = true,
+                playbackState = Player.STATE_READY,
+                bufferedMs = 5_000L,
+            ),
+        ).isFalse()
+    }
 }

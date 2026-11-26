@@ -127,6 +127,31 @@ internal fun isDecoderStall(
     (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) &&
     bufferedMs >= STALL_BUFFERED_THRESHOLD_MS
 
+internal fun shouldArmWatchdogOnPlay(
+    isAudioOnlyMode: Boolean,
+    isAudioItem: Boolean,
+    playbackState: Int,
+    firstFrameRendered: Boolean,
+    frameWatchdogRunning: Boolean,
+): Boolean = !isAudioOnlyMode &&
+    !isAudioItem &&
+    playbackState != Player.STATE_IDLE &&
+    playbackState != Player.STATE_ENDED &&
+    !firstFrameRendered &&
+    !frameWatchdogRunning
+
+internal fun isWatchdogTimeoutStall(
+    firstFrameRendered: Boolean,
+    playWhenReady: Boolean,
+    hasVideoOutput: Boolean,
+    playbackState: Int,
+    bufferedMs: Long,
+): Boolean = !firstFrameRendered &&
+    playWhenReady &&
+    hasVideoOutput &&
+    (playbackState == Player.STATE_READY ||
+        (playbackState == Player.STATE_BUFFERING && bufferedMs >= STALL_BUFFERED_THRESHOLD_MS))
+
 /**
  * Decides what to do when a full watchdog window passes without a frame.
  *
@@ -1566,12 +1591,14 @@ class Media3PlaybackEngine @Inject constructor(
         // paused, so playback advances with no picture and nothing ever reports an error.
         // Never let a resume run unobserved. A watchdog already running for this stage is left
         // alone, so double-tapping play does not restart its window.
-        if (!isAudioOnlyMode.value && _currentMedia.value?.isAudio == false &&
-            player.playbackState != Player.STATE_IDLE &&
-            player.playbackState != Player.STATE_ENDED &&
-            !frameWatchdogRunning
+        if (shouldArmWatchdogOnPlay(
+                isAudioOnlyMode = isAudioOnlyMode.value,
+                isAudioItem = _currentMedia.value?.isAudio == true,
+                playbackState = player.playbackState,
+                firstFrameRendered = firstFrameRendered,
+                frameWatchdogRunning = frameWatchdogRunning,
+            )
         ) {
-            firstFrameRendered = false
             armFirstFrameWatchdog()
         }
     }
@@ -2001,6 +2028,8 @@ class Media3PlaybackEngine @Inject constructor(
         val prevType = currentVideoOutput?.javaClass?.simpleName ?: "none"
         LumioLog.i(TAG, "detachVideoOutput: previousOutput=$prevType")
         currentVideoOutput = null
+        firstFrameRendered = false
+        firstFrameWatchdogJob?.cancel()
         _player?.clearVideoSurface()
     }
 
@@ -2046,6 +2075,7 @@ class Media3PlaybackEngine @Inject constructor(
         fallbackReason = null
         lastVideoFormat = null
         blockedHardwareFormatKey = null
+        firstFrameRendered = false
         desiredStage = _decoderPriority.value
         _activeDecoder.value = null
         // decoderOutcomes is intentionally kept: known-bad hardware is per format, not per session.
@@ -2078,6 +2108,7 @@ class Media3PlaybackEngine @Inject constructor(
 
         firstFrameWatchdogJob?.cancel()
         firstFrameWatchdogJob = null
+        firstFrameRendered = false
         playerGeneration++
 
         if (output !is PlayerView) {
@@ -2095,7 +2126,6 @@ class Media3PlaybackEngine @Inject constructor(
 
         val newPlayer = createPlayer().also { _player = it }
         generation = playerGeneration
-        newPlayer.addListener(playerListener)
         _mediaSession?.player = createSessionPlayer(newPlayer)
 
         // Restore playback parameters (speed/pitch)
@@ -2134,7 +2164,11 @@ class Media3PlaybackEngine @Inject constructor(
      * @return true when the failure is being handled (a retry or stage switch is scheduled or already
      * pending); false when nothing is left to try and the caller should surface the error.
      */
-    private fun handleDecoderFailure(kind: DecoderFailureKind, detail: String): Boolean {
+    private fun handleDecoderFailure(
+        kind: DecoderFailureKind,
+        detail: String,
+        softwareSwitchMessage: String = "Hardware decoder unsupported for this video. Switched to Software.",
+    ): Boolean {
         // A transient failure already being retried is not a reason to switch stages yet.
         if (kind == DecoderFailureKind.TRANSIENT && (stageRebuildRequested || desiredStage != activeStage)) {
             return true
@@ -2145,7 +2179,7 @@ class Media3PlaybackEngine @Inject constructor(
         // A hardware decoder that failed at all (unsupported *or* crashed mid-stream) must not be
         // retried on the next play of the same format. A retry can still happen in-process, but the
         // selector will exclude the codec, so the retry lands on a different decoder.
-        if (stage == DecoderPriority.HARDWARE && kind != DecoderFailureKind.TRANSIENT) {
+        if ((stage == DecoderPriority.HARDWARE || stage == DecoderPriority.AUTO) && kind != DecoderFailureKind.TRANSIENT) {
             lastVideoFormat?.let {
                 val key = DecoderOutcomeStore.keyFor(it)
                 decoderOutcomes.recordHardwareFailure(key, detail)
@@ -2180,7 +2214,7 @@ class Media3PlaybackEngine @Inject constructor(
                 fallbackReason = decision.reason
                 _userMessages.tryEmit(
                     when (decision.stage) {
-                        DecoderPriority.SOFTWARE -> "Hardware decoder unsupported for this video. Switched to Software."
+                        DecoderPriority.SOFTWARE -> softwareSwitchMessage
                         DecoderPriority.HARDWARE -> "Software decoder failed. Switched to Hardware."
                         DecoderPriority.AUTO -> "Switched to Auto decoder."
                     },
@@ -2262,7 +2296,6 @@ class Media3PlaybackEngine @Inject constructor(
         firstFrameWatchdogJob?.cancel()
         val generation = playerGeneration
         val stage = activeStage
-        var furthestPositionMs = _player?.currentPosition ?: resumeAttemptedPositionMs
 
         val job = scope.launch {
             frameWatchdogRunning = true
@@ -2291,44 +2324,49 @@ class Media3PlaybackEngine @Inject constructor(
                         LumioLog.d(TAG, "First-frame watchdog skipped: surface layout pending")
                         return@launch
                     }
-
-                    val pos = current.currentPosition
-                    furthestPositionMs = maxOf(furthestPositionMs, pos)
                 }
 
                 val current = _player ?: return@launch
                 if (generation != playerGeneration || stage != activeStage || _isAudioOnlyMode.value) {
                     return@launch
                 }
-                if (firstFrameRendered || !current.playWhenReady) {
-                    return@launch
-                }
 
                 val pos = current.currentPosition
                 val buffered = current.totalBufferedDuration
                 val state = current.playbackState
+                if (!isWatchdogTimeoutStall(
+                        firstFrameRendered = firstFrameRendered,
+                        playWhenReady = current.playWhenReady,
+                        hasVideoOutput = currentVideoOutput != null,
+                        playbackState = state,
+                        bufferedMs = buffered,
+                    )
+                ) {
+                    LumioLog.d(
+                        TAG,
+                        "First-frame watchdog skipped: not a stall (firstFrameRendered=$firstFrameRendered, playWhenReady=${current.playWhenReady}, hasOutput=${currentVideoOutput != null}, state=$state, buffered=${buffered}ms)",
+                    )
+                    return@launch
+                }
+
                 stallFailuresOnCurrentItem++
 
                 LumioLog.w(
                     TAG,
                     "First-frame watchdog timed out after 3.5s on stage $stage! State=$state, " +
-                        "position=${pos}ms, buffered=${buffered}ms. Triggering fallback to SOFTWARE",
+                        "position=${pos}ms, buffered=${buffered}ms.",
                 )
 
-                if (stage != DecoderPriority.SOFTWARE && !strictDecoding) {
-                    desiredStage = DecoderPriority.SOFTWARE
-                    fallbackReason = "Hardware decoder timed out after 3.5s"
-                    _userMessages.tryEmit("Hardware decoder timed out. Switched to Software.")
-                    android.util.Log.d(
-                        "DECODER_DEBUG",
-                        "[DECODER_ERROR / FALLBACK] error=FIRST_FRAME_TIMEOUT, cause=Watchdog 3.5s timeout, mode=$stage, fallbackTriggered=true",
-                    )
-                    rebuildPlayer()
-                } else {
-                    android.util.Log.d(
-                        "DECODER_DEBUG",
-                        "[DECODER_ERROR / FALLBACK] error=FIRST_FRAME_TIMEOUT, cause=Watchdog 3.5s timeout, mode=$stage, fallbackTriggered=false",
-                    )
+                val dealt = handleDecoderFailure(
+                    DecoderFailureKind.UNSUPPORTED,
+                    "Hardware decoder timed out after 3.5s",
+                    softwareSwitchMessage = "Hardware decoder timed out. Switched to Software.",
+                )
+                android.util.Log.d(
+                    "DECODER_DEBUG",
+                    "[DECODER_ERROR / FALLBACK] error=FIRST_FRAME_TIMEOUT, cause=Watchdog 3.5s timeout, mode=$stage, fallbackTriggered=$dealt",
+                )
+                if (!dealt) {
                     failPlayback(
                         PlaybackError.UnsupportedFormat(
                             mimeType = lastVideoFormat?.sampleMimeType,
