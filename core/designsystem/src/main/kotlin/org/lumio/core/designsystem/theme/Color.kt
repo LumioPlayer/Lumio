@@ -1,9 +1,19 @@
 package org.lumio.core.designsystem.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
+// Instagram Brand Tokens
+val InstagramBlue = Color(0xFF0095F6)
+val InstagramAlertRed = Color(0xFFED4956)
+val InstagramStoryGradientColors = listOf(
+    Color(0xFFFBAA47),
+    Color(0xFFD91A46),
+    Color(0xFFA60F93),
+)
+val InstagramStoryBrush = Brush.linearGradient(InstagramStoryGradientColors)
 
 // Core Brand Tokens: Electric Ice Cyan / Azure (2026 Flagship Lumio)
 val LumioCyan = Color(0xFF38BDF8)
@@ -34,35 +44,35 @@ val LumioSlateDark = Color(0xFF425C73)
 val LumioSlateContainer = Color(0xFF202A36)
 val LumioOnSlateContainer = Color(0xFFD6E3EF)
 
-// Dark Theme: Refined monochromatic dark palette (neutral charcoals, pure blacks, grays, and crisp white)
-val LumioBackground = Color(0xFF09090B)
-val LumioSurface = Color(0xFF121215)
-val LumioSurfaceDim = Color(0xFF09090B)
-val LumioSurfaceBright = Color(0xFF27272A)
-val LumioSurfaceContainerLowest = Color(0xFF000000)
-val LumioSurfaceContainerLow = Color(0xFF121215)
-val LumioSurfaceContainer = Color(0xFF18181C)
-val LumioSurfaceContainerHigh = Color(0xFF202024)
-val LumioSurfaceContainerHighest = Color(0xFF28282E)
+// Dark Theme: Ultra-deep black calibrated palette (#050505 base)
+val LumioBackground = Color(0xFF050505)
+val LumioSurface = Color(0xFF050505)
+val LumioSurfaceDim = Color(0xFF050505)
+val LumioSurfaceBright = Color(0xFF282828)
+val LumioSurfaceContainerLowest = Color(0xFF0C0C0C)
+val LumioSurfaceContainerLow = Color(0xFF121212)
+val LumioSurfaceContainer = Color(0xFF181818)
+val LumioSurfaceContainerHigh = Color(0xFF1F1F1F)
+val LumioSurfaceContainerHighest = Color(0xFF282828)
 
-val LumioOnSurface = Color(0xFFF4F4F5)
-val LumioOnSurfaceVariant = Color(0xFFA1A1AA)
-val LumioOutline = Color(0x24FFFFFF)
-val LumioOutlineVariant = Color(0x12FFFFFF)
+val LumioOnSurface = Color(0xFFF5F5F5)
+val LumioOnSurfaceVariant = Color(0xFFA0A0A0)
+val LumioOutline = Color(0x26FFFFFF)
+val LumioOutlineVariant = Color(0xFF282828)
 
 val LumioPrimary = Color(0xFFFFFFFF)
-val LumioOnPrimary = Color(0xFF09090B)
-val LumioPrimaryContainer = Color(0xFF27272A)
-val LumioOnPrimaryContainer = Color(0xFFF4F4F5)
-val LumioBlue = LumioPrimary
+val LumioOnPrimary = Color(0xFF050505)
+val LumioPrimaryContainer = Color(0xFF1C1C1E)
+val LumioOnPrimaryContainer = Color(0xFFF5F5F5)
+val LumioBlue = InstagramBlue
 
 val LumioSecondary = Color(0xFFD4D4D8)
-val LumioOnSecondary = Color(0xFF09090B)
-val LumioSecondaryContainer = Color(0xFF202024)
+val LumioOnSecondary = Color(0xFF121212)
+val LumioSecondaryContainer = Color(0xFF242424)
 
-val LumioTertiary = Color(0xFFA1A1AA)
-val LumioOnTertiary = Color(0xFF09090B)
-val LumioTertiaryContainer = Color(0xFF27272A)
+val LumioTertiary = Color(0xFFA8A8A8)
+val LumioOnTertiary = Color(0xFF121212)
+val LumioTertiaryContainer = Color(0xFF2C2C2C)
 
 val LumioError = Color(0xFFFFB4AB)
 val LumioOnError = Color(0xFF690005)
@@ -90,24 +100,24 @@ val LumioBlackTertiary = LumioTertiary
 val LumioBlackOutline = LumioOutline
 val LumioBlackOutlineVariant = LumioOutlineVariant
 
-// Light Theme: Clean Optical White + Deep Architectural Slate
-val LumioLightBackground = Color(0xFFFFFFFF)
+// Light Theme: Anti-glare optical white + calibrated neutral grays
+val LumioLightBackground = Color(0xFFFAFAFA)
 val LumioLightSurface = Color(0xFFFFFFFF)
 val LumioLightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LumioLightSurfaceContainerLow = Color(0xFFF8FAFC)
-val LumioLightSurfaceContainer = Color(0xFFF1F5F9)
-val LumioLightSurfaceContainerHigh = Color(0xFFE2E8F0)
-val LumioLightSurfaceContainerHighest = Color(0xFFCBD5E1)
-val LumioLightOnSurface = Color(0xFF0F172A)
-val LumioLightOnSurfaceVariant = Color(0xFF64748B)
-val LumioLightPrimary = Color(0xFF0F172A)
+val LumioLightSurfaceContainerLow = Color(0xFFF5F5F5)
+val LumioLightSurfaceContainer = Color(0xFFEEEEEE)
+val LumioLightSurfaceContainerHigh = Color(0xFFE0E0E0)
+val LumioLightSurfaceContainerHighest = Color(0xFFD6D6D6)
+val LumioLightOnSurface = Color(0xFF111111)
+val LumioLightOnSurfaceVariant = Color(0xFF707070)
+val LumioLightPrimary = Color(0xFF111111)
 val LumioLightOnPrimary = Color(0xFFFFFFFF)
-val LumioLightPrimaryContainer = Color(0xFFE2E8F0)
-val LumioLightOnPrimaryContainer = Color(0xFF0F172A)
-val LumioLightSecondary = Color(0xFF334155)
-val LumioLightTertiary = Color(0xFF475569)
-val LumioLightOutline = Color(0xFF94A3B8)
-val LumioLightOutlineVariant = Color(0xFFE2E8F0)
+val LumioLightPrimaryContainer = Color(0xFFE0E0E0)
+val LumioLightOnPrimaryContainer = Color(0xFF111111)
+val LumioLightSecondary = Color(0xFF262626)
+val LumioLightTertiary = Color(0xFF707070)
+val LumioLightOutline = Color(0x26000000)
+val LumioLightOutlineVariant = Color(0xFFDBDBDB)
 
 @Immutable
 data class LumioColorPalette(
@@ -134,59 +144,80 @@ data class LumioColorPalette(
     val scrim: Color,
 )
 
-val LocalLumioColors = staticCompositionLocalOf {
+val LocalLumioColors = compositionLocalOf {
     LumioDarkColorPalette
 }
 
 val LumioDarkColorPalette = LumioColorPalette(
-    background = LumioBackground,
-    surface = LumioSurface,
-    surfaceContainerLowest = LumioSurfaceContainerLowest,
-    surfaceContainerLow = LumioSurfaceContainerLow,
-    surfaceContainer = LumioSurfaceContainer,
-    surfaceContainerHigh = LumioSurfaceContainerHigh,
-    surfaceContainerHighest = LumioSurfaceContainerHighest,
-    onSurface = LumioOnSurface,
-    onSurfaceVariant = LumioOnSurfaceVariant,
-    primary = LumioPrimary,
-    onPrimary = LumioOnPrimary,
-    primaryContainer = LumioPrimaryContainer,
-    onPrimaryContainer = LumioOnPrimaryContainer,
+    background = Color(0xFF050505),
+    surface = Color(0xFF050505),
+    surfaceContainerLowest = Color(0xFF0C0C0C),
+    surfaceContainerLow = Color(0xFF121212),
+    surfaceContainer = Color(0xFF181818),
+    surfaceContainerHigh = Color(0xFF1F1F1F),
+    surfaceContainerHighest = Color(0xFF282828),
+    onSurface = Color(0xFFF5F5F5),
+    onSurfaceVariant = Color(0xFFA0A0A0),
+    primary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF050505),
+    primaryContainer = Color(0xFF1C1C1E),
+    onPrimaryContainer = Color(0xFFF5F5F5),
     secondary = LumioSecondary,
     tertiary = LumioTertiary,
     error = LumioError,
     onError = Color.White,
-    outline = LumioOutline,
-    outlineVariant = LumioOutlineVariant,
-    accent = LumioPrimary,
+    outline = Color(0x26FFFFFF),
+    outlineVariant = Color(0xFF282828),
+    accent = Color(0xFF0095F6),
     scrim = Color(0xCC000000),
 )
 
-val LumioBlackColorPalette = LumioDarkColorPalette
+val LumioBlackColorPalette = LumioColorPalette(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF181818),
+    surfaceContainerHighest = Color(0xFF262626),
+    onSurface = Color(0xFFF5F5F5),
+    onSurfaceVariant = Color(0xFFA8A8A8),
+    primary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF000000),
+    primaryContainer = Color(0xFF1C1C1E),
+    onPrimaryContainer = Color(0xFFF5F5F5),
+    secondary = LumioSecondary,
+    tertiary = LumioTertiary,
+    error = LumioError,
+    onError = Color.White,
+    outline = Color(0x26FFFFFF),
+    outlineVariant = Color(0xFF262626),
+    accent = Color(0xFF0095F6),
+    scrim = Color(0xCC000000),
+)
 
 val LumioLightColorPalette = LumioColorPalette(
-    background = LumioLightBackground,
-    surface = LumioLightSurface,
-    surfaceContainerLowest = LumioLightSurfaceContainerLowest,
-    surfaceContainerLow = LumioLightSurfaceContainerLow,
-    surfaceContainer = LumioLightSurfaceContainer,
-    surfaceContainerHigh = LumioLightSurfaceContainerHigh,
-    surfaceContainerHighest = LumioLightSurfaceContainerHighest,
-    onSurface = LumioLightOnSurface,
-    onSurfaceVariant = LumioLightOnSurfaceVariant,
-    primary = LumioLightPrimary,
-    onPrimary = LumioLightOnPrimary,
-    primaryContainer = LumioLightPrimaryContainer,
-    onPrimaryContainer = LumioLightOnPrimaryContainer,
+    background = Color(0xFFFAFAFA),
+    surface = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF5F5F5),
+    surfaceContainer = Color(0xFFEEEEEE),
+    surfaceContainerHigh = Color(0xFFE0E0E0),
+    surfaceContainerHighest = Color(0xFFD6D6D6),
+    onSurface = Color(0xFF111111),
+    onSurfaceVariant = Color(0xFF707070),
+    primary = Color(0xFF111111),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE0E0E0),
+    onPrimaryContainer = Color(0xFF111111),
     secondary = LumioLightSecondary,
     tertiary = LumioLightTertiary,
     error = Color(0xFFBA1A1A),
     onError = Color.White,
-    outline = LumioLightOutline,
-    outlineVariant = LumioLightOutlineVariant,
-    accent = LumioLightPrimary,
+    outline = Color(0x26000000),
+    outlineVariant = Color(0xFFDBDBDB),
+    accent = Color(0xFF0095F6),
     scrim = Color(0x660F172A),
 )
 
 val LumioAmberColorPalette = LumioDarkColorPalette
-

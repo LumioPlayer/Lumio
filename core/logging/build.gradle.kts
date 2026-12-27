@@ -4,6 +4,10 @@ plugins {
 
 android {
     namespace = "org.lumio.core.logging"
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

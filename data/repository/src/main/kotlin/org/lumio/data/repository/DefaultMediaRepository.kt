@@ -3,10 +3,12 @@ package org.lumio.data.repository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.lumio.core.model.playlist.M3uHelper
 import org.lumio.core.coroutine.AppDispatchers
 import org.lumio.core.coroutine.Dispatcher
 import org.lumio.core.model.media.Folder
@@ -28,6 +30,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
 import org.lumio.core.model.playlist.Playlist
+import org.lumio.core.model.playlist.SMART_PLAYLIST_CONTINUE_WATCHING
+import org.lumio.core.model.playlist.SMART_PLAYLIST_RECENTLY_ADDED
 import org.lumio.core.model.storage.StorageAuditResult
 import org.lumio.data.database.dao.PlaylistDao
 import org.lumio.data.database.dao.TrashDao
@@ -46,6 +50,12 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 private const val TAG = "DefaultMediaRepository"
+private const val RESCAN_DEBOUNCE_MS = 10L * 60 * 1000L // 10 minutes
+
+// `watch_history` is a coarse progress log (capped at 500 rows by MediaPruneWorker) with no
+// readers in the hot path. The periodic saver runs every 5s, so record at most one snapshot
+// per item per interval to cut steady-state writes ~6x.
+private const val HISTORY_WRITE_INTERVAL_MS = 30_000L
 
 @Singleton
 class DefaultMediaRepository @Inject constructor(
@@ -61,7 +71,11 @@ class DefaultMediaRepository @Inject constructor(
     @Dispatcher(AppDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
     private val searchHistoryDao: org.lumio.data.database.dao.SearchHistoryDao? = null,
     @ApplicationContext private val context: Context? = null,
+    private val frameExtractor: org.lumio.data.thumbnail.FrameExtractor? = null,
 ) : MediaRepository {
+
+    // Last time a watch-history snapshot was written, per media item (see HISTORY_WRITE_INTERVAL_MS).
+    private val lastHistoryWriteAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun copyAndRemove(src: File, dest: File): Boolean {
         return try {
@@ -104,6 +118,9 @@ class DefaultMediaRepository @Inject constructor(
 
     private val cachedMediaItems = java.util.concurrent.atomic.AtomicReference<List<MediaItem>>(emptyList())
     private var mediaObserverJob: kotlinx.coroutines.Job? = null
+    private var prewarmJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    private var lastRescanTimestampMs = 0L
 
     init {
         setupMediaStoreObserver()
@@ -146,11 +163,13 @@ class DefaultMediaRepository @Inject constructor(
         val filtered = items.filterHidden(trashed)
         cachedMediaItems.set(filtered)
         filtered
-    }.shareIn(
-        scope = repositoryScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        replay = 1,
-    )
+    }
+        .distinctUntilChanged()
+        .shareIn(
+            scope = repositoryScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            replay = 1,
+        )
 
     override fun getAllMedia(): Flow<List<MediaItem>> = hotMediaFlow
 
@@ -218,27 +237,42 @@ class DefaultMediaRepository @Inject constructor(
     override fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>> =
         playbackPositionDao.getAllPositions().map { list ->
             list.associate { it.mediaItemId to it.asExternalModel() }
-        }
+        }.distinctUntilChanged()
 
     override suspend fun savePlaybackPosition(position: PlaybackPosition) = withContext(ioDispatcher) {
+        // NOTE: intentionally does NOT touch `media_items`. Playback progress is high-frequency
+        // (every 5s while playing); writing it into the media table would invalidate the whole
+        // library query (SELECT * FROM media_items) and force every library screen to re-query,
+        // re-map and recompose. `lastPlayedAt`/`playCount` are updated once per track instead
+        // (see MediaRepository.updateLastPlayed, called from the player's media-change hook).
         playbackPositionDao.upsertPosition(position.asEntity())
         val completedPct = if (position.durationMs > 0) {
             (position.positionMs.toFloat() / position.durationMs.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
         }
-        historyDao.insertHistory(
-            org.lumio.data.database.entity.WatchHistoryEntity(
-                mediaItemId = position.mediaItemId,
-                playedAt = position.updatedAt,
-                durationWatchedMs = position.positionMs,
-                completedPercentage = completedPct,
-            ),
-        )
+        // Throttle: the saver runs every 5s, but history is a coarse log — one snapshot per
+        // item per interval is enough and avoids a write on every tick.
+        val lastWrite = lastHistoryWriteAt[position.mediaItemId]
+        if (lastWrite == null || position.updatedAt - lastWrite >= HISTORY_WRITE_INTERVAL_MS) {
+            lastHistoryWriteAt[position.mediaItemId] = position.updatedAt
+            historyDao.insertHistory(
+                org.lumio.data.database.entity.WatchHistoryEntity(
+                    mediaItemId = position.mediaItemId,
+                    playedAt = position.updatedAt,
+                    durationWatchedMs = position.positionMs,
+                    completedPercentage = completedPct,
+                ),
+            )
+        }
     }
 
     override suspend fun clearPlaybackPosition(mediaItemId: String) = withContext(ioDispatcher) {
         playbackPositionDao.deletePosition(mediaItemId)
+    }
+
+    override suspend fun updateLastPlayed(mediaItemId: String, timestamp: Long) = withContext(ioDispatcher) {
+        mediaDao.updateLastPlayed(mediaItemId, timestamp)
     }
 
     override suspend fun deleteMediaItem(id: String) = withContext(ioDispatcher) {
@@ -256,11 +290,30 @@ class DefaultMediaRepository @Inject constructor(
                 LumioLog.w(TAG, "Error deleting file for $id: ${e.message}")
             }
         }
+        deleteMediaItemFromDatabaseOnly(id)
+    }
+
+    override suspend fun deleteMediaItemFromDatabaseOnly(id: String) = withContext(ioDispatcher) {
+        var uri: String? = null
+        var path: String? = null
+        try {
+            val entity = mediaDao.getMediaItem(id).first()
+            if (entity != null) {
+                uri = entity.uri
+                path = entity.path
+            }
+        } catch (_: Exception) {}
         mediaDao.deleteMediaItem(id)
         playbackPositionDao.deletePosition(id)
         favoriteDao.removeFavorite(id)
         historyDao.deleteHistoryForMedia(id)
         thumbnailCache.remove(id)
+        if (!uri.isNullOrBlank()) {
+            thumbnailCache.remove(org.lumio.data.thumbnail.ThumbnailCache.buildCacheKey(uri))
+        }
+        if (!path.isNullOrBlank()) {
+            thumbnailCache.remove(org.lumio.data.thumbnail.ThumbnailCache.buildCacheKey(path))
+        }
     }
 
     override suspend fun toggleFavorite(mediaItemId: String) = withContext(ioDispatcher) {
@@ -272,34 +325,78 @@ class DefaultMediaRepository @Inject constructor(
         }
     }
 
-    override suspend fun rescanMedia() = withContext(ioDispatcher) {
+    override suspend fun rescanMedia(force: Boolean) = withContext(ioDispatcher) {
+        val now = System.currentTimeMillis()
+        if (!force && lastRescanTimestampMs > 0L && (now - lastRescanTimestampMs) < RESCAN_DEBOUNCE_MS) {
+            org.lumio.core.logging.LumioLog.i(TAG, "rescanMedia: Debounced, skipped. Last scan was ${(now - lastRescanTimestampMs) / 1000}s ago.")
+            return@withContext
+        }
+        lastRescanTimestampMs = now
         try {
             purgeOldTrash(7)
         } catch (_: Exception) {}
         val existingItems = mediaDao.getAllMediaItems().first()
         val existingLookup = mutableMapOf<String, String>()
+        val existingMap = existingItems.associateBy { it.id }
         existingItems.forEach { entity ->
             if (entity.uri.isNotBlank()) existingLookup[entity.uri] = entity.id
             if (entity.path.isNotBlank()) existingLookup[entity.path] = entity.id
         }
         val result = mediaStoreScanner.performFullScan(existingLookup)
-        mediaDao.upsertMediaItems(result.items)
-        mediaDao.upsertMediaFiles(result.files)
-        folderDao.upsertFolders(result.folders)
+        val mergedItems = result.items.map { item ->
+            val existing = existingMap[item.id]
+            if (existing != null) {
+                item.copy(
+                    durationMs = if (item.durationMs <= 0L && existing.durationMs > 0L) existing.durationMs else item.durationMs,
+                    width = item.width ?: existing.width,
+                    height = item.height ?: existing.height,
+                    videoCodec = existing.videoCodec ?: item.videoCodec,
+                    audioCodec = existing.audioCodec ?: item.audioCodec,
+                    hdrFormat = existing.hdrFormat ?: item.hdrFormat,
+                    frameRate = existing.frameRate ?: item.frameRate,
+                    bitrate = item.bitrate ?: existing.bitrate,
+                    lastPlayedAt = existing.lastPlayedAt ?: item.lastPlayedAt,
+                    playCount = if (existing.playCount > 0) existing.playCount else item.playCount,
+                )
+            } else {
+                item
+            }
+        }
+        mergedItems.chunked(500).forEach { chunk ->
+            mediaDao.upsertMediaItems(chunk)
+        }
+        result.files.chunked(500).forEach { chunk ->
+            mediaDao.upsertMediaFiles(chunk)
+        }
+        result.folders.chunked(500).forEach { chunk ->
+            folderDao.upsertFolders(chunk)
+        }
 
         // Prune deleted items safely avoiding SQLite 999 parameter limit & guarding against accidental cascade deletion
         val scannedItemIds = result.items.map { it.id }.toSet()
         val existingItemIds = mediaDao.getAllItemIds()
         if (scannedItemIds.isNotEmpty() || existingItemIds.size < 5) {
-            val pathMap = existingItems.associate { it.id to it.path }
+            val itemMap = existingItems.associateBy { it.id }
             val staleItemIds = existingItemIds.filter { id ->
                 if (id in scannedItemIds) return@filter false
-                val path = pathMap[id]
-                // Only prune if the physical file does not exist on disk
-                if (!path.isNullOrBlank() && path.startsWith("/")) {
+                val item = itemMap[id] ?: return@filter false
+                val path = item.path
+                val uri = item.uri
+                // Never prune network streams or remote URLs
+                if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("rtsp://") ||
+                    uri.startsWith("http://") || uri.startsWith("https://") || uri.startsWith("rtsp://")
+                ) {
+                    return@filter false
+                }
+                // Only prune local files if the file does not exist on disk
+                if (path.isNotBlank() && path.startsWith("/")) {
                     !java.io.File(path).exists()
-                } else {
+                } else if (uri.startsWith("content://media/")) {
+                    // Stale MediaStore content URI that was deleted from device MediaStore
                     true
+                } else {
+                    // Non-MediaStore content URIs (SAF, downloads) or custom imports
+                    false
                 }
             }
             if (staleItemIds.isNotEmpty()) {
@@ -320,6 +417,46 @@ class DefaultMediaRepository @Inject constructor(
                 }
             }
         }
+
+        prewarmVideoThumbnails()
+    }
+
+    private fun prewarmVideoThumbnails() {
+        val extractor = frameExtractor ?: return
+        prewarmJob?.cancel()
+        prewarmJob = repositoryScope.launch {
+            try {
+                val recentItems = mediaDao.getRecentlyAdded(limit = 50).first()
+                val videoExtensions = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "ts", "flv", "m4v", "wmv")
+                for (item in recentItems) {
+                    if (org.lumio.core.common.PlaybackActivityGate.isVideoPlaybackActive) {
+                        break
+                    }
+                    val targetUriStr = item.uri.ifBlank { item.path }
+                    if (targetUriStr.isBlank()) continue
+
+                    val ext = targetUriStr.substringAfterLast('.', "").lowercase()
+                    val isVideo = item.width != null || item.mimeType.startsWith("video/") || ext in videoExtensions || targetUriStr.contains("/video/")
+                    if (!isVideo) continue
+
+                    val cacheKey = org.lumio.data.thumbnail.ThumbnailCache.buildCacheKey(targetUriStr)
+                    if (thumbnailCache.getFromDisk(cacheKey) == null) {
+                        val parsedUri = if (targetUriStr.startsWith("/")) {
+                            Uri.fromFile(File(targetUriStr))
+                        } else {
+                            Uri.parse(targetUriStr)
+                        }
+                        extractor.extractFrame(parsedUri) { bitmap ->
+                            thumbnailCache.putInMemory(cacheKey, bitmap)
+                            thumbnailCache.saveToDisk(cacheKey, bitmap)
+                        }
+                        delay(25)
+                    }
+                }
+            } catch (e: Exception) {
+                LumioLog.w(TAG, "Thumbnail pre-warming error: ${e.message}")
+            }
+        }
     }
 
     override suspend fun clearWatchHistory() = withContext(ioDispatcher) {
@@ -333,39 +470,161 @@ class DefaultMediaRepository @Inject constructor(
     }
 
     override fun getPlaylists(): Flow<List<Playlist>> =
-        playlistDao.getAllPlaylists().map { list -> list.map { it.asExternalModel() } }
+        combine(
+            playlistDao.getAllPlaylistsWithStats(),
+            playlistDao.getAllPlaylistArtworks(),
+            mediaDao.getRecentlyAdded(limit = 20),
+            mediaDao.getContinueWatching(
+                sinceTimestamp = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L,
+                limit = 20,
+            ),
+        ) { statsList, artworks, recentlyAdded, continueWatching ->
+            val userPlaylists = statsList.map { stats ->
+                Playlist(
+                    id = stats.id,
+                    title = stats.title,
+                    description = stats.description,
+                    createdAt = stats.createdAt,
+                    updatedAt = stats.updatedAt,
+                    itemCount = stats.itemCount,
+                    totalDurationMs = stats.totalDurationMs,
+                    isSmart = stats.isSmart,
+                    artworkUris = artworks
+                        .filter { it.playlistId == stats.id }
+                        .map { it.artworkUri }
+                        .filter { it.isNotBlank() }
+                        .take(4),
+                )
+            }
 
-    override fun getPlaylist(id: String): Flow<Playlist?> =
-        playlistDao.getPlaylist(id).map { it?.asExternalModel() }
+            val smartPlaylists = mutableListOf<Playlist>()
+            if (continueWatching.isNotEmpty()) {
+                smartPlaylists.add(
+                    Playlist(
+                        id = SMART_PLAYLIST_CONTINUE_WATCHING,
+                        title = "Continue Watching",
+                        description = "In-progress videos and episodes",
+                        itemCount = continueWatching.size,
+                        totalDurationMs = continueWatching.sumOf { it.durationMs },
+                        isSmart = true,
+                        artworkUris = continueWatching.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+                    ),
+                )
+            }
 
-    override suspend fun createPlaylist(title: String, description: String?): String = withContext(ioDispatcher) {
+            smartPlaylists + userPlaylists
+        }
+
+    override fun getPlaylist(id: String): Flow<Playlist?> = when (id) {
+        SMART_PLAYLIST_RECENTLY_ADDED -> mediaDao.getRecentlyAdded(limit = 50).map { items ->
+            Playlist(
+                id = SMART_PLAYLIST_RECENTLY_ADDED,
+                title = "Recently Added",
+                description = "Latest media added to your library",
+                itemCount = items.size,
+                totalDurationMs = items.sumOf { it.durationMs },
+                isSmart = true,
+                artworkUris = items.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+            )
+        }
+        SMART_PLAYLIST_CONTINUE_WATCHING -> mediaDao.getContinueWatching(
+            sinceTimestamp = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L,
+            limit = 50,
+        ).map { items ->
+            Playlist(
+                id = SMART_PLAYLIST_CONTINUE_WATCHING,
+                title = "Continue Watching",
+                description = "In-progress videos and episodes",
+                itemCount = items.size,
+                totalDurationMs = items.sumOf { it.durationMs },
+                isSmart = true,
+                artworkUris = items.map { it.uri.ifBlank { it.path } }.filter { it.isNotBlank() }.take(4),
+            )
+        }
+        else -> combine(
+            playlistDao.getPlaylistWithStats(id),
+            playlistDao.getPlaylistArtworks(id),
+        ) { stats, artworks ->
+            stats?.let {
+                Playlist(
+                    id = it.id,
+                    title = it.title,
+                    description = it.description,
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt,
+                    itemCount = it.itemCount,
+                    totalDurationMs = it.totalDurationMs,
+                    isSmart = it.isSmart,
+                    artworkUris = artworks.filter { uri -> uri.isNotBlank() }.take(4),
+                )
+            }
+        }
+    }
+
+    override suspend fun createPlaylist(title: String, description: String?): String =
+        createPlaylistWithMedia(title, emptyList(), description)
+
+    override suspend fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>, description: String?): String = withContext(ioDispatcher) {
+        val trimmed = title.trim()
+        val finalTitle = if (trimmed.isBlank()) "New Playlist" else trimmed
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val entity = PlaylistEntity(
             id = id,
-            title = title,
+            title = finalTitle,
             description = description,
             createdAt = now,
             updatedAt = now,
         )
         playlistDao.upsertPlaylist(entity)
+        if (mediaItemIds.isNotEmpty()) {
+            val distinctIds = mediaItemIds.distinct()
+            val entries = distinctIds.mapIndexed { idx, mediaId ->
+                PlaylistEntryEntity(
+                    playlistId = id,
+                    mediaItemId = mediaId,
+                    position = idx,
+                    addedAt = now,
+                )
+            }
+            playlistDao.insertEntries(entries)
+        }
         id
     }
 
+    override suspend fun renamePlaylist(id: String, newTitle: String) = withContext(ioDispatcher) {
+        if (id == SMART_PLAYLIST_RECENTLY_ADDED || id == SMART_PLAYLIST_CONTINUE_WATCHING) return@withContext
+        val trimmed = newTitle.trim()
+        if (trimmed.isNotBlank()) {
+            playlistDao.renamePlaylist(id, trimmed)
+        }
+    }
+
     override suspend fun deletePlaylist(id: String) = withContext(ioDispatcher) {
+        if (id == SMART_PLAYLIST_RECENTLY_ADDED || id == SMART_PLAYLIST_CONTINUE_WATCHING) return@withContext
         playlistDao.deletePlaylist(id)
     }
 
-    override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
+    override suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String) =
+        addMediaListToPlaylist(playlistId, listOf(mediaItemId))
+
+    override suspend fun addMediaListToPlaylist(playlistId: String, mediaItemIds: List<String>) = withContext(ioDispatcher) {
+        if (mediaItemIds.isEmpty()) return@withContext
         val existing = playlistDao.getEntries(playlistId)
-        val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
-        val entry = PlaylistEntryEntity(
-            playlistId = playlistId,
-            mediaItemId = mediaItemId,
-            position = nextPos,
-            addedAt = System.currentTimeMillis(),
-        )
-        playlistDao.insertEntries(listOf(entry))
+        val existingSet = existing.map { it.mediaItemId }.toSet()
+        val newItems = mediaItemIds.distinct().filter { it !in existingSet }
+        if (newItems.isEmpty()) return@withContext
+        var startPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+        val now = System.currentTimeMillis()
+        val entries = newItems.map { mediaId ->
+            PlaylistEntryEntity(
+                playlistId = playlistId,
+                mediaItemId = mediaId,
+                position = startPos++,
+                addedAt = now,
+            )
+        }
+        playlistDao.insertEntries(entries)
     }
 
     override suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String) = withContext(ioDispatcher) {
@@ -384,51 +643,52 @@ class DefaultMediaRepository @Inject constructor(
         }
     }
 
-    override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> =
-        playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
+    override fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>> = when (playlistId) {
+        SMART_PLAYLIST_RECENTLY_ADDED -> mediaDao.getRecentlyAdded(limit = 50).map { list -> list.map { it.asExternalModel() } }
+        SMART_PLAYLIST_CONTINUE_WATCHING -> mediaDao.getContinueWatching(
+            sinceTimestamp = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L,
+            limit = 50,
+        ).map { list -> list.map { it.asExternalModel() } }
+        else -> playlistDao.getPlaylistItems(playlistId).map { list -> list.map { it.asExternalModel() } }
+    }
 
-    // --- Trash (7-day safety net) ---
-    override fun getTrashItems(): Flow<List<MediaItem>> =
-        combine(
-            mediaDao.getAllMediaItems().map { list -> list.map { it.asExternalModel() } },
-            trashDao.getTrashedIds(),
-        ) { items, trashed ->
-            val trashedSet = trashed.toHashSet()
-            items.filter { it.id in trashedSet }
+    override suspend fun importM3uPlaylist(title: String, m3uContent: String): String = withContext(ioDispatcher) {
+        val parsed = M3uHelper.parseM3u(m3uContent, fallbackTitle = title)
+        val allMediaEntities = mediaDao.getAllMediaItems().first()
+        val mediaItemIds = mutableListOf<String>()
+
+        for (track in parsed.tracks) {
+            val trackFilename = track.pathOrUrl.substringAfterLast('/')
+            val match = allMediaEntities.firstOrNull { media ->
+                media.path.equals(track.pathOrUrl, ignoreCase = true) ||
+                    media.uri.equals(track.pathOrUrl, ignoreCase = true) ||
+                    (trackFilename.isNotBlank() && media.path.substringAfterLast('/').equals(trackFilename, ignoreCase = true)) ||
+                    media.title.equals(track.title, ignoreCase = true)
+            }
+            if (match != null) {
+                mediaItemIds.add(match.id)
+            }
         }
 
-    override suspend fun moveToTrash(mediaItemId: String) = withContext(ioDispatcher) {
-        val item = mediaDao.getMediaItemWithDetails(mediaItemId).first()
-        val originalPath = item?.files?.firstOrNull()?.path
-        trashDao.insertTrash(
-            TrashEntity(
-                mediaItemId = mediaItemId,
-                trashedAt = System.currentTimeMillis(),
-                originalPath = originalPath,
-            ),
+        createPlaylistWithMedia(
+            title = parsed.title.ifBlank { title },
+            mediaItemIds = mediaItemIds.distinct(),
+            description = "Imported from M3U (${mediaItemIds.size} tracks matched)",
         )
     }
 
-    override suspend fun restoreFromTrash(mediaItemId: String) = withContext(ioDispatcher) {
-        trashDao.restoreItem(mediaItemId)
+    // --- Trash (Deprecated - direct permanent deletion used) ---
+    override fun getTrashItems(): Flow<List<MediaItem>> = kotlinx.coroutines.flow.flowOf(emptyList())
+
+    override suspend fun moveToTrash(mediaItemId: String) = withContext(ioDispatcher) {
+        deleteMediaItem(mediaItemId)
     }
 
-    override suspend fun emptyTrash() = withContext(ioDispatcher) {
-        val trashedIds = trashDao.getTrashedIdList()
-        trashedIds.forEach { id ->
-            deleteMediaItem(id)
-        }
-        trashDao.emptyTrash()
-    }
+    override suspend fun restoreFromTrash(mediaItemId: String) = Unit
 
-    override suspend fun purgeOldTrash(retentionDays: Int) = withContext(ioDispatcher) {
-        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(retentionDays.toLong())
-        val expired = trashDao.getExpiredTrash(cutoff)
-        expired.forEach { item ->
-            deleteMediaItem(item.mediaItemId)
-        }
-        trashDao.deleteExpiredTrash(cutoff)
-    }
+    override suspend fun emptyTrash() = Unit
+
+    override suspend fun purgeOldTrash(retentionDays: Int) = Unit
 
 
 

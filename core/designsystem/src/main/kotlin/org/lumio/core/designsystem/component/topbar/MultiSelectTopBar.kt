@@ -16,8 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import org.lumio.core.designsystem.theme.LumioTheme
 
 import androidx.compose.animation.AnimatedVisibility
@@ -33,6 +35,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.unit.sp
 
 /**
  * Top action bar displayed when multi-selection mode is active across library screens.
@@ -80,6 +95,145 @@ fun MultiSelectTopBar(
         ),
         modifier = modifier,
     )
+}
+
+/**
+ * Sleek bottom action bar that seamlessly replaces the bottom navigation bar when
+ * items are selected via press-hold across Files, Videos, and Audio screens.
+ */
+@Composable
+fun LumioSelectionBottomBar(
+    selectedCount: Int,
+    onShare: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRename: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onMove: (() -> Unit)? = null,
+) {
+    val haptic = LocalHapticFeedback.current
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = LumioTheme.colors.surfaceContainerLow,
+        tonalElevation = 2.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = LumioTheme.colors.outlineVariant,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selectedCount == 1 && onRename != null) {
+                    SelectionActionItem(
+                        icon = Icons.Default.Edit,
+                        label = "Rename",
+                        onClick = onRename,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (onCopy != null) {
+                    SelectionActionItem(
+                        icon = Icons.Default.ContentCopy,
+                        label = "Copy",
+                        onClick = onCopy,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (onMove != null) {
+                    SelectionActionItem(
+                        icon = Icons.AutoMirrored.Filled.DriveFileMove,
+                        label = "Move",
+                        onClick = onMove,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                SelectionActionItem(
+                    icon = Icons.Default.Share,
+                    label = "Share",
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f),
+                )
+
+                SelectionActionItem(
+                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    label = "Playlist",
+                    onClick = onAddToPlaylist,
+                    modifier = Modifier.weight(1f),
+                )
+
+                SelectionActionItem(
+                    icon = Icons.Default.Delete,
+                    label = "Delete",
+                    onClick = onDelete,
+                    tint = LumioTheme.colors.error,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionActionItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: androidx.compose.ui.graphics.Color = LumioTheme.colors.onSurface,
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClick()
+                },
+            ),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = LumioTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+    }
 }
 
 /**

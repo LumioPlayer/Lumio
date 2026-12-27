@@ -6,10 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
-import org.lumio.data.database.entity.BookmarkEntity
 import org.lumio.data.database.entity.FavoriteEntity
 import org.lumio.data.database.entity.FolderEntity
-import org.lumio.data.database.entity.ScanLocationEntity
 import org.lumio.data.database.entity.TrashEntity
 import org.lumio.data.database.entity.WatchHistoryEntity
 
@@ -74,32 +72,6 @@ interface FavoriteDao {
 
     @Query("DELETE FROM favorites WHERE mediaItemId = :mediaItemId")
     suspend fun removeFavorite(mediaItemId: String)
-}
-
-@Dao
-interface BookmarkDao {
-
-    @Query("SELECT * FROM bookmarks WHERE mediaItemId = :mediaItemId ORDER BY timestampMs ASC")
-    fun getBookmarks(mediaItemId: String): Flow<List<BookmarkEntity>>
-
-    @Upsert
-    suspend fun upsertBookmark(bookmark: BookmarkEntity)
-
-    @Query("DELETE FROM bookmarks WHERE id = :id")
-    suspend fun deleteBookmark(id: String)
-}
-
-@Dao
-interface ScanLocationDao {
-
-    @Query("SELECT * FROM scan_locations WHERE isEnabled = 1")
-    fun getEnabledLocations(): Flow<List<ScanLocationEntity>>
-
-    @Upsert
-    suspend fun upsertLocation(location: ScanLocationEntity)
-
-    @Query("DELETE FROM scan_locations WHERE id = :id")
-    suspend fun deleteLocation(id: String)
 }
 
 @Dao

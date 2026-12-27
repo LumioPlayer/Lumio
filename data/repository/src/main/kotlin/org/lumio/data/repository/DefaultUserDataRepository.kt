@@ -3,6 +3,8 @@ package org.lumio.data.repository
 import kotlinx.coroutines.flow.Flow
 import org.lumio.data.datastore.LumioDataStore
 import org.lumio.data.datastore.model.DecoderPriority
+import org.lumio.data.datastore.model.ScrubberStyle
+import org.lumio.data.datastore.model.TimeDisplayMode
 import org.lumio.data.datastore.model.ThemeConfig
 import org.lumio.data.datastore.model.UserPreferences
 import javax.inject.Inject
@@ -30,6 +32,10 @@ class DefaultUserDataRepository @Inject constructor(
 
     override suspend fun setDecoderPriority(priority: DecoderPriority) {
         dataStore.setDecoderPriority(priority)
+    }
+
+    override suspend fun setStrictDecoding(enabled: Boolean) {
+        dataStore.setStrictDecoding(enabled)
     }
 
     override suspend fun setDebugOverlayEnabled(enabled: Boolean) {
@@ -122,5 +128,109 @@ class DefaultUserDataRepository @Inject constructor(
 
     override suspend fun setSortOrder(order: String) {
         dataStore.setSortOrder(order)
+    }
+
+    override suspend fun updateProfile(username: String, avatarId: String, customAvatarUri: String?) {
+        dataStore.updateProfile(username, avatarId, customAvatarUri)
+    }
+
+    override suspend fun setCoverImageUri(uri: String?) {
+        dataStore.setCoverImageUri(uri)
+    }
+
+    override suspend fun setAvatarFrameId(frameId: String) {
+        dataStore.setAvatarFrameId(frameId)
+    }
+
+    override suspend fun setCustomAccentColor(hex: String?) {
+        dataStore.setCustomAccentColor(hex)
+    }
+
+    override suspend fun setCustomFolderColor(hex: String?) {
+        dataStore.setCustomFolderColor(hex)
+    }
+
+    override suspend fun setCustomBackground(uri: String?, gradientPreset: String?, dimLevel: Float) {
+        dataStore.setCustomBackground(uri, gradientPreset, dimLevel)
+    }
+
+    override suspend fun setBackgroundDimLevel(dimLevel: Float) {
+        dataStore.setBackgroundDimLevel(dimLevel)
+    }
+
+    override suspend fun setBackgroundBlurRadius(radius: Float) {
+        dataStore.setBackgroundBlurRadius(radius)
+    }
+
+    override suspend fun setCardGlassmorphism(enabled: Boolean) {
+        dataStore.setCardGlassmorphism(enabled)
+    }
+
+    override suspend fun setPureBlackOled(enabled: Boolean) {
+        dataStore.setPureBlackOled(enabled)
+    }
+
+    override suspend fun setVibePreset(preset: String?) {
+        dataStore.setThemePreset(preset)
+    }
+
+    override suspend fun setThemePreset(preset: String?) {
+        dataStore.setThemePreset(preset)
+    }
+
+    override suspend fun setTimeDisplayMode(mode: TimeDisplayMode) {
+        dataStore.setTimeDisplayMode(mode)
+    }
+
+    override suspend fun setPlayerDockActions(actions: List<String>) {
+        dataStore.setPlayerDockActions(actions)
+    }
+
+    override suspend fun setScrubberStyle(style: ScrubberStyle) {
+        dataStore.setScrubberStyle(style)
+    }
+
+    override suspend fun setShowTechnicalBadges(enabled: Boolean) {
+        dataStore.setShowTechnicalBadges(enabled)
+    }
+
+    override suspend fun setSavedThemes(json: String) {
+        dataStore.setSavedThemes(json)
+    }
+
+    override suspend fun applyThemePreset(
+        presetId: String,
+        theme: ThemeConfig,
+        pureBlackOled: Boolean,
+        accentHex: String?,
+        folderHex: String?,
+        bgUri: String?,
+        gradientPreset: String?,
+        dim: Float,
+        blur: Float,
+        glass: Boolean,
+        scrubberStyle: ScrubberStyle,
+    ) {
+        dataStore.applyThemePreset(
+            presetId = presetId,
+            theme = theme,
+            pureBlackOled = pureBlackOled,
+            accentHex = accentHex,
+            folderHex = folderHex,
+            bgUri = bgUri,
+            gradientPreset = gradientPreset,
+            dim = dim,
+            blur = blur,
+            glass = glass,
+            scrubberStyle = scrubberStyle,
+        )
+    }
+
+    override suspend fun addRecentStream(url: String) {
+        dataStore.addRecentStream(url)
+    }
+
+    override suspend fun removeRecentStream(url: String) {
+        dataStore.removeRecentStream(url)
     }
 }

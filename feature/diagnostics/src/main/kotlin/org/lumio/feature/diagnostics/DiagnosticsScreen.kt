@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.theme.LumioTheme
 import javax.inject.Inject
@@ -79,7 +80,8 @@ fun DiagnosticsScreen(
     onShareReport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
+    LumioScreen(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize()) {
         LumioTopBar(
             title = "Playback Diagnostics",
             subtitle = "Privacy-Redacted Technical Log",
@@ -123,4 +125,5 @@ fun DiagnosticsScreen(
             }
         }
     }
+}
 }

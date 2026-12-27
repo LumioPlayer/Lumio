@@ -70,20 +70,27 @@ class SubtitleParserTest {
 
             [Events]
             Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-            Dialogue: 0,0:00:02.50,0:00:05.80,Default,,0,0,0,,{\an8}Anime subtitle line\Nwith newline
+            Dialogue: 0,0:00:02.50,0:00:05.80,Default,,0,0,0,,{\an8}Anime subtitle line\Nwith newline\hand\hhard\hspace
             Dialogue: 0,0:00:06.00,0:00:09.10,Default,,0,0,0,,{\c&H00FFFF&}Second anime line
+            Dialogue: 0,0:00:09.50,0:00:12.00,Default,,0,0,0,,{\p1}m 0 0 l 100 0 100 100 0 100{\p0}
+            Dialogue: 0,0:00:12.50,0:00:15.00,Default,,0,0,0,,{\p1}m 0 0 l 10 10{\p0}Drawing prefix and real text
         """.trimIndent()
 
         val cues = parser.parseAss(ByteArrayInputStream(assContent.toByteArray()))
 
-        assertThat(cues).hasSize(2)
+        assertThat(cues).hasSize(3)
         assertThat(cues[0].startTimeMs).isEqualTo(2500L)
         assertThat(cues[0].endTimeMs).isEqualTo(5800L)
-        assertThat(cues[0].text).isEqualTo("Anime subtitle line\nwith newline")
+        assertThat(cues[0].text).isEqualTo("Anime subtitle line\nwith newline and hard space")
 
         assertThat(cues[1].startTimeMs).isEqualTo(6000L)
         assertThat(cues[1].endTimeMs).isEqualTo(9100L)
         assertThat(cues[1].text).isEqualTo("Second anime line")
+
+        // Cue 3 has drawing stripped and only text remains
+        assertThat(cues[2].startTimeMs).isEqualTo(12500L)
+        assertThat(cues[2].endTimeMs).isEqualTo(15000L)
+        assertThat(cues[2].text).isEqualTo("Drawing prefix and real text")
     }
 
     @Test

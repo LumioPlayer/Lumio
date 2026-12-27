@@ -6,15 +6,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -23,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +54,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
@@ -55,6 +63,13 @@ import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -166,10 +181,21 @@ class FolderViewModel @Inject constructor(
         }
     }
 
+    fun addMultipleToPlaylist(playlistId: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.addMediaListToPlaylist(playlistId, mediaItemIds)
+        }
+    }
+
     fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
         viewModelScope.launch {
-            val playlistId = mediaRepository.createPlaylist(title)
-            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            mediaRepository.createPlaylistWithMedia(title, listOf(mediaItemId))
+        }
+    }
+
+    fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.createPlaylistWithMedia(title, mediaItemIds)
         }
     }
 
@@ -198,13 +224,13 @@ class FolderViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
-            mediaRepository.deleteMediaItem(itemId)
+            mediaRepository.deleteMediaItemFromDatabaseOnly(itemId)
         }
     }
 
     fun onConsentDeleteSuccess(itemIds: List<String>) {
         viewModelScope.launch {
-            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
+            itemIds.forEach { mediaRepository.deleteMediaItemFromDatabaseOnly(it) }
         }
     }
 }
@@ -213,9 +239,9 @@ class FolderViewModel @Inject constructor(
 fun FolderRoute(
     folderId: String,
     folderTitle: String,
-    onMediaClick: (MediaItem) -> Unit,
+    onMediaClick: (MediaItem, List<String>?) -> Unit,
     onBackClick: () -> Unit,
-    onPlayAsAudio: (MediaItem) -> Unit = {},
+    onPlayAsAudio: (MediaItem, List<String>?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     viewModel: FolderViewModel = hiltViewModel(),
 ) {
@@ -223,9 +249,17 @@ fun FolderRoute(
         viewModel.setFolderId(folderId)
     }
 
+    // Every folder reuses this composable and its saveable state, so the scroll position would
+    // otherwise carry over from the last folder opened. Keying on the folder id gives each
+    // folder its own position and drops the previous one.
+    val gridState = rememberSaveable(folderId, saver = LazyGridState.Saver) {
+        LazyGridState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
+
     val items by viewModel.items.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val positions by viewModel.positions.collectAsStateWithLifecycle()
+    // Read positions per item so a position update recomposes only the affected row.
+    val positions = viewModel.positions.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -247,14 +281,15 @@ fun FolderRoute(
         isLoading = isLoading,
         positions = positions,
         playlists = playlists,
-        onMediaClick = onMediaClick,
-        onPlayAsAudio = onPlayAsAudio,
+        onMediaClick = { item -> onMediaClick(item, items.map { it.id }) },
+        onPlayAsAudio = { item -> onPlayAsAudio(item, items.map { it.id }) },
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, mediaItems ->
-            mediaItems.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+            viewModel.addMultipleToPlaylist(playlist.id, mediaItems.map { it.id })
         },
-        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onCreatePlaylistAndAdd = { title, items -> viewModel.createPlaylistWithMedia(title, items.map { it.id }) },
         onPlayQueue = viewModel::playQueue,
+        gridState = gridState,
         onDeleteMedia = { item ->
             pendingDeleteItems = listOf(item)
             viewModel.deleteMediaItem(
@@ -293,14 +328,15 @@ fun FolderScreen(
     onDeleteMedia: (MediaItem) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    positions: Map<String, PlaybackPosition> = emptyMap(),
+    positions: State<Map<String, PlaybackPosition>>,
     playlists: List<Playlist> = emptyList(),
     onPlayAsAudio: (MediaItem) -> Unit = {},
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
-    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
     var actionSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -341,7 +377,7 @@ fun FolderScreen(
                 selectedItemIds = emptySet()
             },
             onCreatePlaylist = { name ->
-                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                onCreatePlaylistAndAdd(name, targetItems)
                 batchPlaylistTargetItems = null
                 selectedItemIds = emptySet()
             },
@@ -357,18 +393,14 @@ fun FolderScreen(
                 playlistTargetItem = null
             },
             onCreatePlaylist = { name ->
-                onCreatePlaylistAndAdd(name, target)
+                onCreatePlaylistAndAdd(name, listOf(target))
                 playlistTargetItem = null
             },
             onDismiss = { playlistTargetItem = null },
         )
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(LumioTheme.colors.background),
-    ) {
+    LumioScreen(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
         if (selectedItemIds.isNotEmpty()) {
             MultiSelectTopBar(
@@ -392,52 +424,16 @@ fun FolderScreen(
                     selectedItemIds = emptySet()
                 },
             )
-        } else if (isSearchActive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { isSearchActive = false; searchQuery = "" }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Close search",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search in $folderTitle...", style = LumioTheme.typography.bodyMedium) },
-                    singleLine = true,
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear",
-                                    tint = LumioTheme.colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    },
-                    shape = LumioTheme.customShapes.pill,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LumioTheme.colors.primary,
-                        unfocusedBorderColor = LumioTheme.colors.outlineVariant,
-                        focusedContainerColor = LumioTheme.colors.surfaceContainer,
-                        unfocusedContainerColor = LumioTheme.colors.surfaceContainer,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-            }
         } else {
             LumioTopBar(
                 title = folderTitle,
                 subtitle = if (isLoading) "Loading..." else "${items.size} items",
                 onBackClick = onBackClick,
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onSearchActiveChange = { isSearchActive = it },
+                searchPlaceholder = "Search in $folderTitle...",
                 actions = {
                     IconButton(onClick = { isSearchActive = true }) {
                         Icon(
@@ -497,6 +493,9 @@ fun FolderScreen(
             }
         }
 
+        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomListPadding = 16.dp + LumioTheme.miniPlayerPadding + navBarInset
+
         if (isLoading) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
@@ -504,7 +503,7 @@ fun FolderScreen(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,
                     top = 4.dp,
-                    bottom = 168.dp,
+                    bottom = bottomListPadding,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
@@ -528,11 +527,12 @@ fun FolderScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
+                state = gridState,
                 contentPadding = PaddingValues(
                     start = LumioTheme.spacing.marginMobile,
                     end = LumioTheme.spacing.marginMobile,
                     top = 4.dp,
-                    bottom = 168.dp,
+                    bottom = bottomListPadding,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
@@ -554,7 +554,7 @@ fun FolderScreen(
                             selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
                         },
                         isSelected = item.id in selectedItemIds,
-                        position = positions[item.id] ?: positions[item.path],
+                        position = positions.value[item.id] ?: positions.value[item.path],
                         format = CardFormat.LANDSCAPE,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -563,25 +563,29 @@ fun FolderScreen(
         }
     }
 
-        MultiSelectBottomDock(
-            selectedCount = selectedItemIds.size,
-            onShare = {
-                val selected = items.filter { it.id in selectedItemIds }
-                shareMediaItems(context, selected)
-                selectedItemIds = emptySet()
-            },
-            onAddToPlaylist = {
-                batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
-            },
-            onDelete = {
-                val selected = items.filter { it.id in selectedItemIds }
-                onDeleteMediaItems(selected)
-                selectedItemIds = emptySet()
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 76.dp),
-        )
+        AnimatedVisibility(
+            visible = selectedItemIds.isNotEmpty(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            LumioSelectionBottomBar(
+                selectedCount = selectedItemIds.size,
+                onShare = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    shareMediaItems(context, selected)
+                    selectedItemIds = emptySet()
+                },
+                onAddToPlaylist = {
+                    batchPlaylistTargetItems = items.filter { it.id in selectedItemIds }
+                },
+                onDelete = {
+                    val selected = items.filter { it.id in selectedItemIds }
+                    onDeleteMediaItems(selected)
+                    selectedItemIds = emptySet()
+                },
+            )
+        }
     }
 
     actionSheetItem?.let { item ->
@@ -592,14 +596,24 @@ fun FolderScreen(
                 actionSheetItem = null
                 onMediaClick(item)
             },
-            onPlayAsAudio = {
+            onPlayAsAudio = if (!item.isAudio) {
+                {
+                    actionSheetItem = null
+                    onPlayAsAudio(item)
+                }
+            } else null,
+            onShare = {
                 actionSheetItem = null
-                onPlayAsAudio(item)
+                shareMediaItems(context, listOf(item))
             },
             onAddToPlaylist = {
                 val target = actionSheetItem
                 actionSheetItem = null
                 playlistTargetItem = target
+            },
+            onOpenWith = {
+                actionSheetItem = null
+                org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onDetails = { },
             onDelete = {

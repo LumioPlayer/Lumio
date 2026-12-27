@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.nio.charset.Charset
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -17,6 +18,7 @@ enum class StreamProtocol {
     RTSP,
     SMB,
     WEBDAV,
+    M3U_PLAYLIST,
     LOCAL_FILE,
 }
 
@@ -38,6 +40,9 @@ data class StreamValidationResult(
     val supportsRangeRequests: Boolean = true,
     val contentLength: Long = -1L,
     val errorMessage: String? = null,
+    val isPlaylist: Boolean = false,
+    val channelCount: Int = 0,
+    val playlist: org.lumio.core.model.media.M3uPlaylist? = null,
 )
 
 @Singleton
@@ -46,6 +51,7 @@ class MediaSourceProvider @Inject constructor() {
     fun detectProtocol(uri: String): StreamProtocol {
         val clean = uri.substringBefore('?')
         return when {
+            clean.endsWith(".m3u", ignoreCase = true) || uri.contains(".m3u?", ignoreCase = true) -> StreamProtocol.M3U_PLAYLIST
             uri.startsWith("webdav://", ignoreCase = true) || uri.startsWith("webdavs://", ignoreCase = true) -> StreamProtocol.WEBDAV
             uri.startsWith("smb://", ignoreCase = true) -> StreamProtocol.SMB
             uri.startsWith("rtsp://", ignoreCase = true) -> StreamProtocol.RTSP
@@ -113,6 +119,7 @@ class MediaSourceProvider @Inject constructor() {
     fun detectMimeFromUrl(url: String): String {
         val clean = url.substringBefore('?').lowercase()
         return when {
+            clean.endsWith(".m3u") -> "application/x-mpegURL"
             clean.endsWith(".m3u8") || url.contains(".m3u8") -> "application/x-mpegURL"
             clean.endsWith(".mpd") || url.contains(".mpd") -> "application/dash+xml"
             clean.endsWith(".mp4") || clean.endsWith(".m4v") -> "video/mp4"
@@ -126,6 +133,32 @@ class MediaSourceProvider @Inject constructor() {
             clean.startsWith("rtsp://") -> "application/x-rtsp"
             else -> "video/*"
         }
+    }
+
+    suspend fun parsePlaylistFromUrl(url: String): org.lumio.core.model.media.M3uPlaylist = withContext(Dispatchers.IO) {
+        try {
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12_000
+                readTimeout = 15_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Mozilla/5.0 Lumio/1.0 IPTV")
+            }
+            val charset = runCatching {
+                val ct = connection.contentType ?: ""
+                val cs = ct.substringAfter("charset=", "").substringBefore(';').trim()
+                if (cs.isNotBlank()) Charset.forName(cs) else Charsets.UTF_8
+            }.getOrDefault(Charsets.UTF_8)
+
+            val content = connection.inputStream.bufferedReader(charset).use { it.readText() }
+            connection.disconnect()
+            M3uParser.parse(content, baseUrl = url)
+        } catch (_: Exception) {
+            org.lumio.core.model.media.M3uPlaylist(title = extractTitleFromUrl(url), channels = emptyList())
+        }
+    }
+
+    fun parsePlaylist(content: String, baseUrl: String? = null): org.lumio.core.model.media.M3uPlaylist {
+        return M3uParser.parse(content, baseUrl)
     }
 
     /**
@@ -241,6 +274,18 @@ class MediaSourceProvider @Inject constructor() {
                     mimeType = detectMimeFromUrl(normalizedUri),
                 )
             }
+            StreamProtocol.M3U_PLAYLIST -> {
+                NetworkStreamInfo(
+                    resolvedUri = normalizedUri,
+                    protocol = StreamProtocol.M3U_PLAYLIST,
+                    headers = mapOf(
+                        "Icy-MetaData" to "1",
+                        "Accept" to "*/*",
+                        "User-Agent" to "Mozilla/5.0 Lumio/1.0 IPTV",
+                    ),
+                    mimeType = "application/x-mpegURL",
+                )
+            }
             StreamProtocol.LOCAL_FILE -> {
                 NetworkStreamInfo(
                     resolvedUri = normalizedUri,
@@ -257,8 +302,34 @@ class MediaSourceProvider @Inject constructor() {
      */
     suspend fun inspectAndResolveStream(rawUrl: String): StreamValidationResult = withContext(Dispatchers.IO) {
         val normalized = normalizeDirectDownloadUrl(rawUrl)
+        if (detectProtocol(normalized) == StreamProtocol.M3U_PLAYLIST || normalized.substringBefore('?').endsWith(".m3u", ignoreCase = true)) {
+            val playlist = parsePlaylistFromUrl(normalized)
+            if (playlist.channels.isNotEmpty()) {
+                val firstChannel = playlist.channels.first()
+                return@withContext StreamValidationResult(
+                    isValid = true,
+                    directStreamUri = firstChannel.streamUrl,
+                    title = firstChannel.title.ifBlank { playlist.title },
+                    mimeType = detectMimeFromUrl(firstChannel.streamUrl),
+                    supportsRangeRequests = false,
+                    contentLength = -1L,
+                    isPlaylist = true,
+                    channelCount = playlist.channels.size,
+                    playlist = playlist,
+                )
+            }
+        }
+
         if (!normalized.startsWith("http://", ignoreCase = true) && !normalized.startsWith("https://", ignoreCase = true)) {
             val proto = detectProtocol(normalized)
+            if (proto == StreamProtocol.SMB) {
+                return@withContext StreamValidationResult(
+                    isValid = false,
+                    directStreamUri = normalized,
+                    title = extractTitleFromUrl(normalized),
+                    errorMessage = "SMB network streaming is currently unsupported. Please use HTTP, HLS, WebDAV, or RTSP.",
+                )
+            }
             return@withContext StreamValidationResult(
                 isValid = true,
                 directStreamUri = normalized,
@@ -312,6 +383,23 @@ class MediaSourceProvider @Inject constructor() {
                         location
                     } else {
                         URI(currentUrl).resolve(location).toString()
+                    }
+                    if (detectProtocol(currentUrl) == StreamProtocol.M3U_PLAYLIST || currentUrl.substringBefore('?').endsWith(".m3u", ignoreCase = true)) {
+                        val playlist = parsePlaylistFromUrl(currentUrl)
+                        if (playlist.channels.isNotEmpty()) {
+                            val firstChannel = playlist.channels.first()
+                            return@withContext StreamValidationResult(
+                                isValid = true,
+                                directStreamUri = firstChannel.streamUrl,
+                                title = firstChannel.title.ifBlank { playlist.title },
+                                mimeType = detectMimeFromUrl(firstChannel.streamUrl),
+                                supportsRangeRequests = false,
+                                contentLength = -1L,
+                                isPlaylist = true,
+                                channelCount = playlist.channels.size,
+                                playlist = playlist,
+                            )
+                        }
                     }
                     redirectCount++
                     continue

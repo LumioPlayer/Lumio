@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,14 +30,16 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +51,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import org.lumio.core.common.util.CountLabel
 import org.lumio.core.common.util.TimeFormatter
 import org.lumio.core.designsystem.theme.LumioTheme
+import org.lumio.core.designsystem.theme.LumioMotion
+import org.lumio.core.designsystem.theme.tactilePressEffect
 import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
@@ -57,7 +64,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return ""
     val kb = bytes / 1024.0
     val mb = kb / 1024.0
@@ -74,9 +81,10 @@ private val dateFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
 }
 
-private fun formatDate(timestamp: Long): String {
+internal fun formatDate(timestamp: Long): String {
     if (timestamp <= 0) return ""
-    return dateFormatThreadLocal.get()?.format(Date(timestamp)) ?: ""
+    val millis = if (timestamp < 1000000000000L) timestamp * 1000L else timestamp
+    return dateFormatThreadLocal.get()?.format(Date(millis)) ?: ""
 }
 
 /**
@@ -95,23 +103,12 @@ fun MediaListItem(
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "mediaListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(if (mediaItem.isAudio) Modifier.height(56.dp) else Modifier)
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .then(
                 if (isSelected) {
                     Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
@@ -123,31 +120,92 @@ fun MediaListItem(
                 onClick = { onClick(mediaItem) },
                 onLongClick = onLongClick?.let { { it(mediaItem) } },
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (mediaItem.isAudio) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Thumbnail Container
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            modifier = Modifier.size(46.dp),
+        val isNew = mediaItem.isNew && progress < 0.02f
+        val hasSubtitles = mediaItem.hasSubtitles || position?.subtitleTrackId != null
+
+        // Thumbnail Container: 16:9 for video, 1:1 for audio
+        val thumbnailShape = if (mediaItem.isVideo) LumioTheme.customShapes.control else RoundedCornerShape(8.dp)
+        Box(
+            modifier = (if (mediaItem.isVideo) Modifier.size(width = 68.dp, height = 42.dp) else Modifier.size(48.dp))
+                .clip(thumbnailShape)
+                .then(if (isSelected) Modifier.border(1.5.dp, LumioTheme.colors.primary, thumbnailShape) else Modifier),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+            var isImageLoaded by remember(model) { mutableStateOf(false) }
+
+            if (!isImageLoaded) {
                 MediaArtworkPlaceholder(
                     mediaItem = mediaItem,
                     modifier = Modifier.fillMaxSize(),
                     isCompact = true,
                 )
+            }
 
-                val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
-                if (model != null) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = mediaItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+            if (model != null) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val request = remember(model, mediaItem.isVideo) {
+                    val builder = coil.request.ImageRequest.Builder(context)
+                        .data(model)
+                        .allowHardware(true)
+                        .crossfade(false)
+                    if (mediaItem.isVideo) {
+                        builder.size(176, 100)
+                    } else {
+                        builder.size(124, 124)
+                    }
+                    builder.build()
                 }
+                AsyncImage(
+                    model = request,
+                    contentDescription = mediaItem.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onState = { state ->
+                        isImageLoaded = state is AsyncImagePainter.State.Success
+                    },
+                )
+            }
+
+            if (isNew) {
+                Text(
+                    text = "NEW",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 7.5.sp,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(2.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFFFF2A6D))
+                        .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                )
+            }
+
+            if (hasSubtitles && !mediaItem.isAudio) {
+                val srtShape = RoundedCornerShape(2.dp)
+                Text(
+                    text = "SRT",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 7.5.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(2.5.dp)
+                        .clip(srtShape)
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), srtShape)
+                        .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                )
+            }
 
                 if (progress > 0f) {
                     LinearProgressIndicator(
@@ -177,47 +235,84 @@ fun MediaListItem(
                     }
                 }
             }
-        }
 
         Spacer(modifier = Modifier.width(14.dp))
 
-        // Title & Subtitle
+        // Title & Subtitle / MX Player Pills
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = mediaItem.title,
-                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyMedium.copy(fontWeight = if (mediaItem.isAudio) FontWeight.Bold else FontWeight.Normal),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            val subtitle = buildString {
-                mediaItem.artist?.let { append(it) }
-                if (mediaItem.durationMs > 0) {
-                    if (isNotEmpty()) append(" • ")
-                    append(TimeFormatter.formatDuration(mediaItem.durationMs))
+            Spacer(modifier = Modifier.height(3.dp))
+            if (mediaItem.isVideo && LumioTheme.showTechnicalBadges) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (mediaItem.sizeBytes > 0) {
+                        val badgeShape = RoundedCornerShape(3.dp)
+                        Text(
+                            text = mediaItem.formattedFileSize,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                    if (mediaItem.addedAt > 0) {
+                        val badgeShape = RoundedCornerShape(3.dp)
+                        Text(
+                            text = mediaItem.formattedDate,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
                 }
-            }.ifBlank {
-                if (mediaItem.isVideo) "Video" else "Audio Track"
+            } else {
+                val subtitle = buildString {
+                    mediaItem.artist?.let { append(it) }
+                    if (mediaItem.durationMs > 0) {
+                        if (isNotEmpty()) append(" • ")
+                        append(mediaItem.formattedDuration)
+                    }
+                }.ifBlank { "Audio Track" }
+                Text(
+                    text = subtitle,
+                    style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = subtitle,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
 
         Spacer(modifier = Modifier.width(8.dp))
 
         if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "Options",
                     tint = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -240,23 +335,11 @@ fun MediaDetailedListItem(
 ) {
     val progress = position?.progressPercentage?.let { it / 100f } ?: 0f
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "mediaDetailedListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .then(
                 if (isSelected) {
                     Modifier.background(LumioTheme.colors.primaryContainer.copy(alpha = 0.35f))
@@ -271,35 +354,113 @@ fun MediaDetailedListItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Larger Thumbnail
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = if (isSelected) BorderStroke(1.5.dp, LumioTheme.colors.primary) else null,
-            modifier = Modifier.size(62.dp),
+        val isNew = mediaItem.isNew && progress < 0.02f
+        val hasSubtitles = mediaItem.hasSubtitles || position?.subtitleTrackId != null
+
+        // Larger Thumbnail (16:9 for video, 1:1 for audio)
+        val thumbnailShape = LumioTheme.customShapes.control
+        Box(
+            modifier = (if (mediaItem.isVideo) Modifier.size(width = 88.dp, height = 52.dp) else Modifier.size(62.dp))
+                .clip(thumbnailShape)
+                .then(if (isSelected) Modifier.border(1.5.dp, LumioTheme.colors.primary, thumbnailShape) else Modifier),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
+            var isImageLoaded by remember(model) { mutableStateOf(false) }
+
+            if (!isImageLoaded) {
                 MediaArtworkPlaceholder(
                     mediaItem = mediaItem,
                     modifier = Modifier.fillMaxSize(),
                     isCompact = true,
                 )
+            }
 
-                val model = mediaItem.uri.ifBlank { mediaItem.path }.takeIf { it.isNotBlank() }
-                if (model != null) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = mediaItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+            if (model != null) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val request = remember(model, mediaItem.isVideo) {
+                    val builder = coil.request.ImageRequest.Builder(context)
+                        .data(model)
+                        .allowHardware(true)
+                        .crossfade(false)
+                    if (mediaItem.isVideo) {
+                        builder.size(176, 100)
+                    } else {
+                        builder.size(124, 124)
+                    }
+                    builder.build()
                 }
+                AsyncImage(
+                    model = request,
+                    contentDescription = mediaItem.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onState = { state ->
+                        isImageLoaded = state is AsyncImagePainter.State.Success
+                    },
+                )
+            }
+
+            if (isNew) {
+                Text(
+                    text = "NEW",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.5.sp,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(3.5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(0xFFFF2A6D))
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                )
+            }
+
+            if (hasSubtitles && !mediaItem.isAudio) {
+                val srtShape = RoundedCornerShape(3.dp)
+                Text(
+                    text = "SRT",
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(3.5.dp)
+                        .clip(srtShape)
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), srtShape)
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                )
+            }
+
+            if (mediaItem.isVideo && mediaItem.durationMs > 0) {
+                Text(
+                    text = mediaItem.formattedDuration,
+                    style = LumioTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.5.dp)
+                        .clip(LumioTheme.customShapes.indicator)
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
 
                 if (progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.dp)
+                            .height(2.5.dp)
                             .align(Alignment.BottomCenter),
                         color = LumioTheme.colors.primary,
                         trackColor = Color.Black.copy(alpha = 0.5f),
@@ -322,102 +483,131 @@ fun MediaDetailedListItem(
                     }
                 }
             }
-        }
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = mediaItem.title,
-                    style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LumioTheme.colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-
-                // Format badge (e.g. FLAC, MP3, 1080p, MP4)
-                val formatBadge = when {
-                    !mediaItem.formattedResolution.isNullOrBlank() -> mediaItem.formattedResolution
-                    !mediaItem.container.isNullOrBlank() -> mediaItem.container?.uppercase()
-                    mediaItem.path.contains(".") -> mediaItem.path.substringAfterLast(".").uppercase().take(4)
-                    else -> null
-                }
-                if (formatBadge != null) {
-                    Surface(
-                        shape = LumioTheme.customShapes.indicator,
-                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 2.dp),
-                    ) {
-                        Text(
-                            text = formatBadge,
-                            style = LumioTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            val artistAlbum = remember(mediaItem.id, mediaItem.artist, mediaItem.album) {
-                buildString {
-                    mediaItem.artist?.let { append(it) }
-                    if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
-                        append(" • ")
-                    }
-                    mediaItem.album?.let { append(it) }
-                }.ifBlank {
-                    if (mediaItem.isVideo) "Video" else "Audio Track"
-                }
-            }
-
             Text(
-                text = artistAlbum,
-                style = LumioTheme.typography.bodySmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                text = mediaItem.title,
+                style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
+                color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // Metadata row: size • date • duration
-            val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
-                val metaParts = mutableListOf<String>()
-                if (mediaItem.sizeBytes > 0) metaParts.add(formatBytes(mediaItem.sizeBytes))
-                if (mediaItem.addedAt > 0) metaParts.add(formatDate(mediaItem.addedAt))
-                if (mediaItem.durationMs > 0) metaParts.add(TimeFormatter.formatDuration(mediaItem.durationMs))
-                metaParts.joinToString("  •  ")
-            }
+            if (mediaItem.isVideo && LumioTheme.showTechnicalBadges) {
+                // MX Player Style: File Size & Date in sleek rectangular pills
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (mediaItem.sizeBytes > 0) {
+                        val badgeShape = RoundedCornerShape(4.dp)
+                        Text(
+                            text = mediaItem.formattedFileSize,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
 
-            if (metaFormatted.isNotEmpty()) {
+                    if (mediaItem.addedAt > 0) {
+                        val badgeShape = RoundedCornerShape(4.dp)
+                        Text(
+                            text = mediaItem.formattedDate,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LumioTheme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .border(0.5.dp, LumioTheme.colors.outlineVariant.copy(alpha = 0.35f), badgeShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+
+                    val res = mediaItem.formattedResolution
+                    if (!res.isNullOrBlank()) {
+                        val resShape = RoundedCornerShape(4.dp)
+                        Text(
+                            text = res,
+                            style = LumioTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LumioTheme.colors.primary,
+                            modifier = Modifier
+                                .clip(resShape)
+                                .background(LumioTheme.colors.primaryContainer.copy(alpha = 0.40f))
+                                .border(0.5.dp, LumioTheme.colors.primary.copy(alpha = 0.35f), resShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            } else {
+                val artistAlbum = remember(mediaItem.id, mediaItem.artist, mediaItem.album) {
+                    buildString {
+                        mediaItem.artist?.let { append(it) }
+                        if (!mediaItem.artist.isNullOrBlank() && !mediaItem.album.isNullOrBlank()) {
+                            append(" • ")
+                        }
+                        mediaItem.album?.let { append(it) }
+                    }.ifBlank { "Audio Track" }
+                }
+
                 Text(
-                    text = metaFormatted,
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.outline,
+                    text = artistAlbum,
+                    style = LumioTheme.typography.bodySmall,
+                    color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+
+                Spacer(modifier = Modifier.height(3.dp))
+
+                val metaFormatted = remember(mediaItem.id, mediaItem.sizeBytes, mediaItem.addedAt, mediaItem.durationMs) {
+                    val metaParts = mutableListOf<String>()
+                    if (mediaItem.sizeBytes > 0) metaParts.add(mediaItem.formattedFileSize)
+                    if (mediaItem.addedAt > 0) metaParts.add(mediaItem.formattedDate)
+                    if (mediaItem.durationMs > 0) metaParts.add(mediaItem.formattedDuration)
+                    metaParts.joinToString("  •  ")
+                }
+
+                if (metaFormatted.isNotEmpty()) {
+                    Text(
+                        text = metaFormatted,
+                        style = LumioTheme.typography.labelSmall,
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.width(8.dp))
 
         if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "Options",
                     tint = LumioTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -434,23 +624,11 @@ fun FolderListItem(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "folderListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -459,28 +637,22 @@ fun FolderListItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = null,
-            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.5f),
-            modifier = Modifier.size(44.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = getFolderCategoryIcon(folder.name),
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        }
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = LumioTheme.folderColor ?: LumioTheme.colors.onSurfaceVariant,
+            modifier = Modifier.size(28.dp),
+        )
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = folder.name,
-                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                ),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -488,7 +660,7 @@ fun FolderListItem(
             Spacer(modifier = Modifier.height(2.dp))
             val relativePath = folder.path.substringAfter("/storage/emulated/0/").ifBlank { "" }
             val subtext = buildString {
-                if (folder.itemCount > 0) append("${folder.itemCount} ${if (folder.itemCount == 1) "item" else "items"}")
+                if (folder.itemCount > 0) append(CountLabel.items(folder.itemCount))
                 if (relativePath.isNotBlank() && relativePath != folder.name) {
                     if (isNotEmpty()) append(" • ")
                     append(relativePath)
@@ -496,8 +668,11 @@ fun FolderListItem(
             }.ifBlank { "Folder" }
             Text(
                 text = subtext,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                style = LumioTheme.typography.bodySmall.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -506,8 +681,8 @@ fun FolderListItem(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
             contentDescription = null,
-            tint = LumioTheme.colors.outline.copy(alpha = 0.6f),
-            modifier = Modifier.size(14.dp),
+            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.3f),
+            modifier = Modifier.size(12.dp),
         )
     }
 }
@@ -522,23 +697,11 @@ fun FolderDetailedListItem(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "folderDetailedListItemScale",
-    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tactilePressEffect(interactionSource, pressedScale = LumioMotion.ItemPressScale)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -547,28 +710,22 @@ fun FolderDetailedListItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = LumioTheme.customShapes.control,
-            border = null,
-            color = LumioTheme.colors.primaryContainer.copy(alpha = 0.6f),
-            modifier = Modifier.size(54.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = getFolderCategoryIcon(folder.name),
-                    contentDescription = null,
-                    tint = LumioTheme.colors.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = LumioTheme.folderColor ?: LumioTheme.colors.onSurfaceVariant,
+            modifier = Modifier.size(32.dp),
+        )
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = folder.name,
-                style = LumioTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = LumioTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                ),
                 color = LumioTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -576,8 +733,11 @@ fun FolderDetailedListItem(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = folder.path,
-                style = LumioTheme.typography.labelSmall,
-                color = LumioTheme.colors.onSurfaceVariant,
+                style = LumioTheme.typography.bodySmall.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.75f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -587,15 +747,17 @@ fun FolderDetailedListItem(
                     if (folder.itemCount > 0) append("${folder.itemCount} items")
                     if (folder.totalSizeBytes > 0) {
                         if (isNotEmpty()) append("  •  ")
-                        append(formatBytes(folder.totalSizeBytes))
+                        append(folder.formattedSize)
                     }
                 }
             }
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.outline,
+                    style = LumioTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                    ),
+                    color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.55f),
                 )
             }
         }
@@ -603,8 +765,8 @@ fun FolderDetailedListItem(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
             contentDescription = null,
-            tint = LumioTheme.colors.outline.copy(alpha = 0.6f),
-            modifier = Modifier.size(14.dp),
+            tint = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.3f),
+            modifier = Modifier.size(12.dp),
         )
     }
 }

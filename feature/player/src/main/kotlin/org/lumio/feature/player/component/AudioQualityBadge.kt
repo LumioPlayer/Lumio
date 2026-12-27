@@ -1,10 +1,7 @@
 package org.lumio.feature.player.component
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,13 +11,11 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -39,59 +34,18 @@ fun AudioQualityBadge(
 ) {
     val haptic = LocalHapticFeedback.current
 
-    val (badgeBg, contentColor, icon) = when (qualityInfo.tier) {
-        AudioQualityTier.HI_RES_LOSSLESS -> {
-            val bg = Brush.horizontalGradient(
-                colors = listOf(
-                    Color(0xFFF59E0B).copy(alpha = 0.20f),
-                    Color(0xFFD97706).copy(alpha = 0.15f),
-                ),
-            )
-            val textCol = Color(0xFFFBBF24)
-            val ic = Icons.Default.AutoAwesome
-            Triple(bg, textCol, ic)
-        }
-        AudioQualityTier.LOSSLESS -> {
-            val bg = Brush.horizontalGradient(
-                colors = listOf(
-                    Color(0xFF06B6D4).copy(alpha = 0.18f),
-                    Color(0xFF0891B2).copy(alpha = 0.14f),
-                ),
-            )
-            val textCol = Color(0xFF22D3EE)
-            val ic = Icons.Default.GraphicEq
-            Triple(bg, textCol, ic)
-        }
-        AudioQualityTier.HIGH_QUALITY -> {
-            val bg = Brush.horizontalGradient(
-                colors = listOf(
-                    LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.75f),
-                    LumioTheme.colors.surfaceContainerHighest.copy(alpha = 0.75f),
-                ),
-            )
-            val textCol = LumioTheme.colors.onSurface
-            val ic = Icons.Default.HighQuality
-            Triple(bg, textCol, ic)
-        }
-        AudioQualityTier.STANDARD -> {
-            val bg = Brush.horizontalGradient(
-                colors = listOf(
-                    LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.70f),
-                    LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.70f),
-                ),
-            )
-            val textCol = LumioTheme.colors.onSurfaceVariant
-            val ic = Icons.Default.GraphicEq
-            Triple(bg, textCol, ic)
-        }
+    val (contentColor, icon) = when (qualityInfo.tier) {
+        AudioQualityTier.HI_RES_LOSSLESS -> Pair(Color(0xFFFBBF24), Icons.Default.AutoAwesome)
+        AudioQualityTier.LOSSLESS -> Pair(Color(0xFF22D3EE), Icons.Default.GraphicEq)
+        AudioQualityTier.HIGH_QUALITY -> Pair(LumioTheme.colors.onSurfaceVariant, Icons.Default.HighQuality)
+        AudioQualityTier.STANDARD -> Pair(LumioTheme.colors.onSurfaceVariant, Icons.Default.GraphicEq)
     }
 
-    Surface(
-        shape = LumioTheme.customShapes.pill,
-        border = null,
-        color = Color.Transparent,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
-            .clip(LumioTheme.customShapes.pill)
+            .clip(RoundedCornerShape(4.dp))
             .then(
                 if (onClick != null) {
                     Modifier.clickable {
@@ -101,36 +55,23 @@ fun AudioQualityBadge(
                 } else {
                     Modifier
                 },
-            ),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .background(badgeBg)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = qualityInfo.fullSummary.uppercase(),
-                    style = LumioTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                    ),
-                    color = contentColor,
-                    maxLines = 1,
-                )
-            }
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(
+            text = qualityInfo.fullSummary.uppercase(),
+            style = LumioTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp,
+            ),
+            color = contentColor,
+            maxLines = 1,
+        )
     }
 }
-
-private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

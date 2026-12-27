@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -164,67 +167,6 @@ fun SearchSkeleton(
 }
 
 @Composable
-fun HomeSkeleton(
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        // Hero Skeleton
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(190.dp)
-                .lumioPlaceholder(shape = RoundedCornerShape(16.dp)),
-        )
-
-        // Rail 1 Skeleton
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .width(130.dp)
-                    .height(18.dp)
-                    .lumioPlaceholder(shape = RoundedCornerShape(4.dp)),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(4) {
-                    MediaCardSkeleton(format = CardFormat.LANDSCAPE)
-                }
-            }
-        }
-
-        // Rail 2 Skeleton
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .width(110.dp)
-                    .height(18.dp)
-                    .lumioPlaceholder(shape = RoundedCornerShape(4.dp)),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(4) {
-                    MediaCardSkeleton(format = CardFormat.SQUARE)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun FolderCardSkeleton(
     modifier: Modifier = Modifier,
 ) {
@@ -286,11 +228,13 @@ fun FoldersSkeleton(
     viewMode: String = "GRID",
     modifier: Modifier = Modifier,
 ) {
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPaddingDp = 16.dp + LumioTheme.miniPlayerPadding + navBarInset
     when (viewMode) {
         "LIST", "DETAILED" -> {
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 80.dp),
+                contentPadding = PaddingValues(bottom = listBottomPaddingDp),
             ) {
                 item {
                     Box(
@@ -309,7 +253,7 @@ fun FoldersSkeleton(
         else -> {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 150.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = listBottomPaddingDp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = modifier.fillMaxSize(),

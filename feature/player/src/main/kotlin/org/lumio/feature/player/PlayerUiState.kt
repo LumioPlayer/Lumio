@@ -21,6 +21,7 @@ enum class ActiveSheet {
     AUDIO_TRACKS,
     SUBTITLE_TRACKS,
     SUBTITLE_STYLES,
+    ONLINE_SUBTITLES,
     SPEED,
     ASPECT_RATIO,
     SLEEP_TIMER,
@@ -31,6 +32,12 @@ enum class ActiveSheet {
     DECODER,
     MORE_OPTIONS,
     AUDIO_OUTPUT,
+    CHANNELS,
+}
+
+enum class SyncAdjustmentMode {
+    AUDIO,
+    SUBTITLE,
 }
 
 @Immutable
@@ -49,7 +56,7 @@ data class PlayerUiState(
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
     val error: PlaybackError? = null,
     val brightnessPercent: Float? = null,
-    val currentBrightness: Float = 0.5f,
+    val currentBrightness: Float? = null,
     val volumePercent: Float? = null,
     val currentVolume: Float = 0.5f,
     val seekPreviewPosition: Duration? = null,
@@ -72,7 +79,12 @@ data class PlayerUiState(
     val systemVolume: Float = 0.5f,
     val isMuted: Boolean = false,
     val equalizerState: org.lumio.core.platform.audio.EqualizerState = org.lumio.core.platform.audio.EqualizerState(),
-    val decoderPriority: org.lumio.core.model.playback.DecoderPriority = org.lumio.core.model.playback.DecoderPriority.AUTO,
+    /** The decoding mode the user requested. */
+    val decoderPriority: org.lumio.core.model.playback.DecoderPriority = org.lumio.core.model.playback.DecoderPriority.Default,
+    /** What is actually decoding video (differs from [decoderPriority] after a fallback). */
+    val activeDecoder: org.lumio.core.model.playback.ActiveDecoder? = null,
+    /** Changes whenever the video surface must be recreated; the video view is keyed on it. */
+    val videoSurfaceGeneration: Int = 0,
     val videoWidth: Int? = null,
     val videoHeight: Int? = null,
     val videoRotation: Int? = null,
@@ -84,10 +96,12 @@ data class PlayerUiState(
     val subtitleStyle: org.lumio.feature.player.model.SubtitleStyleConfig = org.lumio.feature.player.model.SubtitleStyleConfig(),
     val subtitleDelayMs: Long = 0L,
     val audioDelayMs: Long = 0L,
+    val activeSyncMode: SyncAdjustmentMode? = null,
     val subtitleSpeed: Float = 1.0f,
     val activeExternalSubtitleUri: String? = null,
     val activeExternalSubtitleName: String? = null,
     val activeSubtitleCueText: String? = null,
+    val activeSubtitleCueBitmap: android.graphics.Bitmap? = null,
     val activeSecondarySubtitleCueText: String? = null,
     val selectedSecondarySubtitleTrackId: String? = null,
     val isExternalSubtitleActive: Boolean = false,
@@ -111,10 +125,21 @@ data class PlayerUiState(
     val onlineSubtitles: List<org.lumio.media.subtitles.RemoteSubtitle> = emptyList(),
     val isSearchingOnlineSubtitles: Boolean = false,
     val onlineSubtitlesError: String? = null,
+    val isExternalDisplayConnected: Boolean = false,
+    val externalDisplayName: String? = null,
+    val isCastConnected: Boolean = false,
+    val castDeviceName: String? = null,
+    val isCastingMedia: Boolean = false,
+    val isRemotePlaying: Boolean = false,
+    val isRemoteBuffering: Boolean = false,
 ) {
     val isPlaying: Boolean
-        get() = (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
-            (playbackState is PlaybackState.Buffering && playWhenReady)
+        get() = if (isCastingMedia) {
+            isRemotePlaying
+        } else {
+            (playbackState as? PlaybackState.Ready)?.isPlaying == true ||
+                (playbackState is PlaybackState.Buffering && playWhenReady)
+        }
 
     val isBuffering: Boolean
         get() = playbackState is PlaybackState.Buffering

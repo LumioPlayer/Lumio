@@ -25,3 +25,19 @@
 
 # Keep Data Models in :core:model
 -keep class org.lumio.core.model.** { *; }
+
+# Google Cast Framework OptionsProvider
+-keep class org.lumio.player.cast.LumioCastOptionsProvider { *; }
+-keep class * implements com.google.android.gms.cast.framework.OptionsProvider { *; }
+
+# Native Decoders
+-keep class org.lumio.native.ffmpeg.** { *; }
+-keep class org.jellyfin.media3.** { *; }
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
+
+# Keep Media3 playback engine implementation, service, and internal processors
+-keep class org.lumio.media.playback.media3.** { *; }
+-keep interface org.lumio.media.playback.media3.** { *; }
+-dontwarn org.lumio.media.playback.media3.**
+
+

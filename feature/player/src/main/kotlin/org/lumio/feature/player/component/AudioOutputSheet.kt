@@ -123,7 +123,7 @@ import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.TrackInfo
 import org.lumio.feature.player.PlayerUiState
 import org.lumio.feature.player.VideoResizeMode
-
+import androidx.compose.ui.platform.LocalConfiguration
 
 @Composable
 fun AudioOutputSheet(
@@ -131,82 +131,107 @@ fun AudioOutputSheet(
     onSelectDevice: (org.lumio.core.platform.audio.AudioOutputDevice) -> Unit,
     onOpenSoundSettings: () -> Unit,
     onDismiss: () -> Unit,
+    mediaItem: MediaItem? = null,
     modifier: Modifier = Modifier,
 ) {
-    LumioBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        Column(
+    val activePalette = rememberArtworkPalette(mediaItem?.let { it.uri.ifBlank { it.path } })
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val effectiveMaxHeight = (screenHeightDp * 0.90f).dp
+
+    LumioBottomSheet(
+        onDismissRequest = onDismiss,
+        maxHeight = effectiveMaxHeight,
+        dragHandle = null,
+        containerColor = LumioTheme.colors.surfaceContainerLowest,
+        modifier = modifier,
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = LumioTheme.spacing.space8),
-        ) {
-            LumioSheetHeader(
-                title = "Audio Output",
-                subtitle = "Choose device for sound playback",
-                icon = Icons.AutoMirrored.Filled.VolumeUp,
-            )
-
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
-
-            if (devices.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Default audio device active",
-                        style = LumioTheme.typography.bodyMedium,
-                        color = LumioTheme.colors.onSurfaceVariant,
-                    )
-                }
-            } else {
-                devices.forEach { device ->
-                    val icon = when (device.type) {
-                        org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> Icons.AutoMirrored.Filled.VolumeUp
-                        org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> Icons.Default.Headphones
-                        org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> Icons.Default.Bluetooth
-                        org.lumio.core.platform.audio.AudioDeviceType.USB -> Icons.Default.Usb
-                        else -> Icons.Default.Speaker
-                    }
-                    val typeLabel = when (device.type) {
-                        org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> "Phone Speaker"
-                        org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> "Wired Headphones / Headset"
-                        org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> "Bluetooth Audio Device"
-                        org.lumio.core.platform.audio.AudioDeviceType.USB -> "USB Audio Output"
-                        else -> "Audio Output"
-                    }
-                    LumioSheetTile(
-                        title = device.name,
-                        subtitle = typeLabel,
-                        leadingIcon = icon,
-                        isSelected = device.isSelected,
-                        onClick = {
-                            onSelectDevice(device)
-                        },
-                    )
-                }
-            }
-
-            androidx.compose.material3.HorizontalDivider(
-                modifier = Modifier.padding(
-                    horizontal = LumioTheme.spacing.marginMobile,
-                    vertical = LumioTheme.spacing.space8,
+                .weight(1f, fill = false)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to activePalette.dominantColor.copy(alpha = 0.25f),
+                        0.30f to activePalette.dominantColor.copy(alpha = 0.08f),
+                        0.65f to Color.Transparent,
+                        1.0f to Color.Transparent,
+                    ),
                 ),
-                color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
-            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = LumioTheme.spacing.space8),
+            ) {
+                LumioSheetHeader(
+                    title = "Audio Output",
+                    subtitle = "Choose device for sound playback",
+                    icon = Icons.Default.Headphones,
+                )
 
-            LumioSheetTile(
-                title = "System Sound Settings",
-                subtitle = "Open Android sound & Bluetooth preferences",
-                leadingIcon = Icons.Default.Settings,
-                onClick = {
-                    onDismiss()
-                    onOpenSoundSettings()
-                },
-            )
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space12))
 
-            Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+                if (devices.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Default audio device active",
+                            style = LumioTheme.typography.bodyMedium,
+                            color = LumioTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    devices.forEach { device ->
+                        val icon = when (device.type) {
+                            org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> Icons.AutoMirrored.Filled.VolumeUp
+                            org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> Icons.Default.Headphones
+                            org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> Icons.Default.Bluetooth
+                            org.lumio.core.platform.audio.AudioDeviceType.USB -> Icons.Default.Usb
+                            else -> Icons.Default.Speaker
+                        }
+                        val typeLabel = when (device.type) {
+                            org.lumio.core.platform.audio.AudioDeviceType.SPEAKER -> "Phone Speaker"
+                            org.lumio.core.platform.audio.AudioDeviceType.WIRED_HEADPHONES -> "Wired Headphones / Headset"
+                            org.lumio.core.platform.audio.AudioDeviceType.BLUETOOTH -> "Bluetooth Audio Device"
+                            org.lumio.core.platform.audio.AudioDeviceType.USB -> "USB Audio Output"
+                            else -> "Audio Output"
+                        }
+                        LumioSheetTile(
+                            title = device.name,
+                            subtitle = typeLabel,
+                            leadingIcon = icon,
+                            isSelected = device.isSelected,
+                            onClick = {
+                                onSelectDevice(device)
+                            },
+                        )
+                    }
+                }
+
+                androidx.compose.material3.HorizontalDivider(
+                    modifier = Modifier.padding(
+                        horizontal = LumioTheme.spacing.marginMobile,
+                        vertical = LumioTheme.spacing.space8,
+                    ),
+                    color = LumioTheme.colors.outlineVariant.copy(alpha = 0.3f),
+                )
+
+                LumioSheetTile(
+                    title = "System Sound Settings",
+                    subtitle = "Open Android sound & Bluetooth preferences",
+                    leadingIcon = Icons.Default.Settings,
+                    onClick = {
+                        onDismiss()
+                        onOpenSoundSettings()
+                    },
+                )
+
+                Spacer(modifier = Modifier.height(LumioTheme.spacing.space16))
+            }
         }
     }
 }

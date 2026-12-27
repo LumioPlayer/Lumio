@@ -32,10 +32,13 @@ class OpenSubtitlesService @Inject constructor() {
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val json = Json { ignoreUnknownKeys = true }
 
+    var userApiKey: String? = null
+
     suspend fun search(
         query: String? = null,
         movieHash: String? = null,
         language: String = "en",
+        apiKey: String? = userApiKey,
     ): Result<List<RemoteSubtitle>> = withContext(ioDispatcher) {
         try {
             val queryParams = mutableListOf<String>()
@@ -45,7 +48,9 @@ class OpenSubtitlesService @Inject constructor() {
             if (!query.isNullOrBlank()) {
                 queryParams.add("query=${URLEncoder.encode(query, "UTF-8")}")
             }
-            queryParams.add("languages=${URLEncoder.encode(language, "UTF-8")}")
+            if (!language.isNullOrBlank()) {
+                queryParams.add("languages=${URLEncoder.encode(language, "UTF-8")}")
+            }
 
             if (queryParams.isEmpty()) {
                 return@withContext Result.success(emptyList())
@@ -57,15 +62,23 @@ class OpenSubtitlesService @Inject constructor() {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "LumioPlayer v1.0.0")
                 setRequestProperty("Accept", "application/json")
+                val key = apiKey ?: System.getProperty("OPENSUBTITLES_API_KEY")
+                if (!key.isNullOrBlank()) {
+                    setRequestProperty("Api-Key", key)
+                }
                 connectTimeout = 8000
                 readTimeout = 8000
             }
 
             val statusCode = connection.responseCode
             if (statusCode !in 200..299) {
-                return@withContext Result.failure(
-                    Exception("OpenSubtitles API error (HTTP $statusCode: ${connection.responseMessage})"),
-                )
+                val errorMsg = when (statusCode) {
+                    401, 403 -> "OpenSubtitles API key required or invalid (HTTP $statusCode). Configure an OpenSubtitles API key."
+                    406 -> "OpenSubtitles format not acceptable (HTTP $statusCode)."
+                    429 -> "OpenSubtitles rate limit exceeded. Please try again later."
+                    else -> "OpenSubtitles API error (HTTP $statusCode: ${connection.responseMessage})"
+                }
+                return@withContext Result.failure(Exception(errorMsg))
             }
 
             val responseBody = connection.inputStream.bufferedReader().use { it.readText() }
@@ -118,6 +131,7 @@ class OpenSubtitlesService @Inject constructor() {
     suspend fun downloadSubtitle(
         downloadUrl: String,
         destinationFile: File,
+        apiKey: String? = userApiKey,
     ): Result<File> = withContext(ioDispatcher) {
         try {
             destinationFile.parentFile?.mkdirs()
@@ -125,6 +139,10 @@ class OpenSubtitlesService @Inject constructor() {
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "LumioPlayer v1.0.0")
+                val key = apiKey ?: System.getProperty("OPENSUBTITLES_API_KEY")
+                if (!key.isNullOrBlank()) {
+                    setRequestProperty("Api-Key", key)
+                }
                 connectTimeout = 10000
                 readTimeout = 10000
             }

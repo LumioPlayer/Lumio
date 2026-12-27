@@ -30,12 +30,6 @@ class SettingsViewModel @Inject constructor(
         initialValue = UserPreferences(),
     )
 
-    val trashItems: StateFlow<List<MediaItem>> = mediaRepository.getTrashItems().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
-
     private val _storageAudit = MutableStateFlow<StorageAuditResult?>(null)
     val storageAudit: StateFlow<StorageAuditResult?> = _storageAudit.asStateFlow()
 
@@ -61,6 +55,12 @@ class SettingsViewModel @Inject constructor(
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch {
             userDataRepository.setDynamicColor(enabled)
+        }
+    }
+
+    fun setStrictDecoding(enabled: Boolean) {
+        viewModelScope.launch {
+            userDataRepository.setStrictDecoding(enabled)
         }
     }
 
@@ -177,27 +177,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _isRescanning.value = true
             try {
-                mediaRepository.rescanMedia()
+                mediaRepository.rescanMedia(force = true)
                 _actionFeedback.value = "Media library scan completed"
             } catch (e: Exception) {
                 _actionFeedback.value = "Failed to rescan: ${e.message}"
             } finally {
                 _isRescanning.value = false
             }
-        }
-    }
-
-    fun restoreFromTrash(item: MediaItem) {
-        viewModelScope.launch {
-            mediaRepository.restoreFromTrash(item.id)
-            _actionFeedback.value = "Restored '${item.title}' to library"
-        }
-    }
-
-    fun emptyTrash() {
-        viewModelScope.launch {
-            mediaRepository.emptyTrash()
-            _actionFeedback.value = "Trash emptied permanently"
         }
     }
 

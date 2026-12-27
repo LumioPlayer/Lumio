@@ -66,7 +66,6 @@ include(":feature:diagnostics")
 
 // Native modules
 include(":native:ffmpeg")
-include(":native:libass")
 
 // Benchmarking
 include(":benchmark")

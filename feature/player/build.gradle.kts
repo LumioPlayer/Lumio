@@ -15,6 +15,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation(project(":core:logging"))
     implementation(project(":core:platform"))
     implementation(project(":core:coroutine"))
     implementation(project(":data:repository"))

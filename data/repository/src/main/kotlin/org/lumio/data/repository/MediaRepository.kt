@@ -22,20 +22,26 @@ interface MediaRepository {
     fun getAllPlaybackPositions(): Flow<Map<String, PlaybackPosition>>
     suspend fun savePlaybackPosition(position: PlaybackPosition)
     suspend fun clearPlaybackPosition(mediaItemId: String)
+    suspend fun updateLastPlayed(mediaItemId: String, timestamp: Long = System.currentTimeMillis()) {}
     suspend fun deleteMediaItem(id: String)
+    suspend fun deleteMediaItemFromDatabaseOnly(id: String)
     suspend fun toggleFavorite(mediaItemId: String)
-    suspend fun rescanMedia()
+    suspend fun rescanMedia(force: Boolean = false)
     suspend fun clearWatchHistory()
     suspend fun removeWatchHistoryItem(mediaItemId: String)
 
     fun getPlaylists(): Flow<List<Playlist>>
     fun getPlaylist(id: String): Flow<Playlist?>
     suspend fun createPlaylist(title: String, description: String? = null): String
+    suspend fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>, description: String? = null): String
+    suspend fun renamePlaylist(id: String, newTitle: String)
     suspend fun deletePlaylist(id: String)
     suspend fun addMediaToPlaylist(playlistId: String, mediaItemId: String)
+    suspend fun addMediaListToPlaylist(playlistId: String, mediaItemIds: List<String>)
     suspend fun removeMediaFromPlaylist(playlistId: String, mediaItemId: String)
     suspend fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int)
     fun getPlaylistItems(playlistId: String): Flow<List<MediaItem>>
+    suspend fun importM3uPlaylist(title: String, m3uContent: String): String = ""
 
     // Trash (7-day safety net)
     fun getTrashItems(): Flow<List<MediaItem>>

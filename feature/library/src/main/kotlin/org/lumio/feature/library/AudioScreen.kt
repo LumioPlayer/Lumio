@@ -5,12 +5,37 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.lumio.core.designsystem.component.topbar.MultiSelectTopBar
 import org.lumio.core.designsystem.component.topbar.MultiSelectBottomDock
+import org.lumio.core.designsystem.component.topbar.LumioSelectionBottomBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import org.lumio.core.designsystem.component.topbar.TranslucentStatusBarScrim
+import org.lumio.core.designsystem.component.topbar.rememberScrollDrivenBarState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,10 +62,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -58,6 +86,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +98,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -77,30 +107,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.card.CardFormat
-import org.lumio.core.designsystem.component.card.FolderCard
-import org.lumio.core.designsystem.component.card.FolderDetailedListItem
-import org.lumio.core.designsystem.component.card.FolderListItem
+import org.lumio.core.designsystem.component.chip.LumioSegmentedControl
 import org.lumio.core.designsystem.component.card.MediaCard
 import org.lumio.core.designsystem.component.card.MediaDetailedListItem
 import org.lumio.core.designsystem.component.card.MediaListItem
 import org.lumio.core.designsystem.component.sheet.AddToPlaylistBottomSheet
 import org.lumio.core.designsystem.component.sheet.MediaActionBottomSheet
 import org.lumio.core.designsystem.component.state.EmptyState
-import org.lumio.core.designsystem.component.state.FoldersSkeleton
 import org.lumio.core.designsystem.component.state.MediaListItemSkeleton
 import org.lumio.core.designsystem.component.topbar.LumioTopBar
+import org.lumio.core.designsystem.theme.LumioMotion
 import org.lumio.core.designsystem.theme.LumioTheme
-import org.lumio.core.model.media.Folder
 import org.lumio.core.model.media.MediaItem
 import org.lumio.core.model.playback.PlaybackPosition
 import org.lumio.core.model.playlist.Playlist
@@ -112,6 +141,7 @@ import org.lumio.media.playback.api.PlaybackEngine
 import kotlin.time.Duration
 import java.io.File
 import javax.inject.Inject
+import org.lumio.core.common.util.CountLabel
 
 data class AlbumItem(
     val name: String,
@@ -159,32 +189,13 @@ class AudioViewModel @Inject constructor(
     val allSongs: StateFlow<List<MediaItem>> = mediaRepository.getAllMedia()
         .map { list -> list.filter { it.isAudio } }
         .onEach { _isLoading.value = false }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = initialSongs,
         )
-
-    val audioFolders: StateFlow<List<Folder>> = combine(
-        allSongs,
-        mediaRepository.getFolders(),
-    ) { songs, folders ->
-        val audioFolderPaths = songs.mapNotNull {
-            val path = it.path.ifBlank { it.uri }
-            File(path).parent
-        }.toSet()
-        folders.filter { folder ->
-            folder.path in audioFolderPaths || songs.any { it.path.startsWith(folder.path) }
-        }.map { folder ->
-            val previews = songs.filter { it.folderId == folder.id || it.path.startsWith(folder.path) }
-                .take(3).map { it.uri.ifBlank { it.path } }
-            folder.copy(previewUris = previews)
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
 
     val albums: StateFlow<List<AlbumItem>> = allSongs.map { songs ->
         songs.groupBy { it.album?.takeIf { a -> a.isNotBlank() } ?: "Unknown Album" }
@@ -197,11 +208,14 @@ class AudioViewModel @Inject constructor(
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
 
     val artists: StateFlow<List<ArtistItem>> = allSongs.map { songs ->
         songs.groupBy { it.artist?.takeIf { a -> a.isNotBlank() } ?: "Unknown Artist" }
@@ -213,11 +227,14 @@ class AudioViewModel @Inject constructor(
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
 
     val viewMode: StateFlow<String> = userDataRepository.userPreferences
         .map { it.library.musicViewMode }
@@ -226,19 +243,6 @@ class AudioViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = userDataRepository.getCachedPreferences().library.musicViewMode,
         )
-
-    val hiResCount: StateFlow<Int> = allSongs.map { songs ->
-        songs.count {
-            val ext = it.path.substringAfterLast('.', "").lowercase()
-            val isLosslessExt = ext in setOf("flac", "wav", "alac", "aiff", "dsd")
-            val isHighBitrate = (it.bitrate ?: 0) >= 320000
-            isLosslessExt || isHighBitrate
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = 0,
-    )
 
     fun selectCategory(category: String) {
         _selectedCategory.value = category
@@ -285,10 +289,21 @@ class AudioViewModel @Inject constructor(
         }
     }
 
+    fun addMultipleToPlaylist(playlistId: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.addMediaListToPlaylist(playlistId, mediaItemIds)
+        }
+    }
+
     fun createPlaylistAndAddMedia(title: String, mediaItemId: String) {
         viewModelScope.launch {
-            val playlistId = mediaRepository.createPlaylist(title)
-            mediaRepository.addMediaToPlaylist(playlistId, mediaItemId)
+            mediaRepository.createPlaylistWithMedia(title, listOf(mediaItemId))
+        }
+    }
+
+    fun createPlaylistWithMedia(title: String, mediaItemIds: List<String>) {
+        viewModelScope.launch {
+            mediaRepository.createPlaylistWithMedia(title, mediaItemIds)
         }
     }
 
@@ -317,36 +332,36 @@ class AudioViewModel @Inject constructor(
 
     fun onConsentDeleteSuccess(itemId: String) {
         viewModelScope.launch {
-            mediaRepository.deleteMediaItem(itemId)
+            mediaRepository.deleteMediaItemFromDatabaseOnly(itemId)
         }
     }
 
     fun onConsentDeleteSuccess(itemIds: List<String>) {
         viewModelScope.launch {
-            itemIds.forEach { mediaRepository.deleteMediaItem(it) }
+            itemIds.forEach { mediaRepository.deleteMediaItemFromDatabaseOnly(it) }
         }
     }
 }
 
 @Composable
 fun AudioRoute(
+    fromFolders: Boolean = false,
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
+    onStreamClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    onScrollBarsVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AudioViewModel = hiltViewModel(),
 ) {
     val songs by viewModel.allSongs.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
-    val audioFolders by viewModel.audioFolders.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val hiResCount by viewModel.hiResCount.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -362,29 +377,29 @@ fun AudioRoute(
     }
 
     AudioScreen(
+        fromFolders = fromFolders,
         songs = songs,
         albums = albums,
         artists = artists,
-        folders = audioFolders,
         playlists = playlists,
         categories = viewModel.categories,
         selectedCategory = selectedCategory,
         viewMode = viewMode,
         isLoading = isLoading,
-        hiResCount = hiResCount,
         onCategorySelect = viewModel::selectCategory,
         onViewModeChange = viewModel::setViewMode,
         onMediaClick = onMediaClick,
-        onFolderClick = onFolderClick,
         onSearchClick = onSearchClick,
         onSettingsClick = onSettingsClick,
+        onStreamClick = onStreamClick,
         onMediaDetailsClick = onMediaDetailsClick,
         onSelectionModeActiveChanged = onSelectionModeActiveChanged,
+        onScrollBarsVisibilityChanged = onScrollBarsVisibilityChanged,
         onAddToPlaylist = { playlist, item -> viewModel.addMediaToPlaylist(playlist.id, item.id) },
         onAddMultipleToPlaylist = { playlist, items ->
-            items.forEach { viewModel.addMediaToPlaylist(playlist.id, it.id) }
+            viewModel.addMultipleToPlaylist(playlist.id, items.map { it.id })
         },
-        onCreatePlaylistAndAdd = { title, item -> viewModel.createPlaylistAndAddMedia(title, item.id) },
+        onCreatePlaylistAndAdd = { title, items -> viewModel.createPlaylistWithMedia(title, items.map { it.id }) },
         onPlayQueue = viewModel::playQueue,
         onDeleteMediaItem = { item ->
             pendingDeleteItems = listOf(item)
@@ -408,12 +423,11 @@ fun AudioRoute(
     )
 }
 
-@Deprecated("Use AudioRoute instead", ReplaceWith("AudioRoute(onMediaClick, onFolderClick, onSearchClick, onSettingsClick, onMediaDetailsClick, onSelectionModeActiveChanged, modifier, viewModel)"))
+@Deprecated("Use AudioRoute instead", ReplaceWith("AudioRoute(onMediaClick, onSearchClick, onSettingsClick, onMediaDetailsClick, onSelectionModeActiveChanged, modifier, viewModel)"))
 @Composable
 fun MusicRoute(
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
     onMediaDetailsClick: (MediaItem) -> Unit = {},
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
@@ -421,7 +435,6 @@ fun MusicRoute(
     viewModel: AudioViewModel = hiltViewModel(),
 ) = AudioRoute(
     onMediaClick = onMediaClick,
-    onFolderClick = onFolderClick,
     onSearchClick = onSearchClick,
     onSettingsClick = onSettingsClick,
     onMediaDetailsClick = onMediaDetailsClick,
@@ -432,44 +445,60 @@ fun MusicRoute(
 
 @Composable
 fun AudioScreen(
+    fromFolders: Boolean = false,
     songs: List<MediaItem>,
     albums: List<AlbumItem>,
     artists: List<ArtistItem>,
-    folders: List<Folder>,
     playlists: List<Playlist> = emptyList(),
     categories: List<String>,
     selectedCategory: String,
     viewMode: String,
     isLoading: Boolean,
-    hiResCount: Int,
     onCategorySelect: (String) -> Unit,
     onViewModeChange: (String) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
-    onFolderClick: (Folder) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (String?) -> Unit,
     onSettingsClick: () -> Unit,
+    onStreamClick: () -> Unit = {},
     onMediaDetailsClick: (MediaItem) -> Unit,
     onSelectionModeActiveChanged: (Boolean) -> Unit = {},
+    onScrollBarsVisibilityChanged: (Boolean) -> Unit = {},
     onDeleteMediaItem: (MediaItem) -> Unit,
     onDeleteMediaItems: (List<MediaItem>) -> Unit = {},
     onAddToPlaylist: (Playlist, MediaItem) -> Unit = { _, _ -> },
     onAddMultipleToPlaylist: (Playlist, List<MediaItem>) -> Unit = { _, _ -> },
-    onCreatePlaylistAndAdd: (String, MediaItem) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, List<MediaItem>) -> Unit = { _, _ -> },
     onPlayQueue: (List<MediaItem>, Int, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val streamsIconOffsetX = remember(fromFolders) {
+        Animatable(if (fromFolders) -48f else 0f)
+    }
+    LaunchedEffect(fromFolders) {
+        if (fromFolders) {
+            streamsIconOffsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 260f, dampingRatio = Spring.DampingRatioNoBouncy),
+            )
+        }
+    }
     var activeBottomSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     var playlistTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var selectedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var batchPlaylistTargetItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var activeAlbumDetail by remember { mutableStateOf<AlbumItem?>(null) }
     var activeArtistDetail by remember { mutableStateOf<ArtistItem?>(null) }
+    val albumsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val artistsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val artistsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val songsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val songsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val context = LocalContext.current
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
     // Dialog state for Rename
     var renameDialogItem by remember { mutableStateOf<MediaItem?>(null) }
-    var renameInputText by remember { mutableStateOf("") }
+    var renameInputText by rememberSaveable { mutableStateOf("") }
     var pendingRenameItem by remember { mutableStateOf<Pair<MediaItem, String>?>(null) }
 
     val renameConsentLauncher = rememberLauncherForActivityResult(
@@ -490,15 +519,92 @@ fun AudioScreen(
     }
 
     val isSelectionActive = selectedItemIds.isNotEmpty()
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val isAtTop by remember(selectedCategory, viewMode) {
+        derivedStateOf {
+            when (selectedCategory) {
+                "Albums" -> albumsGridState.firstVisibleItemIndex == 0 && albumsGridState.firstVisibleItemScrollOffset == 0
+                "Artists" -> artistsListState.firstVisibleItemIndex == 0 && artistsListState.firstVisibleItemScrollOffset == 0
+                else -> if (viewMode == "GRID") {
+                    songsGridState.firstVisibleItemIndex == 0 && songsGridState.firstVisibleItemScrollOffset == 0
+                } else {
+                    songsListState.firstVisibleItemIndex == 0 && songsListState.firstVisibleItemScrollOffset == 0
+                }
+            }
+        }
+    }
+    val isScrolled by remember(selectedCategory, viewMode) {
+        derivedStateOf {
+            when (selectedCategory) {
+                "Albums" -> albumsGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemScrollOffset > 0
+                "Artists" -> artistsListState.firstVisibleItemIndex > 0 || artistsListState.firstVisibleItemScrollOffset > 0
+                else -> if (viewMode == "GRID") {
+                    songsGridState.firstVisibleItemIndex > 0 || songsGridState.firstVisibleItemScrollOffset > 0
+                } else {
+                    songsListState.firstVisibleItemIndex > 0 || songsListState.firstVisibleItemScrollOffset > 0
+                }
+            }
+        }
+    }
+
+    val scrollDrivenState = rememberScrollDrivenBarState(
+        forceVisible = isAtTop || isSelectionActive || isSearchActive,
+        onVisibilityChange = onScrollBarsVisibilityChanged,
+    )
+
+    LaunchedEffect(selectedCategory) {
+        scrollDrivenState.showBars()
+    }
+
+    val displayedSongs = remember(songs, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            songs.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    (it.artist?.contains(q, ignoreCase = true) == true) ||
+                    (it.album?.contains(q, ignoreCase = true) == true)
+            }
+        } else {
+            songs
+        }
+    }
+    val displayedAlbums = remember(albums, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            albums.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    (it.artist?.contains(q, ignoreCase = true) == true)
+            }
+        } else {
+            albums
+        }
+    }
+    val displayedArtists = remember(artists, isSearchActive, searchQuery) {
+        if (isSearchActive && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim()
+            artists.filter {
+                it.name.contains(q, ignoreCase = true)
+            }
+        } else {
+            artists
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(isSelectionActive) {
         onSelectionModeActiveChanged(isSelectionActive)
     }
 
-    BackHandler(enabled = selectedItemIds.isNotEmpty() || activeAlbumDetail != null || activeArtistDetail != null) {
+    BackHandler(enabled = selectedItemIds.isNotEmpty() || activeAlbumDetail != null || activeArtistDetail != null || isSearchActive) {
         when {
+            selectedItemIds.isNotEmpty() -> selectedItemIds = emptySet()
+            isSearchActive -> {
+                isSearchActive = false
+                searchQuery = ""
+            }
             activeAlbumDetail != null -> activeAlbumDetail = null
             activeArtistDetail != null -> activeArtistDetail = null
-            else -> selectedItemIds = emptySet()
         }
     }
 
@@ -569,7 +675,7 @@ fun AudioScreen(
                 selectedItemIds = emptySet()
             },
             onCreatePlaylist = { name ->
-                targetItems.forEach { onCreatePlaylistAndAdd(name, it) }
+                onCreatePlaylistAndAdd(name, targetItems)
                 batchPlaylistTargetItems = null
                 selectedItemIds = emptySet()
             },
@@ -585,7 +691,7 @@ fun AudioScreen(
                 playlistTargetItem = null
             },
             onCreatePlaylist = { name ->
-                onCreatePlaylistAndAdd(name, target)
+                onCreatePlaylistAndAdd(name, listOf(target))
                 playlistTargetItem = null
             },
             onDismiss = { playlistTargetItem = null },
@@ -600,20 +706,30 @@ fun AudioScreen(
                 activeBottomSheetItem = null
                 onMediaClick(item)
             },
-            onAddToPlaylist = {
-                val target = activeBottomSheetItem
+            onShare = {
                 activeBottomSheetItem = null
-                playlistTargetItem = target
+                shareMediaItems(context, listOf(item))
+            },
+            onAddToPlaylist = {
+                activeBottomSheetItem = null
+                playlistTargetItem = item
+            },
+            onRename = {
+                activeBottomSheetItem = null
+                renameDialogItem = item
+                renameInputText = item.title
+            },
+            onOpenWith = {
+                activeBottomSheetItem = null
+                org.lumio.core.platform.storage.FileOperationsHelper.openMediaWith(context, item)
             },
             onDelete = {
-                val target = activeBottomSheetItem
                 activeBottomSheetItem = null
-                if (target != null) onDeleteMediaItem(target)
+                onDeleteMediaItem(item)
             },
             onDetails = {
-                val target = activeBottomSheetItem
                 activeBottomSheetItem = null
-                if (target != null) onMediaDetailsClick(target)
+                onMediaDetailsClick(item)
             },
         )
     }
@@ -648,9 +764,18 @@ fun AudioScreen(
                             modifier = Modifier.size(32.dp),
                         )
                         if (album.coverUri != null) {
+                            val context = LocalContext.current
+                            val albumImageRequest = remember(album.coverUri) {
+                                coil.request.ImageRequest.Builder(context)
+                                    .data(album.coverUri)
+                                    .size(160, 160)
+                                    .allowHardware(true)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = album.coverUri,
-                                contentDescription = null,
+                                model = albumImageRequest,
+                                contentDescription = album.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -670,7 +795,7 @@ fun AudioScreen(
                         Text(
                             text = "${album.artist ?: "Unknown Artist"} • ${album.tracks.size} tracks",
                             style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
+                            color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -687,10 +812,9 @@ fun AudioScreen(
                 ) {
                     Button(
                         onClick = {
-                            val first = album.tracks.firstOrNull() ?: return@Button
+                            if (album.tracks.isEmpty()) return@Button
                             activeAlbumDetail = null
                             onPlayQueue(album.tracks, 0, false)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
@@ -702,10 +826,9 @@ fun AudioScreen(
 
                     OutlinedButton(
                         onClick = {
-                            val first = album.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            if (album.tracks.isEmpty()) return@OutlinedButton
                             activeAlbumDetail = null
                             onPlayQueue(album.tracks, 0, true)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -728,7 +851,6 @@ fun AudioScreen(
                             onClick = {
                                 activeAlbumDetail = null
                                 onPlayQueue(album.tracks, index, false)
-                                onMediaClick(track)
                             },
                         )
                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
@@ -768,9 +890,18 @@ fun AudioScreen(
                             modifier = Modifier.size(32.dp),
                         )
                         if (artist.coverUri != null) {
+                            val context = LocalContext.current
+                            val artistImageRequest = remember(artist.coverUri) {
+                                coil.request.ImageRequest.Builder(context)
+                                    .data(artist.coverUri)
+                                    .size(160, 160)
+                                    .allowHardware(true)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = artist.coverUri,
-                                contentDescription = null,
+                                model = artistImageRequest,
+                                contentDescription = artist.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -790,7 +921,7 @@ fun AudioScreen(
                         Text(
                             text = "${artist.tracks.size} tracks",
                             style = LumioTheme.typography.bodySmall,
-                            color = LumioTheme.colors.onSurfaceVariant,
+                            color = LumioTheme.colors.onSurface.copy(alpha = 0.85f),
                         )
                     }
                 }
@@ -805,10 +936,9 @@ fun AudioScreen(
                 ) {
                     Button(
                         onClick = {
-                            val first = artist.tracks.firstOrNull() ?: return@Button
+                            if (artist.tracks.isEmpty()) return@Button
                             activeArtistDetail = null
                             onPlayQueue(artist.tracks, 0, false)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = LumioTheme.colors.primary),
@@ -820,10 +950,9 @@ fun AudioScreen(
 
                     OutlinedButton(
                         onClick = {
-                            val first = artist.tracks.shuffled().firstOrNull() ?: return@OutlinedButton
+                            if (artist.tracks.isEmpty()) return@OutlinedButton
                             activeArtistDetail = null
                             onPlayQueue(artist.tracks, 0, true)
-                            onMediaClick(first)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -846,7 +975,6 @@ fun AudioScreen(
                             onClick = {
                                 activeArtistDetail = null
                                 onPlayQueue(artist.tracks, index, false)
-                                onMediaClick(track)
                             },
                         )
                         HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.15f), thickness = 0.5.dp)
@@ -856,15 +984,455 @@ fun AudioScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-        if (selectedItemIds.isNotEmpty()) {
-            MultiSelectTopBar(
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val density = LocalDensity.current
+    var topAssemblyHeightPx by remember { mutableFloatStateOf(0f) }
+
+    val isTopAssemblyVisible = scrollDrivenState.isBarsVisible || isSelectionActive || isSearchActive || searchQuery.isNotBlank()
+    val topAssemblyTranslationY by animateFloatAsState(
+        targetValue = if (isTopAssemblyVisible) 0f else -topAssemblyHeightPx,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "audioTopAssemblyTranslation",
+    )
+
+    val fallbackTopPadding: androidx.compose.ui.unit.Dp = if (isSelectionActive) {
+        statusBarTopDp + 64.dp
+    } else if (selectedCategory == "All Tracks") {
+        statusBarTopDp + 168.dp
+    } else {
+        statusBarTopDp + 120.dp
+    }
+    val topContentPadding: androidx.compose.ui.unit.Dp = if (topAssemblyHeightPx > 0f) with(density) { topAssemblyHeightPx.toDp() } else fallbackTopPadding
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPaddingDp = 16.dp + LumioTheme.miniPlayerPadding + navBarInset + 120.dp
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollDrivenState.nestedScrollConnection),
+    ) {
+        // Layer 1: Full-screen scrollable content
+        if (isLoading && displayedSongs.isEmpty()) {
+            MediaListItemSkeleton(modifier = Modifier.padding(top = topContentPadding))
+        } else {
+            when (selectedCategory) {
+                "Albums" -> {
+                    if (displayedAlbums.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No albums matching '$searchQuery'" else "No audio albums found on this device."
+                        EmptyState(
+                            title = "No Albums",
+                            description = emptySub,
+                            modifier = Modifier.padding(top = topContentPadding),
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            state = albumsGridState,
+                            columns = GridCells.Adaptive(150.dp),
+                            contentPadding = PaddingValues(
+                                start = LumioTheme.spacing.marginMobile,
+                                end = LumioTheme.spacing.marginMobile,
+                                top = topContentPadding + 8.dp,
+                                bottom = listBottomPaddingDp,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(displayedAlbums, key = { "${it.name}_${it.artist.orEmpty()}" }, contentType = { "album_card" }) { album ->
+                                AlbumCard(
+                                    album = album,
+                                    onClick = { activeAlbumDetail = album },
+                                )
+                            }
+                        }
+                    }
+                }
+                "Artists" -> {
+                    if (displayedArtists.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No artists matching '$searchQuery'" else "No artists found in audio library."
+                        EmptyState(
+                            title = "No Artists",
+                            description = emptySub,
+                            modifier = Modifier.padding(top = topContentPadding),
+                        )
+                    } else {
+                        LazyColumn(
+                            state = artistsListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = topContentPadding, bottom = listBottomPaddingDp),
+                        ) {
+                            items(displayedArtists, key = { it.name }, contentType = { "artist_card" }) { artist ->
+                                ArtistListItem(
+                                    artist = artist,
+                                    onClick = { activeArtistDetail = artist },
+                                )
+                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    // "All Tracks"
+                    if (displayedSongs.isEmpty()) {
+                        val emptySub = if (isSearchActive && searchQuery.isNotBlank()) "No tracks matching '$searchQuery'" else "No playable audio tracks found on this device."
+                        EmptyState(
+                            title = "No Audio Found",
+                            description = emptySub,
+                            modifier = Modifier.padding(top = topContentPadding),
+                        )
+                    } else {
+                        when (viewMode) {
+                            "GRID" -> {
+                                LazyVerticalGrid(
+                                    state = songsGridState,
+                                    columns = GridCells.Adaptive(150.dp),
+                                    contentPadding = PaddingValues(
+                                        start = LumioTheme.spacing.marginMobile,
+                                        end = LumioTheme.spacing.marginMobile,
+                                        top = topContentPadding + 8.dp,
+                                        bottom = listBottomPaddingDp,
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
+                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(displayedSongs, key = { it.id }, contentType = { "song_item" }) { item ->
+                                        MediaCard(
+                                            mediaItem = item,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            format = CardFormat.SQUARE,
+                                        )
+                                    }
+                                }
+                            }
+                            "DETAILED" -> {
+                                LazyColumn(
+                                    state = songsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(top = topContentPadding, bottom = listBottomPaddingDp),
+                                ) {
+                                    items(displayedSongs, key = { it.id }, contentType = { "song_detailed_item" }) { item ->
+                                        MediaDetailedListItem(
+                                            mediaItem = item,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            onMoreClick = { activeBottomSheetItem = item },
+                                        )
+                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                    }
+                                }
+                            }
+                            else -> {
+                                LazyColumn(
+                                    state = songsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(top = topContentPadding, bottom = listBottomPaddingDp),
+                                ) {
+                                    items(displayedSongs, key = { it.id }, contentType = { "song_card" }) { item ->
+                                        MediaListItem(
+                                            mediaItem = item,
+                                            onClick = { clickedItem ->
+                                                if (selectedItemIds.isNotEmpty()) {
+                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
+                                                } else {
+                                                    val index = displayedSongs.indexOfFirst { it.id == clickedItem.id }
+                                                    onPlayQueue(displayedSongs, if (index >= 0) index else 0, false)
+                                                }
+                                            },
+                                            onLongClick = { longClickedItem ->
+                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
+                                            },
+                                            isSelected = item.id in selectedItemIds,
+                                            onMoreClick = { activeBottomSheetItem = item },
+                                        )
+                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Layer 2: Top assembly overlay (TopBar + SegmentedControl + Action Bar push together)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .graphicsLayer { translationY = topAssemblyTranslationY }
+                .background(LumioTheme.colors.background)
+                .onGloballyPositioned { coordinates ->
+                    if (coordinates.size.height > 0) {
+                        topAssemblyHeightPx = coordinates.size.height.toFloat()
+                    }
+                },
+        ) {
+            if (isSelectionActive) {
+                MultiSelectTopBar(
+                    selectedCount = selectedItemIds.size,
+                    totalCount = songs.size,
+                    onClearSelection = { selectedItemIds = emptySet() },
+                    onToggleSelectAll = {
+                        selectedItemIds = if (selectedItemIds.size == songs.size) emptySet() else songs.map { it.id }.toSet()
+                    },
+                    onShare = {
+                        val selected = songs.filter { it.id in selectedItemIds }
+                        shareMediaItems(context, selected)
+                        selectedItemIds = emptySet()
+                    },
+                    onAddToPlaylist = {
+                        batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
+                    },
+                    onDelete = {
+                        val selected = songs.filter { it.id in selectedItemIds }
+                        onDeleteMediaItems(selected)
+                        selectedItemIds = emptySet()
+                    },
+                )
+            } else {
+                LumioTopBar(
+                    title = "Audio",
+                    subtitle = "${songs.size} tracks",
+                    isSearchActive = isSearchActive,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    onSearchActiveChange = { isSearchActive = it },
+                    searchPlaceholder = "Search tracks, albums, artists...",
+                    onSearchImeAction = {
+                        if (searchQuery.isNotBlank()) {
+                            onSearchClick(searchQuery)
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onStreamClick,
+                            modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = "Network Streams",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { isSearchActive = true },
+                            modifier = Modifier.offset { IntOffset(streamsIconOffsetX.value.dp.roundToPx(), 0) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search Audio",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val nextMode = when (viewMode) {
+                                    "LIST" -> "DETAILED"
+                                    "DETAILED" -> "GRID"
+                                    else -> "LIST"
+                                }
+                                onViewModeChange(nextMode)
+                            },
+                        ) {
+                            val icon = when (viewMode) {
+                                "LIST" -> Icons.AutoMirrored.Filled.ViewList
+                                "DETAILED" -> Icons.Default.ViewStream
+                                else -> Icons.Default.GridView
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = "View Mode",
+                                tint = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    },
+                )
+            }
+
+            // Category Segmented Control
+            LumioSegmentedControl(
+                items = categories,
+                selectedItem = selectedCategory,
+                onItemSelected = onCategorySelect,
+                itemLabel = { it },
+                modifier = Modifier.padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
+            )
+
+            // Search Bridge Banner
+            if (isSearchActive && searchQuery.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumioTheme.colors.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp)
+                        .clickable { onSearchClick(searchQuery) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Search for \"$searchQuery\" in all library",
+                                style = LumioTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = LumioTheme.colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = LumioTheme.colors.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            // Action Bar ("Shuffle All" and "Play Next")
+            if (selectedCategory == "All Tracks" && displayedSongs.isNotEmpty() && !isSelectionActive) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = LumioTheme.spacing.marginMobile,
+                            end = LumioTheme.spacing.marginMobile,
+                            top = 4.dp,
+                            bottom = 8.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = LumioTheme.colors.surfaceContainerHigh,
+                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                val shuffled = displayedSongs.shuffled()
+                                onPlayQueue(shuffled, 0, false)
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shuffle,
+                                contentDescription = "Shuffle All",
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Shuffle All",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = LumioTheme.colors.surfaceContainerHigh,
+                        border = BorderStroke(0.5.dp, LumioTheme.colors.outlineVariant),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                onPlayQueue(displayedSongs, 0, false)
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Play Next",
+                                tint = LumioTheme.colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Play Next",
+                                style = LumioTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumioTheme.colors.onSurface,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Text(
+                        text = "${displayedSongs.size} tracks",
+                        style = LumioTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = LumioTheme.colors.onSurfaceVariant.copy(alpha = 0.8f),
+                    )
+                }
+            }
+        }
+
+        // Layer 3: TranslucentStatusBarScrim pinned at TopCenter
+        TranslucentStatusBarScrim(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        AnimatedVisibility(
+            visible = selectedItemIds.isNotEmpty(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            LumioSelectionBottomBar(
                 selectedCount = selectedItemIds.size,
-                totalCount = songs.size,
-                onClearSelection = { selectedItemIds = emptySet() },
-                onToggleSelectAll = {
-                    selectedItemIds = if (selectedItemIds.size == songs.size) emptySet() else songs.map { it.id }.toSet()
+                onRename = {
+                    val singleItem = songs.firstOrNull { it.id in selectedItemIds }
+                    if (singleItem != null) {
+                        val srcFile = java.io.File(singleItem.path.ifBlank { singleItem.uri })
+                        renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
+                        renameDialogItem = singleItem
+                    }
                 },
                 onShare = {
                     val selected = songs.filter { it.id in selectedItemIds }
@@ -880,408 +1448,7 @@ fun AudioScreen(
                     selectedItemIds = emptySet()
                 },
             )
-        } else {
-            LumioTopBar(
-                title = "Audio",
-                subtitle = "${songs.size} tracks",
-                actions = {
-                    IconButton(onClick = onSearchClick) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search Audio",
-                            tint = LumioTheme.colors.onSurface,
-                        )
-                    }
-
-                IconButton(
-                    onClick = {
-                        val nextMode = when (viewMode) {
-                            "LIST" -> "DETAILED"
-                            "DETAILED" -> "GRID"
-                            else -> "LIST"
-                        }
-                        onViewModeChange(nextMode)
-                    },
-                ) {
-                    val icon = when (viewMode) {
-                        "LIST" -> Icons.AutoMirrored.Filled.ViewList
-                        "DETAILED" -> Icons.Default.ViewStream
-                        else -> Icons.Default.GridView
-                    }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = "View Mode",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-
-                IconButton(onClick = onSettingsClick) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = LumioTheme.colors.onSurface,
-                    )
-                }
-            },
-        )
-    }
-
-        // Hero Controls Bar: "Play All" and "Shuffle"
-        if (songs.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = {
-                        onPlayQueue(songs, 0, false)
-                        songs.firstOrNull()?.let(onMediaClick)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LumioTheme.colors.primary,
-                        contentColor = LumioTheme.colors.onPrimary,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All", style = LumioTheme.typography.labelLarge)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val shuffled = songs.shuffled()
-                        onPlayQueue(shuffled, 0, false)
-                        shuffled.firstOrNull()?.let(onMediaClick)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Shuffle", style = LumioTheme.typography.labelLarge)
-                }
-            }
-
-            // Music Stats info (e.g. tracks count, Hi-Res badge)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "${songs.size} ${if (songs.size == 1) "track" else "tracks"}",
-                    style = LumioTheme.typography.labelSmall,
-                    color = LumioTheme.colors.onSurfaceVariant,
-                )
-                if (hiResCount > 0) {
-                    Surface(
-                        shape = LumioTheme.customShapes.indicator,
-                        color = LumioTheme.colors.primaryContainer.copy(alpha = 0.7f),
-                    ) {
-                        Text(
-                            text = "HI-RES AUDIO ($hiResCount)",
-                            style = LumioTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LumioTheme.colors.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
         }
-
-        // Category Filter Chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = LumioTheme.spacing.marginMobile, vertical = LumioTheme.spacing.space8),
-            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space8),
-        ) {
-            categories.forEach { category ->
-                val isSelected = category == selectedCategory
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onCategorySelect(category) },
-                    label = {
-                        Text(
-                            text = category,
-                            style = LumioTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = LumioTheme.colors.primaryContainer,
-                        selectedLabelColor = LumioTheme.colors.primary,
-                        containerColor = LumioTheme.colors.surfaceContainerLow,
-                        labelColor = LumioTheme.colors.onSurfaceVariant,
-                    ),
-                    border = null,
-                    shape = LumioTheme.customShapes.control,
-                )
-            }
-        }
-
-        if (isLoading && songs.isEmpty()) {
-            MediaListItemSkeleton()
-        } else {
-            when (selectedCategory) {
-                "Albums" -> {
-                    if (albums.isEmpty()) {
-                        EmptyState(
-                            title = "No Albums",
-                            description = "No audio albums found on this device.",
-                        )
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(150.dp),
-                            contentPadding = PaddingValues(
-                                start = LumioTheme.spacing.marginMobile,
-                                end = LumioTheme.spacing.marginMobile,
-                                top = 8.dp,
-                                bottom = 168.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                            verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(albums, key = { it.name }) { album ->
-                                AlbumCard(
-                                    album = album,
-                                    onClick = {
-                                        activeAlbumDetail = album
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                "Artists" -> {
-                    if (artists.isEmpty()) {
-                        EmptyState(
-                            title = "No Artists",
-                            description = "No artists found in audio library.",
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 168.dp),
-                        ) {
-                            items(artists, key = { it.name }) { artist ->
-                                ArtistListItem(
-                                    artist = artist,
-                                    onClick = {
-                                        activeArtistDetail = artist
-                                    },
-                                )
-                                HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                            }
-                        }
-                    }
-                }
-                "Folders" -> {
-                    if (folders.isEmpty()) {
-                        EmptyState(
-                            title = "No Audio Folders",
-                            description = "No folders containing audio files found on this device.",
-                        )
-                    } else {
-                        when (viewMode) {
-                            "LIST" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(folders, key = { it.id }) { folder ->
-                                        FolderListItem(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            "DETAILED" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(folders, key = { it.id }) { folder ->
-                                        FolderDetailedListItem(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            else -> {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(150.dp),
-                                    contentPadding = PaddingValues(
-                                        start = LumioTheme.spacing.marginMobile,
-                                        end = LumioTheme.spacing.marginMobile,
-                                        top = 8.dp,
-                                        bottom = 168.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(folders, key = { it.id }) { folder ->
-                                        FolderCard(
-                                            folder = folder,
-                                            onClick = onFolderClick,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    // "All Tracks"
-                    if (songs.isEmpty()) {
-                        EmptyState(
-                            title = "No Audio Found",
-                            description = "No playable audio tracks found on this device.",
-                        )
-                    } else {
-                        when (viewMode) {
-                            "GRID" -> {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(150.dp),
-                                    contentPadding = PaddingValues(
-                                        start = LumioTheme.spacing.marginMobile,
-                                        end = LumioTheme.spacing.marginMobile,
-                                        top = 8.dp,
-                                        bottom = 168.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(LumioTheme.spacing.gutter),
-                                    verticalArrangement = Arrangement.spacedBy(LumioTheme.spacing.space16),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(songs, key = { it.id }) { item ->
-                                        MediaCard(
-                                            mediaItem = item,
-                                            onClick = { clickedItem ->
-                                                if (selectedItemIds.isNotEmpty()) {
-                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                                } else {
-                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
-                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
-                                                    onMediaClick(clickedItem)
-                                                }
-                                            },
-                                            onLongClick = { longClickedItem ->
-                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                            },
-                                            isSelected = item.id in selectedItemIds,
-                                            format = CardFormat.SQUARE,
-                                        )
-                                    }
-                                }
-                            }
-                            "DETAILED" -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(songs, key = { it.id }) { item ->
-                                        MediaDetailedListItem(
-                                            mediaItem = item,
-                                            onClick = { clickedItem ->
-                                                if (selectedItemIds.isNotEmpty()) {
-                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                                } else {
-                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
-                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
-                                                    onMediaClick(clickedItem)
-                                                }
-                                            },
-                                            onLongClick = { longClickedItem ->
-                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                            },
-                                            isSelected = item.id in selectedItemIds,
-                                            onMoreClick = { activeBottomSheetItem = item },
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                            else -> {
-                                // LIST (Default for music)
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 168.dp),
-                                ) {
-                                    items(songs, key = { it.id }) { item ->
-                                        MediaListItem(
-                                            mediaItem = item,
-                                            onClick = { clickedItem ->
-                                                if (selectedItemIds.isNotEmpty()) {
-                                                    selectedItemIds = if (clickedItem.id in selectedItemIds) selectedItemIds - clickedItem.id else selectedItemIds + clickedItem.id
-                                                } else {
-                                                    val index = songs.indexOfFirst { it.id == clickedItem.id }
-                                                    onPlayQueue(songs, if (index >= 0) index else 0, false)
-                                                    onMediaClick(clickedItem)
-                                                }
-                                            },
-                                            onLongClick = { longClickedItem ->
-                                                selectedItemIds = if (longClickedItem.id in selectedItemIds) selectedItemIds - longClickedItem.id else selectedItemIds + longClickedItem.id
-                                            },
-                                            isSelected = item.id in selectedItemIds,
-                                            onMoreClick = { activeBottomSheetItem = item },
-                                        )
-                                        HorizontalDivider(color = LumioTheme.colors.outlineVariant.copy(alpha = 0.2f), thickness = 0.5.dp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-        MultiSelectBottomDock(
-            selectedCount = selectedItemIds.size,
-            onRename = {
-                val singleItem = songs.firstOrNull { it.id in selectedItemIds }
-                if (singleItem != null) {
-                    val srcFile = java.io.File(singleItem.path.ifBlank { singleItem.uri })
-                    renameInputText = if (srcFile.nameWithoutExtension.isNotBlank()) srcFile.nameWithoutExtension else singleItem.title
-                    renameDialogItem = singleItem
-                }
-            },
-            onShare = {
-                val selected = songs.filter { it.id in selectedItemIds }
-                shareMediaItems(context, selected)
-                selectedItemIds = emptySet()
-            },
-            onAddToPlaylist = {
-                batchPlaylistTargetItems = songs.filter { it.id in selectedItemIds }
-            },
-            onDelete = {
-                val selected = songs.filter { it.id in selectedItemIds }
-                onDeleteMediaItems(selected)
-                selectedItemIds = emptySet()
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        )
     }
 }
 
@@ -1304,8 +1471,17 @@ private fun AlbumCard(
                 .height(140.dp),
         ) {
             if (!album.coverUri.isNullOrBlank()) {
+                val context = LocalContext.current
+                val albumImageRequest = remember(album.coverUri) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(album.coverUri)
+                        .size(160, 160)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = album.coverUri,
+                    model = albumImageRequest,
                     contentDescription = album.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1334,7 +1510,7 @@ private fun AlbumCard(
             text = buildString {
                 album.artist?.let { append(it) }
                 if (isNotEmpty()) append(" • ")
-                append("${album.tracks.size} ${if (album.tracks.size == 1) "track" else "tracks"}")
+                append(CountLabel.tracks(album.tracks.size))
             },
             style = LumioTheme.typography.labelSmall,
             color = LumioTheme.colors.onSurfaceVariant,
@@ -1384,7 +1560,7 @@ private fun ArtistListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${artist.tracks.size} ${if (artist.tracks.size == 1) "song" else "songs"}",
+                text = CountLabel.songs(artist.tracks.size),
                 style = LumioTheme.typography.labelSmall,
                 color = LumioTheme.colors.onSurfaceVariant,
             )

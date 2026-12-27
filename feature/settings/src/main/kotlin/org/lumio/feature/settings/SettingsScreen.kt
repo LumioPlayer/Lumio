@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import org.lumio.core.designsystem.component.screen.LumioScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,18 +76,17 @@ import org.lumio.data.datastore.model.UserPreferences
 import org.lumio.core.common.util.FileSizeFormatter
 import org.lumio.feature.settings.dialog.SettingsDialog
 import org.lumio.feature.settings.dialog.StorageDetectiveDialog
-import org.lumio.feature.settings.dialog.TrashBinDialog
 import java.util.Locale
 
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
     onBackClick: (() -> Unit)? = null,
+    onCustomizeClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isRescanning by viewModel.isRescanning.collectAsStateWithLifecycle()
-    val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
     val storageAudit by viewModel.storageAudit.collectAsStateWithLifecycle()
     val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.actionFeedback.collectAsStateWithLifecycle()
@@ -109,18 +110,19 @@ fun SettingsRoute(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = LumioTheme.colors.background,
-    ) { contentPadding ->
+    LumioScreen(modifier = modifier) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = Color.Transparent,
+        ) { contentPadding ->
         SettingsScreen(
             prefs = prefs,
             isRescanning = isRescanning,
-            trashItems = trashItems,
             storageAudit = storageAudit,
             isAuditing = isAuditing,
+            onCustomizeClick = onCustomizeClick,
             onThemeChange = viewModel::setTheme,
             onDynamicColorChange = viewModel::setDynamicColor,
             onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
@@ -135,13 +137,12 @@ fun SettingsRoute(
             onVolumeBoostLimitChange = viewModel::setVolumeBoostLimit,
             onAudioNormalizationChange = viewModel::setAudioNormalization,
             onDecoderPriorityChange = viewModel::setDecoderPriority,
+            onStrictDecodingChange = viewModel::setStrictDecoding,
             onDebugOverlayChange = viewModel::setDebugOverlayEnabled,
             onWatchHistoryChange = viewModel::setWatchHistoryEnabled,
             onClearWatchHistory = viewModel::clearWatchHistory,
             onRescanMedia = viewModel::rescanMedia,
             onViewModeChange = viewModel::setViewMode,
-            onRestoreFromTrash = viewModel::restoreFromTrash,
-            onEmptyTrash = viewModel::emptyTrash,
             onAuditStorage = viewModel::auditStorage,
             onCleanGhosts = viewModel::cleanGhosts,
             onDeleteDuplicate = { item ->
@@ -156,14 +157,15 @@ fun SettingsRoute(
         )
     }
 }
+}
 
 @Composable
 fun SettingsScreen(
     prefs: UserPreferences,
     isRescanning: Boolean,
-    trashItems: List<MediaItem> = emptyList(),
     storageAudit: StorageAuditResult? = null,
     isAuditing: Boolean = false,
+    onCustomizeClick: () -> Unit = {},
     onThemeChange: (ThemeConfig) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -178,13 +180,12 @@ fun SettingsScreen(
     onVolumeBoostLimitChange: (Int) -> Unit,
     onAudioNormalizationChange: (Boolean) -> Unit,
     onDecoderPriorityChange: (DecoderPriority) -> Unit,
+    onStrictDecodingChange: (Boolean) -> Unit,
     onDebugOverlayChange: (Boolean) -> Unit,
     onWatchHistoryChange: (Boolean) -> Unit,
     onClearWatchHistory: () -> Unit,
     onRescanMedia: () -> Unit,
     onViewModeChange: (String) -> Unit = {},
-    onRestoreFromTrash: (MediaItem) -> Unit = {},
-    onEmptyTrash: () -> Unit = {},
     onAuditStorage: () -> Unit = {},
     onCleanGhosts: () -> Unit = {},
     onDeleteDuplicate: (MediaItem) -> Unit = {},
@@ -197,7 +198,11 @@ fun SettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val fragmentActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Transparent),
+    ) {
         LumioTopBar(
             title = "Settings",
             onBackClick = onBackClick,
@@ -213,10 +218,17 @@ fun SettingsScreen(
             item {
                 SettingsGroup(header = "Appearance") {
                     SettingsClickableItem(
+                        title = "Lumio Studio Customizer",
+                        subtitle = "Accent, folder aesthetics, wallpapers & blur",
+                        onClick = onCustomizeClick,
+                    )
+                    SettingsDivider()
+                    SettingsClickableItem(
                         title = "Theme",
                         subtitle = when (prefs.appearance.theme) {
+                            ThemeConfig.SYSTEM -> "Follow System"
                             ThemeConfig.LIGHT -> "Light Canvas"
-                            else -> "Monochrome Dark"
+                            ThemeConfig.DARK -> "Dark / AMOLED"
                         },
                         onClick = { activeDialog = SettingsDialog.Theme },
                     )
@@ -246,13 +258,20 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsClickableItem(
-                        title = "Decoder Priority",
+                        title = "Video Decoder",
                         subtitle = when (prefs.advanced.decoderPriority) {
-                            DecoderPriority.AUTO -> "Auto (Prefer Hardware MediaCodec)"
-                            DecoderPriority.FORCE_HARDWARE -> "Force Hardware Only"
-                            DecoderPriority.FORCE_SOFTWARE -> "Force Software Decoders"
+                            DecoderPriority.AUTO -> "Auto (hardware first, software fallback)"
+                            DecoderPriority.HARDWARE -> "Strict Hardware"
+                            DecoderPriority.SOFTWARE -> "Software decoders"
                         },
                         onClick = { activeDialog = SettingsDialog.DecoderPriority },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchItem(
+                        title = "Strict Decoding",
+                        subtitle = "Never switch decoder automatically. Show an error if the chosen decoder can't play a video",
+                        checked = prefs.advanced.strictDecoding,
+                        onCheckedChange = onStrictDecodingChange,
                     )
                     SettingsDivider()
                     SettingsSwitchItem(
@@ -260,6 +279,23 @@ fun SettingsScreen(
                         subtitle = "Display live decoder, bitrate, FPS, and drops HUD during playback",
                         checked = prefs.advanced.debugOverlayEnabled,
                         onCheckedChange = onDebugOverlayChange,
+                    )
+                    SettingsDivider()
+                    SettingsClickableItem(
+                        title = "Export Playback Diagnostics",
+                        subtitle = "Copy in-memory player and decoder telemetry logs for troubleshooting",
+                        onClick = {
+                            val logs = org.lumio.core.logging.LumioLog.dumpLogs()
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText("Lumio Diagnostics", logs)
+                            clipboard?.setPrimaryClip(clip)
+                            val lineCount = logs.lines().size
+                            android.widget.Toast.makeText(
+                                context,
+                                "Copied diagnostic logs to clipboard ($lineCount lines)",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
                     )
                 }
             }
@@ -357,13 +393,6 @@ fun SettingsScreen(
                             }
                             activeDialog = SettingsDialog.StorageDetective
                         },
-                    )
-                    SettingsDivider()
-                    SettingsClickableItem(
-                        title = "Trash Bin (7-Day Safety Net)",
-                        subtitle = if (trashItems.isEmpty()) "Empty • Deleted items stay safe for 7 days"
-                        else "${trashItems.size} item(s) pending auto-purge",
-                        onClick = { activeDialog = SettingsDialog.Trash },
                     )
                     SettingsDivider()
                     SettingsSwitchItem(
@@ -542,9 +571,9 @@ fun SettingsScreen(
             OptionPickerDialog(
                 title = "Decoder Priority",
                 options = listOf(
-                    DecoderPriority.AUTO to "Auto (Hardware with software fallback)",
-                    DecoderPriority.FORCE_HARDWARE to "Force Hardware Only",
-                    DecoderPriority.FORCE_SOFTWARE to "Force Software Decoders",
+                    DecoderPriority.AUTO to "Auto (recommended)",
+                    DecoderPriority.HARDWARE to "Hardware only",
+                    DecoderPriority.SOFTWARE to "Software",
                 ),
                 selectedOption = prefs.advanced.decoderPriority,
                 onOptionSelected = {
@@ -592,14 +621,6 @@ fun SettingsScreen(
                     }
                 },
                 containerColor = LumioTheme.colors.surfaceContainerHigh,
-            )
-        }
-        SettingsDialog.Trash -> {
-            TrashBinDialog(
-                items = trashItems,
-                onRestore = onRestoreFromTrash,
-                onEmptyTrash = onEmptyTrash,
-                onDismiss = { activeDialog = null },
             )
         }
         SettingsDialog.StorageDetective -> {
@@ -710,11 +731,19 @@ private fun ThemePickerDialog(
 
     val themeItems = listOf(
         ThemeOption(
+            theme = ThemeConfig.SYSTEM,
+            title = "Follow System",
+            subtitle = "Automatically match system dark or light appearance",
+            background = Color(0xFF1E293B),
+            surface = Color(0xFF334155),
+            accent = LumioTheme.colors.primary,
+        ),
+        ThemeOption(
             theme = ThemeConfig.DARK,
-            title = "Monochrome Dark",
-            subtitle = "Deep neutral charcoal with crisp white typography",
-            background = Color(0xFF09090B),
-            surface = Color(0xFF18181B),
+            title = "Dark / AMOLED",
+            subtitle = "True black (#000000) with calibrated gray layers and contrast",
+            background = Color(0xFF000000),
+            surface = Color(0xFF0C0C0E),
             accent = Color(0xFFFFFFFF),
         ),
         ThemeOption(
@@ -914,6 +943,17 @@ private fun SettingsGroup(
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = LumioTheme.colors.surfaceContainerLow,
+            border = if (LumioTheme.cardGlassmorphism) {
+                BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.32f),
+                            Color.White.copy(alpha = 0.08f),
+                        ),
+                    ),
+                )
+            } else null,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(

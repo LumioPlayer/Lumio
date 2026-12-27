@@ -33,6 +33,25 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableErrors = MutableSharedFlow<PlaybackError>()
     override val errors: SharedFlow<PlaybackError> = mutableErrors.asSharedFlow()
 
+    val mutableUserMessages = MutableSharedFlow<String>()
+    override val userMessages: SharedFlow<String> = mutableUserMessages.asSharedFlow()
+
+    val mutableIsAudioOnlyMode = MutableStateFlow(false)
+    override val isAudioOnlyMode: StateFlow<Boolean> = mutableIsAudioOnlyMode.asStateFlow()
+
+    val mutableCurrentCuesText = MutableStateFlow<String?>(null)
+    override val currentCuesText: StateFlow<String?> = mutableCurrentCuesText.asStateFlow()
+
+    val mutableCurrentCueBitmap = MutableStateFlow<Any?>(null)
+    override val currentCueBitmap: StateFlow<Any?> = mutableCurrentCueBitmap.asStateFlow()
+
+    override fun setAudioOnlyMode(enabled: Boolean) {
+        mutableIsAudioOnlyMode.value = enabled
+        if (enabled) {
+            detachVideoOutput()
+        }
+    }
+
     val mutableCurrentMedia = MutableStateFlow<org.lumio.core.model.media.MediaItem?>(null)
     override val currentMedia: StateFlow<org.lumio.core.model.media.MediaItem?> = mutableCurrentMedia.asStateFlow()
 
@@ -54,7 +73,7 @@ class MockPlaybackEngine : PlaybackEngine {
     val mutableAudioSessionId = MutableStateFlow(0)
     override val audioSessionId: StateFlow<Int> = mutableAudioSessionId.asStateFlow()
 
-    val mutableDecoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.AUTO)
+    val mutableDecoderPriority = MutableStateFlow(org.lumio.core.model.playback.DecoderPriority.Default)
     override val decoderPriority: StateFlow<org.lumio.core.model.playback.DecoderPriority> = mutableDecoderPriority.asStateFlow()
 
     val mutableVideoDimensions = MutableStateFlow(Triple(0, 0, 0))
@@ -77,8 +96,15 @@ class MockPlaybackEngine : PlaybackEngine {
     var isReleased: Boolean = false
         private set
 
+    var strictDecoding: Boolean = false
+        private set
+
     override fun setDecoderPriority(priority: org.lumio.core.model.playback.DecoderPriority) {
         mutableDecoderPriority.value = priority
+    }
+
+    override fun setStrictDecoding(enabled: Boolean) {
+        strictDecoding = enabled
     }
 
 
@@ -159,6 +185,24 @@ class MockPlaybackEngine : PlaybackEngine {
     override fun stop() {
         mutableState.value = PlaybackState.Idle
         mutableCurrentMedia.value = null
+    }
+
+    override fun addToQueue(item: org.lumio.core.model.media.MediaItem) {
+        mutableQueue.value = mutableQueue.value + item
+    }
+
+    override fun updateQueue(items: List<org.lumio.core.model.media.MediaItem>, currentItem: org.lumio.core.model.media.MediaItem) {
+        val targetIdx = items.indexOfFirst { it.id == currentItem.id }.coerceAtLeast(0)
+        mutableQueue.value = items
+        mutableCurrentIndex.value = targetIdx
+    }
+
+    override fun playNext(item: org.lumio.core.model.media.MediaItem) {
+        val q = mutableQueue.value.toMutableList()
+        val currentIdx = mutableCurrentIndex.value
+        val insertIdx = (currentIdx + 1).coerceAtMost(q.size)
+        q.add(insertIdx, item)
+        mutableQueue.value = q
     }
 
     override fun setSpeed(speed: Float) {

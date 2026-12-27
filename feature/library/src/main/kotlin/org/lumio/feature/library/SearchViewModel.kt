@@ -66,11 +66,13 @@ data class SearchUiState(
     val matchingPlaylists: List<Playlist> = emptyList(),
     val suggestions: List<SearchSuggestion> = emptyList(),
     val totalMediaCount: Int = 0,
-    val positions: Map<String, PlaybackPosition> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
     val smartFilters: List<QuickFilter> = emptyList(),
     val topFolders: List<QuickFilter> = emptyList(),
 )
+
+// Compiled once instead of per emission.
+private val WHITESPACE_REGEX = Regex("\\s+")
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -135,7 +137,17 @@ class SearchViewModel @Inject constructor(
         )
 
     private val allMediaFlow = mediaRepository.getAllMedia()
-    private val positionsFlow = mediaRepository.getAllPlaybackPositions()
+
+    // Playback positions are intentionally NOT folded into [uiState]: they change every few
+    // seconds while something plays, and including them would re-run the entire search scoring
+    // pipeline (and recompose the screen) on every progress tick. The screen reads this
+    // separately and looks it up per item.
+    val positions: StateFlow<Map<String, PlaybackPosition>> = mediaRepository.getAllPlaybackPositions()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     private val debouncedQuery = _query.debounce { if (it.isEmpty()) 0L else 120L }
@@ -144,10 +156,9 @@ class SearchViewModel @Inject constructor(
     val uiState: StateFlow<SearchUiState> = combine(
         debouncedQuery,
         _selectedFilter,
-        positionsFlow,
         _recentSearches,
         allMediaFlow,
-    ) { query, filter, positions, recent, allMedia ->
+    ) { query, filter, recent, allMedia ->
         val trimmedQuery = query.trim()
 
         // Compute dynamic smart filters and folders from actual indexed media
@@ -186,13 +197,12 @@ class SearchViewModel @Inject constructor(
                 isLoading = false,
                 results = emptyList(),
                 totalMediaCount = allMedia.size,
-                positions = positions,
                 recentSearches = recent,
                 smartFilters = formats,
                 topFolders = topFolders,
             )
         } else {
-            val terms = trimmedQuery.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
+            val terms = trimmedQuery.lowercase().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
 
             // Candidate matching with fast scoring
             val filteredByType = when (filter) {
@@ -312,7 +322,6 @@ class SearchViewModel @Inject constructor(
                 matchingFolders = matchingFolders,
                 suggestions = suggestions,
                 totalMediaCount = allMedia.size,
-                positions = positions,
                 recentSearches = recent,
                 smartFilters = formats,
                 topFolders = topFolders,
@@ -322,7 +331,7 @@ class SearchViewModel @Inject constructor(
         .flowOn(defaultDispatcher)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000),
             initialValue = SearchUiState(isLoading = true),
         )
 

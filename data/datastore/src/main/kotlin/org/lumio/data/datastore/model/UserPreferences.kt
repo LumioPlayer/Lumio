@@ -4,11 +4,14 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class ThemeConfig {
+    SYSTEM,
     DARK,
     LIGHT,
 }
 
 typealias DecoderPriority = org.lumio.core.model.playback.DecoderPriority
+typealias ScrubberStyle = org.lumio.core.model.appearance.ScrubberStyle
+typealias TimeDisplayMode = org.lumio.core.model.appearance.TimeDisplayMode
 
 
 @Serializable
@@ -62,8 +65,23 @@ data class GesturePreferences(
 
 @Serializable
 data class AppearancePreferences(
-    val theme: ThemeConfig = ThemeConfig.DARK,
+    val theme: ThemeConfig = ThemeConfig.SYSTEM,
     val dynamicColor: Boolean = false,
+    val customAccentColorHex: String? = null,
+    val customFolderColorHex: String? = null,
+    val customBackgroundUri: String? = null,
+    val backgroundGradientPreset: String? = null,
+    val backgroundDimLevel: Float = 0.80f,
+    val backgroundBlurRadius: Float = 0f,
+    val cardGlassmorphism: Boolean = false,
+    val pureBlackOled: Boolean = false,
+    val vibePreset: String? = null,
+    val themePreset: String? = null,
+    val playerDockActions: List<String> = listOf("SUBTITLES", "AUDIO_TRACK", "SPEED", "AB_LOOP", "LOCK"),
+    val timeDisplayMode: TimeDisplayMode = TimeDisplayMode.ELAPSED_TOTAL,
+    val scrubberStyle: ScrubberStyle = ScrubberStyle.CAPSULE,
+    val showTechnicalBadges: Boolean = true,
+    val savedThemesJson: String = "",
 )
 
 @Serializable
@@ -74,7 +92,9 @@ data class PrivacyPreferences(
 
 @Serializable
 data class AdvancedPreferences(
-    val decoderPriority: DecoderPriority = DecoderPriority.AUTO,
+    val decoderPriority: DecoderPriority = DecoderPriority.Default,
+    /** When true, a failing requested decoder stage is reported instead of falling back. */
+    val strictDecoding: Boolean = false,
     val debugOverlayEnabled: Boolean = false,
     val droppedFrameLogging: Boolean = false,
 )
@@ -90,6 +110,16 @@ data class LibraryPreferences(
 )
 
 @Serializable
+data class ProfilePreferences(
+    val username: String = "Lumio User",
+    val avatarId: String = "avatar_1",
+    val customAvatarUri: String? = null,
+    val coverImageUri: String? = null,
+    val avatarFrameId: String = "none",
+    val recentStreams: List<String> = emptyList(),
+)
+
+@Serializable
 data class UserPreferences(
     val playback: PlaybackPreferences = PlaybackPreferences(),
     val video: VideoPreferences = VideoPreferences(),
@@ -100,5 +130,6 @@ data class UserPreferences(
     val privacy: PrivacyPreferences = PrivacyPreferences(),
     val advanced: AdvancedPreferences = AdvancedPreferences(),
     val library: LibraryPreferences = LibraryPreferences(),
+    val profile: ProfilePreferences = ProfilePreferences(),
     val isOnboardingCompleted: Boolean = false,
 )

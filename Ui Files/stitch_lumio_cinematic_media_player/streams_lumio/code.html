@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Lumio - Minimalist Network Streams</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        background: "#0c0c0e",
+                        surface: "#141418",
+                        "surface-dim": "#0c0c0e",
+                        "surface-container-low": "#101014",
+                        "surface-container": "#18181e",
+                        "surface-container-high": "#22222a",
+                        "surface-container-highest": "#2c2c36",
+                        "on-surface": "#f4f4f6",
+                        "on-surface-variant": "#8e8e9a",
+                        outline: "#2e2e38",
+                        "outline-variant": "rgba(255, 255, 255, 0.06)",
+                        primary: "#acc7ff",
+                        "primary-container": "#203456",
+                        "on-primary": "#002f67",
+                        "on-primary-container": "#d7e2ff",
+                        accent: "#38bdf8",
+                    },
+                    borderRadius: {
+                        sm: "0.25rem",
+                        DEFAULT: "0.5rem",
+                        md: "0.75rem",
+                        lg: "1rem",
+                        xl: "1.25rem",
+                        full: "9999px"
+                    },
+                    fontFamily: {
+                        sans: ["Inter", "-apple-system", "sans-serif"],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background-color: #060608;
+            color: #f4f4f6;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 22;
+        }
+        .material-symbols-filled {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 22;
+        }
+
+        /* Tactile Press Physics matching LumioMotion.ItemPressScale (0.985f) */
+        .lumio-item {
+            transition: transform 140ms cubic-bezier(0.2, 0.0, 0.0, 1.0),
+                        background-color 150ms ease;
+        }
+        .lumio-item:active {
+            transform: scale(0.985);
+            background-color: #1f1f26;
+        }
+
+        .lumio-btn {
+            transition: transform 120ms cubic-bezier(0.2, 0.0, 0.0, 1.0),
+                        opacity 120ms ease;
+        }
+        .lumio-btn:active {
+            transform: scale(0.96);
+        }
+
+        /* Subtle live dot - calm, precise, non-gimmicky */
+        .live-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 9999px;
+            background-color: #34d399;
+            display: inline-block;
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .mobile-viewport {
+            width: 412px;
+            min-height: 870px;
+            border-radius: 36px;
+            overflow: hidden;
+            background-color: #0c0c0e;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 30px 80px rgba(0, 0, 0, 0.85);
+        }
+    </style>
+</head>
+<body class="p-6 flex flex-col items-center justify-center min-h-screen">
+
+    <!-- Prototype Header Context -->
+    <div class="mb-4 text-center max-w-md">
+        <h2 class="text-sm font-semibold tracking-wide text-on-surface uppercase text-white/90">Lumio Minimalist Stream Hub</h2>
+        <p class="text-xs text-on-surface-variant mt-1">Radical minimalism · Unified 52dp Capsule · Pure AMOLED Tonal Layering</p>
+    </div>
+
+    <!-- Mobile Device Container -->
+    <div class="mobile-viewport flex flex-col relative select-none">
+
+        <!-- Status Bar -->
+        <div class="h-11 px-7 flex justify-between items-center text-xs font-medium text-on-surface-variant pt-2 z-20">
+            <span>9:41</span>
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-xs">signal_cellular_4_bar</span>
+                <span class="material-symbols-outlined text-xs">wifi</span>
+                <span class="material-symbols-outlined text-xs">battery_full</span>
+            </div>
+        </div>
+
+        <!-- Clean TopBar -->
+        <header class="h-14 px-6 flex justify-between items-center z-10">
+            <div class="flex items-center gap-3">
+                <button class="w-8 h-8 -ml-1 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                    <span class="material-symbols-outlined text-xl">arrow_back</span>
+                </button>
+                <h1 class="text-title-lg font-title-lg font-semibold text-on-surface tracking-tight text-lg">Network Streams</h1>
+            </div>
+            <div class="flex items-center gap-1">
+                <button class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                    <span class="material-symbols-outlined text-xl">search</span>
+                </button>
+                <button class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                    <span class="material-symbols-outlined text-xl">more_vert</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Body -->
+        <main class="flex-1 overflow-y-auto no-scrollbar px-6 pt-2 pb-8 space-y-6">
+
+            <!-- 1. The Unified Stream Capsule (Replacing 350dp form with 52dp of sleek power) -->
+            <section class="space-y-2">
+                <div class="w-full h-[52px] bg-surface-container rounded-xl px-3.5 flex items-center gap-3 border border-outline-variant focus-within:border-primary/40 focus-within:bg-surface-container-high transition-all">
+                    <!-- Icon -->
+                    <span class="material-symbols-outlined text-on-surface-variant/70 text-xl">link</span>
+                    
+                    <!-- Unified Input -->
+                    <input 
+                        type="text" 
+                        id="stream-input"
+                        placeholder="Paste or enter stream URL..." 
+                        class="bg-transparent text-[13.5px] text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none flex-1 truncate font-normal tracking-wide"
+                        value="https://live.skynews.com/hls/skynews_1080p.m3u8"
+                    />
+
+                    <!-- Protocol Tag & Action Morph -->
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium tracking-wider bg-surface-container-highest text-on-surface-variant/90 border border-white/[0.04]">
+                            HLS
+                        </span>
+                        <button class="w-8 h-8 rounded-lg bg-primary text-on-primary flex items-center justify-center lumio-btn hover:opacity-90">
+                            <span class="material-symbols-outlined text-lg material-symbols-filled">play_arrow</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Subtle Smart Clipboard Context Hint (Discreet, not a giant banner) -->
+                <div class="flex items-center justify-between px-1 text-[11px] text-on-surface-variant">
+                    <span class="flex items-center gap-1.5 truncate">
+                        <span class="material-symbols-outlined text-[13px] text-primary">content_paste</span>
+                        Copied link detected: <span class="text-on-surface font-mono">rtsp://192.168.1.100/cam</span>
+                    </span>
+                    <button class="text-primary hover:underline font-medium flex-shrink-0 ml-2">Use link</button>
+                </div>
+            </section>
+
+            <!-- 2. Clean Category Pills -->
+            <section class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
+                <button class="h-8 px-4 rounded-full bg-on-surface text-background text-xs font-semibold whitespace-nowrap lumio-btn">
+                    All Streams (6)
+                </button>
+                <button class="h-8 px-4 rounded-full bg-surface-container text-on-surface-variant text-xs font-medium whitespace-nowrap hover:text-on-surface hover:bg-surface-container-high lumio-btn">
+                    Favorites
+                </button>
+                <button class="h-8 px-4 rounded-full bg-surface-container text-on-surface-variant text-xs font-medium whitespace-nowrap hover:text-on-surface hover:bg-surface-container-high lumio-btn">
+                    IPTV Playlists
+                </button>
+                <button class="h-8 px-4 rounded-full bg-surface-container text-on-surface-variant text-xs font-medium whitespace-nowrap hover:text-on-surface hover:bg-surface-container-high lumio-btn">
+                    Live Feeds
+                </button>
+            </section>
+
+            <!-- 3. Stream Inventory (Radical Clarity, Tonal Hierarchy) -->
+            <section class="space-y-3">
+                <div class="flex items-center justify-between px-1">
+                    <h2 class="text-xs font-semibold tracking-wider uppercase text-on-surface-variant/80">
+                        Saved & Recent
+                    </h2>
+                    <span class="text-[11px] text-on-surface-variant/60 font-mono">6 items</span>
+                </div>
+
+                <div class="space-y-2">
+
+                    <!-- Stream Item 1: Live HLS -->
+                    <div class="lumio-item bg-surface-container-low rounded-xl p-3.5 flex items-center justify-between gap-3 border border-outline-variant cursor-pointer group">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <!-- Minimal Typographic Glyph / Protocol Monogram -->
+                            <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant border border-white/[0.04] flex-shrink-0 group-hover:text-primary transition-colors">
+                                <span class="material-symbols-outlined text-xl">live_tv</span>
+                            </div>
+                            <!-- Typography -->
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <h3 class="text-[13.5px] font-semibold text-on-surface truncate leading-tight">
+                                        Sky News International
+                                    </h3>
+                                    <span class="live-dot" title="Live Broadcast"></span>
+                                </div>
+                                <div class="flex items-center gap-2 mt-1 text-[11px] text-on-surface-variant font-normal">
+                                    <span class="text-on-surface-variant/90 truncate">skynews.com</span>
+                                    <span>•</span>
+                                    <span class="font-mono text-[10px] text-on-surface-variant/70">HLS</span>
+                                    <span>•</span>
+                                    <span class="text-on-surface-variant/60">2h ago</span>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Quiet Trailing Heart -->
+                        <button class="w-8 h-8 rounded-full flex items-center justify-center text-primary lumio-btn">
+                            <span class="material-symbols-outlined text-base material-symbols-filled">favorite</span>
+                        </button>
+                    </div>
+
+                    <!-- Stream Item 2: IPTV Playlist with Channel Count -->
+                    <div class="lumio-item bg-surface-container-low rounded-xl p-3.5 flex items-center justify-between gap-3 border border-outline-variant cursor-pointer group">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant border border-white/[0.04] flex-shrink-0 group-hover:text-primary transition-colors">
+                                <span class="material-symbols-outlined text-xl">playlist_play</span>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <h3 class="text-[13.5px] font-semibold text-on-surface truncate leading-tight">
+                                        World News & Sports Pack
+                                    </h3>
+                                    <span class="px-1.5 py-0.2 rounded text-[9.5px] font-mono bg-surface-container-high text-primary border border-white/[0.04]">
+                                        142 CH
+                                    </span>
+                                </div>
+                                <div class="flex items-center gap-2 mt-1 text-[11px] text-on-surface-variant font-normal">
+                                    <span class="text-on-surface-variant/90 truncate">iptv-org.github.io</span>
+                                    <span>•</span>
+                                    <span class="font-mono text-[10px] text-on-surface-variant/70">M3U</span>
+                                    <span>•</span>
+                                    <span class="text-on-surface-variant/60">Yesterday</span>
+                                </div>
+                            </div>
+                        </div>
+                        <button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                            <span class="material-symbols-outlined text-base">favorite</span>
+                        </button>
+                    </div>
+
+                    <!-- Stream Item 3: 4K DASH Feed -->
+                    <div class="lumio-item bg-surface-container-low rounded-xl p-3.5 flex items-center justify-between gap-3 border border-outline-variant cursor-pointer group">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant border border-white/[0.04] flex-shrink-0 group-hover:text-primary transition-colors">
+                                <span class="material-symbols-outlined text-xl">stream</span>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <h3 class="text-[13.5px] font-semibold text-on-surface truncate leading-tight">
+                                        NASA Earth ISS Orbit Cam
+                                    </h3>
+                                    <span class="live-dot" title="Live Broadcast"></span>
+                                </div>
+                                <div class="flex items-center gap-2 mt-1 text-[11px] text-on-surface-variant font-normal">
+                                    <span class="text-on-surface-variant/90 truncate">nasa.gov</span>
+                                    <span>•</span>
+                                    <span class="font-mono text-[10px] text-on-surface-variant/70">DASH 4K</span>
+                                    <span>•</span>
+                                    <span class="text-on-surface-variant/60">Oct 24</span>
+                                </div>
+                            </div>
+                        </div>
+                        <button class="w-8 h-8 rounded-full flex items-center justify-center text-primary lumio-btn">
+                            <span class="material-symbols-outlined text-base material-symbols-filled">favorite</span>
+                        </button>
+                    </div>
+
+                    <!-- Stream Item 4: LAN RTSP Camera -->
+                    <div class="lumio-item bg-surface-container-low rounded-xl p-3.5 flex items-center justify-between gap-3 border border-outline-variant cursor-pointer group">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant border border-white/[0.04] flex-shrink-0 group-hover:text-primary transition-colors">
+                                <span class="material-symbols-outlined text-xl">videocam</span>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-[13.5px] font-semibold text-on-surface truncate leading-tight">
+                                    Driveway Gate Camera
+                                </h3>
+                                <div class="flex items-center gap-2 mt-1 text-[11px] text-on-surface-variant font-normal">
+                                    <span class="font-mono text-on-surface-variant/90">192.168.1.120</span>
+                                    <span>•</span>
+                                    <span class="font-mono text-[10px] text-on-surface-variant/70">RTSP</span>
+                                    <span>•</span>
+                                    <span class="text-on-surface-variant/60">Oct 21</span>
+                                </div>
+                            </div>
+                        </div>
+                        <button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                            <span class="material-symbols-outlined text-base">favorite</span>
+                        </button>
+                    </div>
+
+                    <!-- Stream Item 5: Direct HTTP MP4/MKV Link -->
+                    <div class="lumio-item bg-surface-container-low rounded-xl p-3.5 flex items-center justify-between gap-3 border border-outline-variant cursor-pointer group">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant border border-white/[0.04] flex-shrink-0 group-hover:text-primary transition-colors">
+                                <span class="material-symbols-outlined text-xl">movie</span>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-[13.5px] font-semibold text-on-surface truncate leading-tight">
+                                    Tears of Steel (Open Source Master)
+                                </h3>
+                                <div class="flex items-center gap-2 mt-1 text-[11px] text-on-surface-variant font-normal">
+                                    <span class="text-on-surface-variant/90 truncate">media.xiph.org</span>
+                                    <span>•</span>
+                                    <span class="font-mono text-[10px] text-on-surface-variant/70">MKV</span>
+                                    <span>•</span>
+                                    <span class="text-on-surface-variant/60">Oct 19</span>
+                                </div>
+                            </div>
+                        </div>
+                        <button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                            <span class="material-symbols-outlined text-base">favorite</span>
+                        </button>
+                    </div>
+
+                </div>
+            </section>
+
+        </main>
+
+        <!-- Bottom Navigation Bar matching Lumio Library -->
+        <nav class="h-16 bg-surface/95 backdrop-blur-md border-t border-white/[0.04] flex justify-around items-center px-4 z-20">
+            <a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                <span class="material-symbols-outlined text-xl mb-0.5">home</span>
+                <span class="text-[10px] font-medium">Home</span>
+            </a>
+            <a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                <span class="material-symbols-outlined text-xl mb-0.5">video_library</span>
+                <span class="text-[10px] font-medium">Videos</span>
+            </a>
+            <!-- Active Streams Tab -->
+            <a class="flex flex-col items-center justify-center text-primary lumio-btn">
+                <span class="material-symbols-outlined text-xl mb-0.5 material-symbols-filled">live_tv</span>
+                <span class="text-[10px] font-semibold">Streams</span>
+            </a>
+            <a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                <span class="material-symbols-outlined text-xl mb-0.5">folder</span>
+                <span class="text-[10px] font-medium">Folders</span>
+            </a>
+            <a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-on-surface lumio-btn">
+                <span class="material-symbols-outlined text-xl mb-0.5">settings</span>
+                <span class="text-[10px] font-medium">Settings</span>
+            </a>
+        </nav>
+
+    </div>
+
+</body>
+</html>

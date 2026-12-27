@@ -46,7 +46,11 @@ data class PlaylistEntryEntity(
     val addedAt: Long,
 )
 
-fun PlaylistEntity.asExternalModel(itemCount: Int = 0, totalDurationMs: Long = 0L): Playlist = Playlist(
+fun PlaylistEntity.asExternalModel(
+    itemCount: Int = 0,
+    totalDurationMs: Long = 0L,
+    artworkUris: List<String> = emptyList(),
+): Playlist = Playlist(
     id = id,
     title = title,
     description = description,
@@ -55,6 +59,7 @@ fun PlaylistEntity.asExternalModel(itemCount: Int = 0, totalDurationMs: Long = 0
     itemCount = itemCount,
     totalDurationMs = totalDurationMs,
     isSmart = isSmart,
+    artworkUris = artworkUris,
 )
 
 fun PlaylistEntryEntity.asExternalModel(): PlaylistEntry = PlaylistEntry(

@@ -3,14 +3,18 @@ package org.lumio.core.designsystem.component.sheet
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +31,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -41,7 +46,7 @@ fun LumioBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor: Color = LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.90f),
+    containerColor: Color = LumioTheme.colors.surfaceContainerHigh,
     maxHeight: androidx.compose.ui.unit.Dp? = null,
     dragHandle: @Composable (() -> Unit)? = {
         BottomSheetDefaults.DragHandle(
@@ -54,28 +59,63 @@ fun LumioBottomSheet(
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val effectiveMaxHeight = maxHeight ?: if (isLandscape) (configuration.screenHeightDp * 0.82f).dp else 520.dp
+    val isSideSheet = isLandscape || configuration.screenWidthDp >= 600
+
+    // Strict Portrait max height: capped cleanly at 55% max height with internal scrolling
+    val effectiveMaxHeight = if (isSideSheet) {
+        (maxHeight ?: (configuration.screenHeightDp * 0.88f).dp).coerceAtMost((configuration.screenHeightDp * 0.92f).dp)
+    } else {
+        (maxHeight ?: (configuration.screenHeightDp * 0.55f).dp).coerceAtMost((configuration.screenHeightDp * 0.55f).dp)
+    }
+
+    // Side sheet shape is floating rounded 20.dp, portrait uses bottom sheet top corners
+    val sheetShape = if (isSideSheet) RoundedCornerShape(20.dp) else LumioTheme.customShapes.sheet
+    val effectiveDragHandle = if (isSideSheet) null else dragHandle
+    val effectiveContainerColor = if (isSideSheet) containerColor.copy(alpha = 0.92f) else containerColor
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
             .fillMaxWidth()
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(max = 520.dp),
+            .then(
+                if (isSideSheet) {
+                    Modifier
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .navigationBarsPadding()
+                        .padding(16.dp)
+                        .wrapContentWidth(Alignment.End)
+                        .widthIn(min = 340.dp, max = 380.dp)
+                } else {
+                    Modifier
+                        .navigationBarsPadding()
+                        .wrapContentWidth(Alignment.CenterHorizontally)
+                        .widthIn(max = 520.dp)
+                }
+            ),
         sheetState = sheetState,
-        shape = LumioTheme.customShapes.sheet,
-        containerColor = containerColor,
+        shape = sheetShape,
+        containerColor = effectiveContainerColor,
         contentColor = LumioTheme.colors.onSurface,
         tonalElevation = 0.dp,
-        scrimColor = Color.Black.copy(alpha = 0.40f),
-        dragHandle = dragHandle,
+        scrimColor = if (isSideSheet) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.40f),
+        dragHandle = effectiveDragHandle,
         content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 520.dp)
+                    .then(
+                        if (isSideSheet) {
+                            Modifier
+                                .widthIn(min = 340.dp, max = 380.dp)
+                                .clip(sheetShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), sheetShape)
+                        } else {
+                            Modifier.widthIn(max = 520.dp)
+                        }
+                    )
                     .heightIn(max = effectiveMaxHeight)
-                    .background(containerColor),
+                    .background(effectiveContainerColor),
                 content = content,
             )
         },

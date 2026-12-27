@@ -7,21 +7,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -31,9 +36,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,10 +51,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.lumio.core.designsystem.component.player.LumioMiniPlayer
+import org.lumio.core.model.media.MediaItem
 import org.lumio.core.designsystem.theme.LumioTheme
 import org.lumio.feature.player.ActiveSheet
 import org.lumio.feature.player.PlayerViewModel
@@ -79,7 +88,7 @@ class AudioPlayerSheetState(
             progress.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
-                    dampingRatio = 0.82f,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
             )
@@ -88,7 +97,8 @@ class AudioPlayerSheetState(
     }
 
     suspend fun snapTo(fraction: Float) {
-        progress.snapTo(fraction.coerceIn(0f, 1f))
+        val safeFraction = if (fraction.isNaN() || fraction.isInfinite()) 0f else fraction.coerceIn(0f, 1f)
+        progress.snapTo(safeFraction)
         isExpanded = progress.value > 0.5f
     }
 
@@ -100,14 +110,15 @@ class AudioPlayerSheetState(
                 progress.value > 0.40f -> 1f
                 else -> 0f
             }
-            val initialFractionVelocity = if (collapsedDistancePx > 0f) {
+            val initialFractionVelocity = if (collapsedDistancePx > 10f) {
                 (-velocity / collapsedDistancePx).coerceIn(-15f, 15f)
             } else 0f
+            val safeInitialVelocity = if (initialFractionVelocity.isNaN() || initialFractionVelocity.isInfinite()) 0f else initialFractionVelocity
             progress.animateTo(
                 targetValue = target,
-                initialVelocity = initialFractionVelocity,
+                initialVelocity = safeInitialVelocity,
                 animationSpec = spring(
-                    dampingRatio = 0.82f,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
             )
@@ -137,8 +148,11 @@ fun ExpandableAudioPlayerSheet(
     viewModel: PlayerViewModel,
     hasBottomBar: Boolean,
     modifier: Modifier = Modifier,
-    bottomBarHeight: Dp = 80.dp,
+    useFloatingPill: Boolean = false,
+    isVisible: Boolean = true,
+    bottomBarHeight: Dp = 49.dp,
     onSearchClick: () -> Unit = {},
+    onVideoModeRequested: ((MediaItem) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val mediaItem = uiState.mediaItem
@@ -150,33 +164,83 @@ fun ExpandableAudioPlayerSheet(
     val context = LocalContext.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
-    val screenHeightDp = configuration.screenHeightDp.dp
-    val screenHeightPx = with(density) { screenHeightDp.toPx() }
+    val isWideScreen = configuration.screenWidthDp >= 600 || configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    val miniPlayerHeightDp = 64.dp
+    val targetMiniHeight = 64.dp
+    val animatedMiniHeightDp by animateDpAsState(
+        targetValue = targetMiniHeight,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerHeight",
+    )
+    val miniPlayerHeightDp = animatedMiniHeightDp
     val miniPlayerHeightPx = with(density) { miniPlayerHeightDp.toPx() }
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
 
-    val effectiveBottomOffsetPx = if (hasBottomBar) {
-        with(density) { bottomBarHeight.toPx() }
-    } else {
-        navBarInsetPx + with(density) { 8.dp.toPx() }
-    }
+    // Adaptive geometry: Docked Bar (hasBottomBar) ↔ Flush against navigation bar (!hasBottomBar)
+    val targetBottomMargin = if (hasBottomBar) bottomBarHeight else 0.dp
+    val animatedBottomMargin by animateDpAsState(
+        targetValue = targetBottomMargin,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerBottomMargin",
+    )
 
-    val collapsedY = (screenHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
-    val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
-    val offsetY = (1f - currentFraction) * collapsedY
-    val currentSheetHeight = miniPlayerHeightDp + (screenHeightDp - miniPlayerHeightDp) * currentFraction
+    val targetCornerRadius = 0.dp
+    val animatedCornerRadiusDp by animateDpAsState(
+        targetValue = targetCornerRadius,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerCornerRadius",
+    )
 
-    val cornerRadius = (14 * (1f - currentFraction)).dp
-    val horizontalPadding = (8 * (1f - currentFraction)).dp
+    val targetHorizontalPadding = 0.dp
+    val animatedHorizontalPaddingDp by animateDpAsState(
+        targetValue = targetHorizontalPadding,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "miniPlayerHorizontalPadding",
+    )
+
+    val effectiveBottomMarginDp = animatedBottomMargin.coerceAtLeast(0.dp)
+    val effectiveBottomOffsetPx = with(density) { effectiveBottomMarginDp.toPx() } + navBarInsetPx
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val totalHeightPx = constraints.maxHeight.toFloat()
+        val totalHeightDp = with(density) { totalHeightPx.toDp() }
+
+        val collapsedY = (totalHeightPx - effectiveBottomOffsetPx - miniPlayerHeightPx).coerceAtLeast(0f)
+        val currentFraction = sheetState.progress.value.coerceIn(0f, 1f)
+
+        // Visibility transition: slide smoothly offscreen when route suppresses mini player
+        val targetVisibilityOffset = if (isVisible) 0f else (effectiveBottomOffsetPx + miniPlayerHeightPx + 48f)
+        val visibilityOffset by animateFloatAsState(
+            targetValue = targetVisibilityOffset,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            label = "miniPlayerVisibilityOffset",
+        )
+
+        if (!isVisible && currentFraction < 0.01f && visibilityOffset >= targetVisibilityOffset - 4f) {
+            return@BoxWithConstraints
+        }
+
+        val offsetY = if (currentFraction >= 0.999f) 0f else ((1f - currentFraction) * collapsedY + visibilityOffset)
+        val currentSheetHeight = if (currentFraction >= 0.999f) totalHeightDp else (miniPlayerHeightDp + (totalHeightDp - miniPlayerHeightDp) * currentFraction).coerceAtLeast(0.dp)
+
+        val cornerRadius = lerp(animatedCornerRadiusDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
+        val horizontalPadding = lerp(animatedHorizontalPaddingDp.coerceAtLeast(0.dp), 0.dp, currentFraction).coerceAtLeast(0.dp)
+        val startPadding = if (isWideScreen) lerp(80.dp, 0.dp, currentFraction).coerceAtLeast(0.dp) else horizontalPadding
+        val baseSurfaceColor = if (LumioTheme.cardGlassmorphism) {
+            LumioTheme.colors.surfaceContainerHigh.copy(alpha = 0.82f)
+        } else {
+            LumioTheme.colors.surfaceContainerLow
+        }
     val containerColor = lerp(
-        LumioTheme.colors.surfaceContainerHighest,
+        baseSurfaceColor,
         LumioTheme.colors.background,
         currentFraction,
     )
-    val elevation = (8 * (1f - currentFraction)).dp
+    val elevation = 0.dp
+    val border: BorderStroke? = null
 
     var itemPendingConsentDelete by remember { mutableStateOf<String?>(null) }
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -225,26 +289,29 @@ fun ExpandableAudioPlayerSheet(
 
     val dismissOffsetX = remember { Animatable(0f) }
 
+    val currentCollapsedY by rememberUpdatedState(collapsedY)
     val velocityTracker = remember { VelocityTracker() }
-    val miniPlayerDragModifier = Modifier.pointerInput(collapsedY) {
+    val miniPlayerDragModifier = Modifier.pointerInput(Unit) {
         detectVerticalDragGestures(
             onDragStart = {
                 velocityTracker.resetTracking()
             },
             onDragEnd = {
                 val velocityY = velocityTracker.calculateVelocity().y
-                sheetState.settle(velocityY, collapsedY, coroutineScope)
+                sheetState.settle(velocityY, currentCollapsedY, coroutineScope)
             },
             onDragCancel = {
-                sheetState.settle(0f, collapsedY, coroutineScope)
+                sheetState.settle(0f, currentCollapsedY, coroutineScope)
             },
             onVerticalDrag = { change, dragAmount ->
                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                if (collapsedY > 0f) {
+                if (currentCollapsedY > 10f) {
                     change.consume()
-                    val deltaFraction = -dragAmount / collapsedY
-                    coroutineScope.launch {
-                        sheetState.snapTo(sheetState.progress.value + deltaFraction)
+                    val deltaFraction = -dragAmount / currentCollapsedY
+                    if (!deltaFraction.isNaN() && !deltaFraction.isInfinite()) {
+                        coroutineScope.launch {
+                            sheetState.snapTo(sheetState.progress.value + deltaFraction)
+                        }
                     }
                 }
             },
@@ -286,29 +353,27 @@ fun ExpandableAudioPlayerSheet(
         (1f - (kotlin.math.abs(dismissOffsetX.value) / 380f)).coerceIn(0f, 1f)
     } else 1f
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Surface(
+    Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(currentSheetHeight)
-                .padding(horizontal = horizontalPadding)
+                .padding(start = startPadding, end = horizontalPadding)
                 .offset { IntOffset(dismissOffsetX.value.roundToInt(), offsetY.roundToInt()) }
                 .graphicsLayer {
                     alpha = containerAlpha
                 },
             shape = RoundedCornerShape(cornerRadius),
             color = containerColor,
-            border = null,
+            border = border,
             shadowElevation = elevation,
-            tonalElevation = (3 * (1f - currentFraction)).dp,
+            tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Layer 1: Full Audio Player
                 if (currentFraction > 0.05f) {
-                    val fullPlayerAlpha = ((currentFraction - 0.15f) / 0.50f).coerceIn(0f, 1f)
-                    val fullPlayerTranslationY = (1f - currentFraction) * with(density) { 56.dp.toPx() }
+                    val fullPlayerAlpha = ((currentFraction - 0.12f) / 0.45f).coerceIn(0f, 1f)
+                    val fullPlayerTranslationY = (1f - currentFraction) * with(density) { 64.dp.toPx() }
+                    val fullPlayerTranslationX = (1f - currentFraction) * with(density) { -28.dp.toPx() }
                     val fullPlayerScale = 0.92f + (0.08f * currentFraction)
                     Box(
                         modifier = Modifier
@@ -316,49 +381,60 @@ fun ExpandableAudioPlayerSheet(
                             .graphicsLayer {
                                 alpha = fullPlayerAlpha
                                 translationY = fullPlayerTranslationY
+                                translationX = fullPlayerTranslationX
                                 scaleX = fullPlayerScale
                                 scaleY = fullPlayerScale
                             },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        LumioAudioPlayer(
-                            uiState = uiState,
-                            onBackClick = { sheetState.collapse(coroutineScope) },
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onPlayNext = viewModel::playNext,
-                            onPlayPrevious = viewModel::playPrevious,
-                            onToggleShuffle = viewModel::toggleShuffle,
-                            onToggleRepeat = viewModel::toggleRepeat,
-                            onSeekTo = viewModel::seekTo,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onShowSheet = viewModel::showSheet,
-                            onSetVolume = viewModel::setSystemVolume,
-                            onToggleMute = viewModel::toggleMute,
-                            onToggleAudioMode = viewModel::toggleAudioMode,
-                            onDeleteClick = executeDelete,
-                            onSearchClick = onSearchClick,
-                            enableBackHandler = false,
-                            onDragDown = { dragDelta ->
-                                if (collapsedY > 0f) {
-                                    val deltaFraction = dragDelta / collapsedY
-                                    coroutineScope.launch {
-                                        sheetState.snapTo(sheetState.progress.value - deltaFraction)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .widthIn(max = 680.dp),
+                        ) {
+                            LumioAudioPlayer(
+                                uiState = uiState,
+                                positionStream = viewModel.positionStream,
+                                onBackClick = { sheetState.collapse(coroutineScope) },
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onPlayNext = viewModel::playNext,
+                                onPlayPrevious = viewModel::playPrevious,
+                                onToggleShuffle = viewModel::toggleShuffle,
+                                onToggleRepeat = viewModel::toggleRepeat,
+                                onSeekTo = viewModel::seekTo,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onShowSheet = viewModel::showSheet,
+                                onSetVolume = viewModel::setSystemVolume,
+                                onToggleMute = viewModel::toggleMute,
+                                onToggleAudioMode = viewModel::toggleAudioMode,
+                                onDeleteClick = executeDelete,
+                                onSearchClick = onSearchClick,
+                                onSetSpeed = viewModel::setSpeed,
+                                onSetSleepTimer = viewModel::setSleepTimer,
+                                enableBackHandler = false,
+                                onDragDown = { dragDelta ->
+                                    if (collapsedY > 0f) {
+                                        val deltaFraction = dragDelta / collapsedY
+                                        coroutineScope.launch {
+                                            sheetState.snapTo(sheetState.progress.value - deltaFraction)
+                                        }
                                     }
-                                }
-                            },
-                            onDragDownEnd = { velocity ->
-                                sheetState.settle(velocity, collapsedY, coroutineScope)
-                            },
-                            onDragDownCancel = {
-                                sheetState.settle(0f, collapsedY, coroutineScope)
-                            },
-                        )
+                                },
+                                onDragDownEnd = { velocity ->
+                                    sheetState.settle(velocity, collapsedY, coroutineScope)
+                                },
+                                onDragDownCancel = {
+                                    sheetState.settle(0f, collapsedY, coroutineScope)
+                                },
+                            )
+                        }
                     }
                 }
 
                 // Layer 2: Mini Player
                 if (currentFraction < 0.85f) {
                     val miniPlayerAlpha = (1f - (currentFraction / 0.35f)).coerceIn(0f, 1f)
-                    val miniPlayerTranslationY = -currentFraction * with(density) { 20.dp.toPx() }
+                    val miniPlayerTranslationY = -currentFraction * with(density) { 24.dp.toPx() }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -376,6 +452,7 @@ fun ExpandableAudioPlayerSheet(
                             isPlaying = uiState.isPlaying,
                             positionProvider = { uiState.currentPosition },
                             durationProvider = { uiState.duration },
+                            positionStream = viewModel.positionStream,
                             onPlayPauseClick = viewModel::togglePlayPause,
                             onPreviousClick = viewModel::playPrevious,
                             onNextClick = viewModel::playNext,
@@ -387,6 +464,8 @@ fun ExpandableAudioPlayerSheet(
                             onSeek = viewModel::seekTo,
                             onClick = { sheetState.expand(coroutineScope) },
                             enableContainer = false,
+                            hasBottomBar = hasBottomBar,
+                            expansionFraction = currentFraction,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -445,6 +524,7 @@ fun ExpandableAudioPlayerSheet(
                         onSeekTo = viewModel::seekTo,
                         onMoveQueueItem = viewModel::moveQueueItem,
                         onRemoveQueueItem = viewModel::removeQueueItem,
+                        positionStream = viewModel.positionStream,
                     )
                 }
                 ActiveSheet.LYRICS -> {
@@ -453,6 +533,7 @@ fun ExpandableAudioPlayerSheet(
                         onSeekTo = viewModel::seekTo,
                         onRetry = viewModel::retryLyrics,
                         onDismiss = viewModel::dismissSheet,
+                        positionStream = viewModel.positionStream,
                     )
                 }
                 ActiveSheet.EQUALIZER -> {
@@ -468,12 +549,14 @@ fun ExpandableAudioPlayerSheet(
                         onVirtualizerChange = viewModel::setVirtualizer,
                         onToggleDialogueClarity = { viewModel.toggleDialogueClarity() },
                         onToggleVolumeLeveling = { viewModel.toggleVolumeLeveling() },
+                        mediaItem = uiState.mediaItem,
                     )
                 }
                 ActiveSheet.DECODER -> {
                     DecoderSheet(
                         currentPriority = uiState.decoderPriority,
-                        onPrioritySelect = viewModel::setDecoderPriority,
+                        activeDecoder = uiState.activeDecoder,
+                        onPrioritySelect = { viewModel.setDecoderPriority(it) },
                         onDismiss = viewModel::dismissSheet,
                     )
                 }
@@ -487,8 +570,16 @@ fun ExpandableAudioPlayerSheet(
                         onToggleStats = viewModel::toggleDebugOverlay,
                         onTakeScreenshot = { viewModel.captureScreenshot(context) },
                         onToggleQuickAction = viewModel::toggleQuickAction,
-                        onToggleAudioMode = viewModel::toggleAudioMode,
+                        onToggleAudioMode = {
+                            val wasAudioMode = uiState.forceAudioMode
+                            viewModel.toggleAudioMode()
+                            if (wasAudioMode && mediaItem != null && !mediaItem.isAudio && onVideoModeRequested != null) {
+                                sheetState.collapse(coroutineScope)
+                                onVideoModeRequested(mediaItem)
+                            }
+                        },
                         onSelectAudioOutput = { viewModel.showSheet(ActiveSheet.AUDIO_OUTPUT) },
+                        onCastSampleMp4 = viewModel::castSampleMp4,
                         onDismiss = viewModel::dismissSheet,
                     )
                 }
@@ -498,6 +589,7 @@ fun ExpandableAudioPlayerSheet(
                         onSelectDevice = viewModel::selectAudioOutputDevice,
                         onOpenSoundSettings = viewModel::openSoundSettings,
                         onDismiss = viewModel::dismissSheet,
+                        mediaItem = uiState.mediaItem,
                     )
                 }
                 else -> {}

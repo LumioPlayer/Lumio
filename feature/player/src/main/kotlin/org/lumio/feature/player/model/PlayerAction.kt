@@ -2,6 +2,7 @@ package org.lumio.feature.player.model
 
 import kotlin.time.Duration
 import org.lumio.feature.player.ActiveSheet
+import org.lumio.feature.player.PlayerQuickAction
 import org.lumio.feature.player.VideoResizeMode
 
 sealed interface PlayerAction {
@@ -14,6 +15,7 @@ sealed interface PlayerAction {
     data object PlayPrevious : PlayerAction
     data object ToggleLock : PlayerAction
     data class ShowSheet(val sheet: ActiveSheet) : PlayerAction
+    data object DismissSheet : PlayerAction
     data class SetSpeed(val speed: Float) : PlayerAction
     data class AttachVideoOutput(val surface: Any) : PlayerAction
     data object DetachVideoOutput : PlayerAction
@@ -35,6 +37,8 @@ sealed interface PlayerAction {
     data object TakeScreenshot : PlayerAction
     data object RecordGif : PlayerAction
     data object ToggleMute : PlayerAction
+    data object ToggleNightMode : PlayerAction
+    data class ToggleQuickAction(val action: PlayerQuickAction) : PlayerAction
     data object SeekToPreviousSubtitleCue : PlayerAction
     data object SeekToNextSubtitleCue : PlayerAction
     data class SelectResizeMode(val mode: VideoResizeMode) : PlayerAction
@@ -50,4 +54,11 @@ sealed interface PlayerAction {
     data class SetMenuOpen(val isOpen: Boolean) : PlayerAction
     data object CycleDecoderPriority : PlayerAction
     data object ToggleSubtitles : PlayerAction
+    data object ResetControlsHide : PlayerAction
+    data class SetActiveSyncMode(val mode: org.lumio.feature.player.SyncAdjustmentMode?) : PlayerAction
+    data class AdjustActiveSync(val deltaMs: Long) : PlayerAction
+    data object ResetActiveSync : PlayerAction
+    data object StartCasting : PlayerAction
+    data object StopCasting : PlayerAction
+    data class SetVolume(val fraction: Float) : PlayerAction
 }

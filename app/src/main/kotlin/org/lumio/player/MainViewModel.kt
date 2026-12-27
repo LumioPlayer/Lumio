@@ -39,6 +39,13 @@ class MainViewModel @Inject constructor(
             null,
         )
 
+    val userPreferences: StateFlow<org.lumio.data.datastore.model.UserPreferences> = userDataRepository.userPreferences
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            userDataRepository.getCachedPreferences(),
+        )
+
     fun togglePlayPause() {
         if (isPlaying.value) {
             playbackEngine.pause()
@@ -69,6 +76,10 @@ class MainViewModel @Inject constructor(
 
     fun completeOnboarding() {
         viewModelScope.launch {
+            val cached = userDataRepository.getCachedPreferences()
+            if (cached.profile.username.isBlank()) {
+                userDataRepository.updateProfile("Lumio User", "avatar_1")
+            }
             userDataRepository.setOnboardingCompleted(true)
         }
     }
